@@ -1,43 +1,53 @@
 # 6. Shipping
 <!-- group: Understand -->
 
-A merge makes the ticket Done and "Not shipped". Your deploy workflows then report each environment
-with `agentic-sdlc gate shipped <env>`, which moves the ticket's **Shipped** field. Merge, deploy, and make a deploy
-fail below.
+A merge makes the ticket Done and "Not shipped". Your CD then deploys to GitHub environments, and the
+**steward** reads those deployments and moves the ticket's **Shipped** field. You choose when production
+changes: the board page's **Release** button. Merge, deploy, release, and make a deploy fail below.
 
 <!-- viz: ship -->
 ```mermaid
 flowchart LR
-  m["Merge"]:::ci --> s["On staging"]:::board --> p["On production"]:::board
+  m["Merge"]:::ci --> s["On staging"]:::board --> r["In release"]:::board --> p["On production"]:::board
 ```
 
-`init` writes `product.delivery: continuous`: every merge ships, environment by environment, from the
-main branch. Nobody starts a release. The delivery workflow (`agentic-sdlc-delivery.yml`) watches the
-deploy workflows named in `forge.deploy_workflows` and the CI workflow in `forge.ci_workflow`
-([the shipped feature](../../features/gates/shipped.feature), [the merged feature](../../features/gates/merged.feature)).
+## Staging and production
 
-<div class="callout warn">
+Your CD deploys the trunk to the `staging` environment on every merge and records a GitHub deployment. Each
+hour `steward/staging` runs `agentic-sdlc steward staging`: every Done ticket merged at or before the newest
+successful deployment becomes `On staging`. It also reads the end-to-end and smoke runs after the deploy and files
+one Signal when they are red. Nothing is posted when it is green
+([the steward feature](../../features/gates/steward.feature)).
 
-The delivery workflow reports the first and the last deploy under the fixed names `first-env` and
-`last-env`, not the names in `product.environments`. Until it reads them, rename those two words, and the `Deploy staging` run name, in
-the installed workflow to your environment names.
+Production deploys from the `release/*` branch or from the published Release, as your CD sets it up.
+`steward/production` runs when a Release is published, and again each hour until the deploy ends: a green
+deployment sets `On production` on the tickets of the release.
 
-</div>
+## The Release button
+
+The board page offers the newest merged commit whose Done tickets are all on staging, with its tickets and the
+next version. The button is blocked, and the page names why, while:
+
+- a closed ticket is not yet deployed to staging;
+- the newest staging deployment is red or does not cover the commit;
+- a P0 ticket or a Signal from a failed deploy is open;
+- `product.evidence` lists kinds and `commands.evidence_check` fails.
+
+Pressing it opens one issue with the `release` label, naming the commit and its tickets. `ship/cut` checks the
+rule again on that commit, pushes `release/<version>`, creates a GitHub Release on it and stamps the tickets
+`In release`; then it closes the issue. A changed commit or a rule that no longer holds stops the cut: the issue
+is closed as not planned with the reason, and you press Release again. A P0 fix ships the same way: the button
+offers the newest commit whose tickets are all on staging, so a fix can ship when the tickets before it are
+ready, even if newer tickets are not. The version never repeats (`vcs.version_scheme`: CalVer `YYYY.MM.N` or
+semver).
 
 ## When a deploy fails
 
-- The tickets in that deploy go back to the last good environment, and one Signal opens with the
-  evidence. A failure in the last environment also puts a hold on that Signal.
-- A rollback reports `--result rolled-back`: tickets not in the running version step back.
-- With `product.evidence` set, a last deploy whose `commands.evidence_check` fails counts as failed.
-- If the delivery workflow itself fails, run it by hand with the commit's sha: it runs the `merged`
-  check again.
-
-## Release lines (opt in)
-
-Set `product.delivery: release-line` when you want to approve what reaches the last environment.
-Then the `ship` step proposes the contents of a release when you open a release request (a Backlog
-ticket with the `release` label), cuts a release line on your go-ahead, and the release workflow runs
-after you approve it in GitHub's Environment `agentic-release`. Agents never approve it.
+- `steward <env>` files one Signal (`source: deploy`, `env: <env>`) with the evidence. A rerun comments on it.
+- The tickets keep the Shipped value they had: a failure never reopens a Done ticket. `intake/triage` turns the
+  Signal into a new ticket with a regression case.
+- A failed production deploy is never fixed by the steward: the Signal is triaged like any other, with its P0
+  rule.
+- An open deploy Signal blocks the Release button until it is closed.
 
 Next: [7. Install](7-install.md).

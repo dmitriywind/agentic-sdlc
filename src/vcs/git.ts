@@ -23,7 +23,7 @@ export function git(ctx: AdapterContext): Vcs {
   return {
     async start(name) {
       safeName(name);
-      if (!isChangeLine(ctx.binding, name)) throw new Error(`vcs start: name not allowed: ${name} fits neither vcs.change_pattern (${ctx.binding.vcs.change_pattern}) nor vcs.factory_change_pattern (${ctx.binding.vcs.factory_change_pattern}): pass the full name`);
+      if (!isChangeLine(ctx.binding, name)) throw new Error(`vcs start: name not allowed: ${name} does not fit vcs.change_pattern (${ctx.binding.vcs.change_pattern}): pass the full name`);
       g('fetch', 'origin', trunk);
       const workdir = join(ctx.root, '.agents', 'work', name);
       // Only a missing remote branch means 'start from trunk'; a network or auth error is not.

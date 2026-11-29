@@ -1,19 +1,19 @@
 # Source: src/dispatch.ts "cli", "stepLimits", "modelFor"; references/architecture.md section 7
 @cli:dispatch
 Feature: Dispatch takes step ids and finds the step's overrides
-  `agentic-sdlc dispatch <skill>[/<step>]` starts one step of the installed pack. The id is `<skill>/<step>`, or the
+  `agentic-sdlc dispatch <skill>[/<step>]` starts one step of the CLI's own pack. The id is `<skill>/<step>`, or the
   skill alone when it has one step. The step's overrides (model, caps) are the first entry the binding holds for the
   step, then for its skill, then the default.
 
   Background:
-    Given the installed skill pack
+    Given the skill pack of the CLI package
 
-  Rule: The id names a step of the installed pack
+  Rule: The id names a step of the CLI's own pack
 
     Scenario Outline: An unknown id or a bare multi-step skill is a usage error that lists the valid ids
       When dispatch runs "<id> --ticket 1"
       Then the exit code is 2
-      And the output matches "unknown step '<id>'.*valid ids: .*build.*plan/shape.*review/verify"
+      And the output matches "unknown step '<id>'.*valid ids: .*build/build.*plan/shape"
 
       Examples:
         | id   |
@@ -33,5 +33,25 @@ Feature: Dispatch takes step ids and finds the step's overrides
       Examples:
         | id          | turns |
         | plan/shape  | 3     |
-        | plan/triage | 2     |
-        | build       | 1     |
+        | plan/groom  | 2     |
+        | build/build | 1     |
+
+  Rule: A step on the factory or an environment needs no ticket or CR
+
+    Scenario Outline: learn/propose and the steward steps start with neither
+      When dispatch runs "<id>"
+      Then the result "kind" is "harness"
+
+      Examples:
+        | id                 |
+        | learn/propose      |
+        | steward/staging    |
+        | steward/production |
+
+    Scenario: steward/pr works on a CR, so it needs one
+      When dispatch runs "steward/pr"
+      Then the exit code is 2
+
+    Scenario: Any other step with neither is a usage error
+      When dispatch runs "build/build"
+      Then the exit code is 2

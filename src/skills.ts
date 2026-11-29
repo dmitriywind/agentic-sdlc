@@ -1,11 +1,27 @@
-// The skill pack reader: one loader for validate, dispatch, skill-regression, ledger and bench (references/architecture.md).
+// The skill pack reader: one loader for validate, dispatch, the pack check, ledger and bench (references/architecture.md).
 // A STEP is the unit that runs. Its id is `<skill>/<step>`, or the skill name alone for a one-step skill.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
 export const TIER_NAMES = ['fast', 'balanced', 'deep'];
+
+/** The folder holding package.json, walking up from this file. AGENTIC_SDLC_PACKAGE overrides it (tests). */
+export function packageRoot(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.AGENTIC_SDLC_PACKAGE) return resolve(env.AGENTIC_SDLC_PACKAGE);
+  let d = dirname(fileURLToPath(import.meta.url));
+  while (!existsSync(join(d, 'package.json'))) {
+    const up = dirname(d);
+    if (up === d) throw new Error('cannot find the agentic-sdlc package root');
+    d = up;
+  }
+  return d;
+}
+/** The skills and the scorers the CLI reads: its own package's, never a copy in the product. */
+export const skillsDir = (env: NodeJS.ProcessEnv = process.env) => join(packageRoot(env), 'skills');
+export const scorersDir = (env: NodeJS.ProcessEnv = process.env) => join(packageRoot(env), 'scorers');
 
 /** The skill a step id belongs to. */
 export const skillOf = (id: string): string => id.split('/')[0];
@@ -113,23 +129,16 @@ export const findStep = (pack: Pack, id: string): Step | undefined => pack.steps
 export const scorerTargets = (pack: Pack): Set<string> => new Set([...pack.steps.map((s) => s.id), ...pack.skills.map((s) => s.skill)]);
 
 /**
- * Words and facts that tie a skill to one setup, harness, forge or vendor. A skill holds process only (REDESIGN 1):
- * the CLI decides setup-dependent behaviour from the binding. `skill-regression` fails a skill file with a hit.
- * `(?<!agentic-sdlc gate )` lets a skill name the gate verbs, which are CLI verbs.
+ * Words and facts that tie a skill to one project setup. A skill holds process only:
+ * the CLI decides setup-dependent behaviour from the binding. `skillPackCheck` fails a skill file with a hit.
  */
 export const FORBIDDEN: { re: RegExp; reason: string }[] = [
-  { re: /\bidentit(?:y|ies)\b/i, reason: 'one or two forge identities is a setup fact: the CLI decides it from the binding' },
-  { re: /\breview[ -]tokens?\b|\breview_token_env\b/i, reason: 'the review token is a setup fact: the CLI decides it' },
-  { re: /\breview[ -]runtimes?\b|\breview_identity\b/i, reason: 'where a review runs is a setup fact: dispatch decides it' },
-  { re: /\b(?:Claude|Codex|Cursor|Gemini|Antigravity)\b/, reason: 'a skill works in any harness: name no harness' },
-  { re: /\bplugins?\b|\bsub-?agents?\b|\bMCP\b/i, reason: 'a skill names no harness mechanism (plugin, subagent, MCP)' },
-  { re: /\bGitHub\b|\bGitLab\b|\bBitbucket\b|\bgh\b/i, reason: 'a skill works on any forge: it calls `agentic-sdlc forge <verb>`' },
-  { re: /\bpull[ -]requests?\b/i, reason: 'the word is change request' },
+  { re: /\bgh\b/, reason: 'a skill calls `agentic-sdlc forge <verb>`, never the vendor CLI' },
   { re: /\bnpm\b|\bnpx\b|\bnode\b|\bpnpm\b|\byarn\b/i, reason: 'a skill names no package manager or runtime; commands come from the binding' },
-  { re: /\bcloud sessions?\b/i, reason: 'a skill works in any runtime' },
   { re: /\bHTTP\b|\b(?:status|code|error|answer)s? (?:4\d\d|5\d\d)\b|\b(?:4\d\d|5\d\d) (?:error|status)\b/i, reason: 'a skill reads the CLI result, never an HTTP status' },
   { re: /\b(?:glab|jira|aws|gcloud|az|kubectl|docker|terraform|vercel|netlify)\b/i, reason: 'a skill calls no vendor CLI' },
-  { re: /`Required`|(?<!agentic-sdlc gate )\b(?:proofs-on-base|agent-provenance|human-approval|evidence-check|signal-on-red)\b/, reason: 'check names come from the binding or the CLI output, never from a skill' },
+  { re: /`Required`|\b(?:proofs-on-base|agent-provenance|human-approval|evidence-check|signal-on-red)\b/, reason: 'check names come from the binding or the CLI output, never from a skill' },
+  { re: /\bgate (?:shipped|merged|approval|linkage|review|branch-names|skill-regression|provenance)\b|\bforge (?:status|automerge)\b/, reason: 'a removed verb: `steward <env>` ships, `forge land` merges, the product CI and the trunk ruleset are the gates' },
   { re: /\bDORA\b/, reason: 'a measure is named by what it counts' },
   { re: /\b(?:GDPR|HIPAA|SOX|CCPA|FedRAMP|PCI-DSS|SOC ?2|ISO ?27001)\b/, reason: 'a skill names no law or standard; the binding names the product\'s' },
 ];

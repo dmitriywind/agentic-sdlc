@@ -1,76 +1,73 @@
 ---
 name: sdlc
-description: Use when running one factory cycle, when asked for the next step on a ticket or change request, or before editing a skill of this pack.
+description: Use when a scheduled or event task wakes the factory, when asked for the next step on a ticket or CR, or before editing a skill of this pack.
 metadata:
   tier: fast
 ---
 
-# SDLC
+# SDLC: the router
 
-Six skills, one per phase. A skill's steps are the units that run: `dispatch <skill>/<step>`, or
-`dispatch <skill>` for a one-step skill. Every step follows the [contract](references/contract.md).
-Statuses and Shipped: [statuses.md](references/statuses.md). Fields, lanes, sub-issues:
-[board.md](references/board.md).
+A skill is a phase; a step is the unit that runs, named `<skill>/<step>`. Every step follows the
+[contract](references/contract.md). Statuses and Shipped: [statuses.md](references/statuses.md).
+Fields, lanes, sub-issues: [board.md](references/board.md).
 
-| Skill | Phase | Steps |
+| Skill | Steps (tier) | Starts on |
 |---|---|---|
-| `plan` | Signals, Ideas, Backlog to Ready | `triage`, `groom`, `shape` |
-| `build` | Ready to In review | one |
-| `review` | In review to merged, or sent back | `review`, `verify` |
-| `ship` | the release line (`product.delivery: release-line` only) | one |
-| `learn` | the learning loop (`learning.enabled` only) | `judge`, `improve` |
-| `escalate` | any status: classify, ask, hold | one, run inside the calling step |
+| `intake` | `triage` (fast) | a Signal |
+| `plan` | `groom` (balanced), `shape` (deep) | a new Backlog ticket; an approved idea; hourly |
+| `build` | `feedback`, `build`, `verify` (balanced), `open-pr` (inline) | review findings, `rework`, red CI; the top Ready ticket |
+| `review` | `review` (balanced), `ready` (inline) | a draft CR; a pass verdict |
+| `steward` | `pr`, `staging`, `production` (fast) | red CI on a ready CR; hourly; a published Release |
+| `merge` | `land` (inline) | the fast lane after `review/ready`; the owner's `approved` |
+| `ship` | `cut` (fast) | a release issue |
+| `learn` | `propose` (deep) | `learning.due` |
+| `escalate` | one, run inside the calling step | any step |
 
-## Routing
+The routes are data: [routes.yml](routes.yml). Which step a ticket or a CR takes, the order, the caps
+and the guards live there and nowhere else.
 
-The routes are data: [routes.yml](routes.yml). Which step a ticket or a CR takes, the order of the
-work, the caps and the guards live there and nowhere else. `agentic-sdlc next` reads the board,
-`board holds`, `forge queue` and `ledger summary` once and applies them; `next --ticket <id>` gives
-one ticket's next step.
+## One pass
 
-## Run one cycle
+A task wakes this skill and is not told what woke it; it names a scope (`issues`, `prs`, `releases`,
+or none for the cycle). Run one pass and stop. On a fresh runner run `commands.install` first.
 
-One unattended run by a scheduler. On a fresh runner run `commands.setup` first.
+1. **Claim** (cycle only). `dispatch sdlc --ticket <heartbeat.ticket>`; on `{ skipped: true }` stop and
+   write nothing. The event scopes take no global lock: each entry below is claimed on its own
+   subject by `dispatch`.
+2. **Next.** `agentic-sdlc next` with the task's scope (`--scope issues`, `--scope prs --head
+   <the checked-out branch>`, `--scope releases`, none for the cycle), saved as `next.json`. Cycle
+   only: an `idle: true` result has posted the heartbeat; stop. Done when you hold its output.
+3. **Release holds** (cycle only). `board release <id>` for every id in `holds`.
+4. **Stale approval.** Leave `forge.approval_label` on the CR: `forge land` and the board page count
+   it only when a product owner added it after the head's push, so a stale one is already absent.
+5. **Work.** Act on each `work` entry in order; start the next `later` entry as a run finishes.
+   - An inline step (`merge/land`, `build/open-pr`, `review/ready`, `sync`, `note`, `escalate`, `ask`):
+     follow its file in this session. `sync` is `forge sync <cr>`; `note` is one `forge comment <cr>
+     --kind note --ref <head>` asking the CR's author to update it; `ask` is one `board comment
+     <heartbeat.ticket> --kind ask` to `owners.factory`.
+   - Any other step: `dispatch <step>` with the entry's `--ticket` and `--cr`; run the task it prints
+     as a subagent of the step's tier (`sdlc-fast`, `sdlc-balanced`, `sdlc-deep`; `review/review` on
+     `sdlc-reviewer`) in a fresh context with its own scratch folder. On `{ skipped: true }` leave the
+     entry alone and list it as skipped, not as an error.
+   - **Hand-off.** When a step ends, run the step its file names under **Next**, on the same ticket and
+     CR, in this session. A step that names none ends the entry. A failed step goes in `errors`; the
+     pass goes on.
+   Done when every entry is acted on, or `cycle.time_budget_minutes` is spent.
+6. **Report.** Write `report.json`: `runs` (one row per run started: `id`, `skill` as
+   `<skill>/<step>`, `ticket`, `cr`, `ref`, `tokens`, `minutes`, `outcome`, `error`, `trace`; `outcome` is
+   `done`, `sent_back`, `failed`, `escalated`, `timeout` or `capped`), `errors` (`step`, `id`, `msg`) and
+   `did` (one line per result, released holds included). The cycle runs `ledger heartbeat --file
+   report.json --next next.json`; done when it prints the heartbeat and the done line. An event pass
+   (a scope) runs `ledger heartbeat --scope <scope> --file report.json`: a `kind: event` record with
+   its scope and its runs; it takes no lock and writes no done line.
 
-1. **Lock.** `dispatch sdlc --ticket <heartbeat.ticket>`. On `{ skipped: true }` stop and write
-   nothing. Done when the claim is printed.
-2. **Next.** `agentic-sdlc next --idle-exit`, its output saved to `next.json`. When it prints
-   `idle: true` it has posted the heartbeat and the done line: stop. Done when you hold its output.
-3. **Release.** `board release <id>` for every id in `holds`. Done when each is released or in
-   your errors.
-4. **Work.** Act on each `work` entry in order; when a dispatched run finishes, start the next
-   `later` entry. An entry whose step the navigator runs itself:
-   - `land`: `forge land <cr>`, then as the contract's Land says.
-   - `sync`: `forge sync <cr>`.
-   - `note`: one `forge comment <cr> --kind note --ref <head>` asking its author to update the CR.
-   - `escalate`: follow the `escalate` skill with the entry's `trigger` and `reason`.
-   - `ask`: one `board comment <heartbeat.ticket> --kind ask` to `owners.factory`; no hold, no skill.
+Rules for a pass:
 
-   Any other step: `dispatch <step>` with the entry's `--ticket`, `--cr`, and for `learn/judge`
-   `--run` and `--run-model`. Run the task it prints in a fresh context with its own scratch
-   folder, or leave a run it started elsewhere. On `{ skipped: true }` leave that entry alone and list it under `did` as skipped, not in
-   `errors`. `{ skip: true }` (a judge tier skip) is the same. Only a failed step goes in `errors`. When a run finishes, `next --ticket <its ticket>` and act on what it gives, under
-   the caps the first `next` applied (`cycle.max_implementations` claims in all). Done when every
-   entry is acted on, or the time budget is spent.
-5. **Review.** `next` again, since this cycle may have opened CRs; dispatch each `review/review`
-   entry not dispatched in this cycle. Done when each is dispatched.
-6. **Report.** Write `report.json`: `runs`, one row per run this cycle dispatched (`id`, `skill` as
-   `<skill>/<step>`, `ticket`, `cr`, `ref`, `tokens`, `minutes`, `outcome`, `error`, `trace`, as
-   the run reported them; `outcome` is `done`, `sent_back`, `failed`, `escalated`, `timeout` or
-   `capped`), except `learn/improve` and a review `dispatch` started elsewhere; `errors` (`step`,
-   `id`, `msg` per failed step); `did` (one line per result, with its id, released holds
-   included). Then `ledger heartbeat --file report.json --next next.json`. Done when
-   it prints the heartbeat and the done line.
-
-Rules for a cycle:
-
-- Every exit after the lock ends with `ledger heartbeat` (step 6): a cycle that only held tickets,
-  sent them to a person, or failed. Without it the lock holds until the time budget passes. Only
-  `{ skipped: true }` writes nothing; `next --idle-exit` writes it for the idle exit.
-- Route only by `next`. Never dispatch a ticket it did not give, and never skip one it gave.
+- Route only by `next`. Never start a step on a subject it did not give, and never skip one it gave.
 - After `cycle.time_budget_minutes` start nothing new; wait for the running steps, then report.
-- A failed step goes in `errors` and the cycle goes on. A run that ended on a cap of its step is
-  `capped`, with the cap in `error`, and counts as failed.
+- Every cycle exit after the claim ends with `ledger heartbeat`; without it the claim holds until the
+  time budget passes.
+- A run that ended on a cap of its step is `capped`, with the cap in `error`, and counts as failed.
 
 ## Editing skills
 
@@ -79,5 +76,5 @@ Rules for a cycle:
 - A skill holds process only: project values are binding keys, mechanism is the CLI's, domain rules
   live in the docs the agent card routes to. A route is a row of `routes.yml`.
 - A step file points to the contract, lists numbered steps each ending on a checkable **Done when**,
-  then Rules. State the behaviour wanted, not the one banned.
-- New rules come only from `learn/improve`. Any change to skill text needs the Factory owner.
+  then Rules and **Next**. State the behaviour wanted, not the one banned.
+- A new rule enters a skill only through an `idea` the owner approved.

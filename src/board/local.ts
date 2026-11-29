@@ -78,6 +78,7 @@ export function createLocalBoard(ctx: AdapterContext): Board {
     close(id, reason) {
       return edit(id, (it) => setStatus(it, reason === 'completed' ? 'Done' : 'Cancelled'));
     },
+    async labels() { return [...new Set(load().items.flatMap((i) => i.labels))]; },
     async bootstrap(_labels, hb) {
       // Labels on a local board are free text: nothing to create. The heartbeat is Cancelled, so no route reads it.
       if (!hb) return { created: [] };

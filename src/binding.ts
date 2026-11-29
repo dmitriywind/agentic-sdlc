@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { type Binding } from './ports.ts';
+import { ownersFor, type Binding } from './ports.ts';
 
 export const BINDING_PATH = '.agents/binding.yml';
 
@@ -20,7 +20,7 @@ export const ADAPTERS = {
 /** Option keys each adapter reads: [required, optional]. Anything else is a typo the adapter would ignore. */
 const OPTIONS: Record<string, Record<string, [string[], string[]]>> = {
   board: {
-    'github-issues': [['repo'], ['field_ids']],
+    'github-issues': [['repo'], []],
     local: [[], []],
   },
   forge: {
@@ -34,8 +34,6 @@ const REQUIRED = [
 ];
 const PROOFS = ['test', 'eval', 'visual', 'data-check', 'computer-use', 'manual'];
 export const HUMAN_APPROVAL = ['full-lane', 'always', 'never'];
-export const DELIVERY = ['release-line', 'continuous'];
-export const PROVENANCE = ['off', 'warn', 'require'];
 const EVIDENCE = ['sbom', 'provenance', 'signature'];
 const TIERS = ['fast', 'balanced', 'deep'];
 const STATUSES = ['Ideas', 'Signals', 'Backlog', 'Ready', 'In progress', 'In review', 'Done', 'Cancelled'];
@@ -71,8 +69,14 @@ export function validateBinding(b: Binding): string[] {
   else role('factory');
   for (const k of ['product', 'operator', 'security', 'compliance']) if (x.owners?.[k] !== undefined) role(k);
   if (Array.isArray(x.owners?.bots) && !x.owners.bots.every(who)) p.push('owners.bots entries must be names, or { board, forge }');
-  if (!Array.isArray(x.paths?.factory) || !x.paths.factory.length || x.paths.factory.some((g: unknown) => typeof g !== 'string')) p.push('paths.factory must list the factory path globs');
   if (!Array.isArray(x.owners?.bots) || !x.owners.bots.length) p.push('owners.bots must list the accounts the factory runs as');
+  // A bot that is also a product owner would approve its own work: the approval label counts only from a person.
+  if (x.owners && Array.isArray(x.owners.bots)) {
+    for (const side of ['forge', 'board'] as const) {
+      const r = ownersFor(x.owners, side);
+      for (const l of r.bots) if (r.product.some((q) => q.toLowerCase() === l.toLowerCase())) p.push(`owners.bots lists '${l}' (${side}), which is also a product owner: the owner's approval must come from a person, not a bot`);
+    }
+  }
   for (const k of REQUIRED) if (x[k] === undefined || x[k] === null) p.push(`missing key: ${k}`);
   for (const port of ['board', 'forge', 'vcs'] as const) {
     const a = x[port]?.adapter;
@@ -81,15 +85,7 @@ export function validateBinding(b: Binding): string[] {
     if (!spec) continue;
     const opts = x[port].options ?? {};
     for (const k of spec[0]) if (opts[k] === undefined || opts[k] === null || opts[k] === '') p.push(`${port}.options.${k} is required for adapter ${a}`);
-    for (const k of Object.keys(opts)) if (!spec[0].includes(k) && !spec[1].includes(k)) p.push(`${port}.options.${k} is not read by adapter ${a} (known: ${[...spec[0], ...spec[1]].join(', ') || 'none'})`);
-  }
-  const fids = x.board?.adapter === 'github-issues' ? x.board.options?.field_ids : undefined;
-  if (fids !== undefined) {
-    if (!fids || typeof fids !== 'object' || Array.isArray(fids)) p.push('board.options.field_ids must be a map from status or a board.fields name to an org issue field id');
-    else for (const [k, v] of Object.entries(fids)) {
-      if (k !== 'status' && !(k in (x.board.fields ?? {}))) p.push(`board.options.field_ids.${k} is not 'status' or a key of board.fields`);
-      if (!Number.isInteger(v) || (v as number) <= 0) p.push(`board.options.field_ids.${k} must be a positive integer`);
-    }
+    for (const k of Object.keys(opts)) if (k !== 'field_ids' && !spec[0].includes(k) && !spec[1].includes(k)) p.push(`${port}.options.${k} is not read by adapter ${a} (known: ${[...spec[0], ...spec[1]].join(', ') || 'none'})`);
   }
   if (x.board) {
     if (!Array.isArray(x.board.statuses)) p.push('board.statuses must be a list');
@@ -101,8 +97,7 @@ export function validateBinding(b: Binding): string[] {
   for (const t of ['fast', 'balanced', 'deep']) if (x.models && !x.models[t]) p.push(`models.${t} missing`);
   if (x.vcs && !String(x.vcs.change_pattern ?? '').includes('<ticket>')) p.push('vcs.change_pattern must contain <ticket>');
   if (x.vcs) {
-    const lines = (x.product?.delivery ?? 'release-line') === 'release-line';
-    for (const [k, what] of [['trunk', 'name the trunk branch'], ...(lines ? [['release_prefix', 'name the release line prefix']] : []), ['factory_change_pattern', 'be a branch pattern for factory changes']])
+    for (const [k, what] of [['trunk', 'name the trunk branch'], ['release_prefix', 'name the release line prefix']])
       if (typeof x.vcs[k] !== 'string' || !x.vcs[k]) p.push(`vcs.${k} must ${what}`);
     if (typeof x.vcs.tag_prefix !== 'string') p.push('vcs.tag_prefix must be a string (empty for none)');
     if (typeof x.vcs.release_prefix === 'string' && x.vcs.release_prefix && !x.vcs.release_prefix.endsWith('/')) p.push("vcs.release_prefix must end in '/'");
@@ -111,8 +106,6 @@ export function validateBinding(b: Binding): string[] {
   const pr = x.product;
   if (pr) {
     if (!Array.isArray(pr.environments) || !pr.environments.length) p.push('product.environments must be a non-empty list');
-    if (pr.delivery !== undefined && !DELIVERY.includes(pr.delivery)) p.push(`product.delivery '${pr.delivery}' is not one of ${DELIVERY.join('|')}`);
-    if (pr.delivery === 'release-line' && Array.isArray(pr.environments) && pr.environments.length < 2) p.push('product.delivery release-line needs two or more environments; use continuous');
     const ev = (pr.evidence ?? []).filter((k: string) => !EVIDENCE.includes(k));
     if (ev.length) p.push(`product.evidence has unknown kinds: ${ev.join(', ')} (known: ${EVIDENCE.join(', ')})`);
     if (pr.slo !== undefined) {
@@ -131,13 +124,6 @@ export function validateBinding(b: Binding): string[] {
       else if (tier !== undefined && !TIERS.includes(tier)) p.push(`executors.${k}.model.tier '${tier}' is not one of ${TIERS.join('|')}`);
     }
   }
-  if (x.forge?.provenance !== undefined && !PROVENANCE.includes(x.forge.provenance)) p.push(`forge.provenance '${x.forge.provenance}' is not one of ${PROVENANCE.join('|')}`);
-  if (['human-approval', 'ticket-linkage', 'proofs-on-base', 'agent-provenance'].includes(x.forge?.review_check_name)) p.push(`forge.review_check_name '${x.forge.review_check_name}' is a gate's context`);
-  // Init writes these names into a shell line and a workflow expression of the delivery workflow: plain names only.
-  const wfName = (v: unknown) => typeof v === 'string' && (v.startsWith(UNRESOLVED) || /^[\w .&()+,/:#-]+$/.test(v));
-  if (x.forge?.ci_workflow !== undefined && !wfName(x.forge.ci_workflow)) p.push("forge.ci_workflow must be a workflow name (letters, digits, spaces and . & ( ) + , / : # - _)");
-  const dw = x.forge?.deploy_workflows;
-  if (dw !== undefined && !(Array.isArray(dw) && dw.length <= 2 && dw.every(wfName))) p.push('forge.deploy_workflows must list at most two workflow names: the first environment\'s deploy, then the last\'s');
   const ha = x.forge?.human_approval;
   if (ha !== undefined && !HUMAN_APPROVAL.includes(ha)) p.push(`forge.human_approval '${ha}' is not one of ${HUMAN_APPROVAL.join('|')}`);
   const al = x.forge?.approval_label;
@@ -158,32 +144,39 @@ export function validateBinding(b: Binding): string[] {
     }
   }
   if (x.learning?.enabled !== undefined && typeof x.learning.enabled !== 'boolean') p.push('learning.enabled must be true or false');
-  for (const k of ['preview', 'proofs_on_base', 'evidence_check']) if (x.commands?.[k] !== undefined && typeof x.commands[k] !== 'string') p.push(`commands.${k} must be a command line`);
+  for (const k of ['preview', 'evidence_check']) if (x.commands?.[k] !== undefined && typeof x.commands[k] !== 'string') p.push(`commands.${k} must be a command line`);
   if (x.traces && !String(x.traces.uri ?? '').includes('{run_id}')) p.push('traces.uri must contain {run_id}');
   if (x.heartbeat && !String(x.heartbeat.ticket ?? '').trim()) p.push('heartbeat.ticket is empty: create the heartbeat ticket and put its id here');
   // Keys the gates and skills read without a guard.
-  const lists: [string, unknown][] = [['board.done_statuses', x.board?.done_statuses], ['board.env_labels', x.board?.env_labels], ['board.signal_streams', x.board?.signal_streams], ['forge.required_checks', x.forge?.required_checks]];
-  for (const [k, v] of lists) if (v !== undefined && !Array.isArray(v)) p.push(`${k} must be a list`);
-  for (const k of ['human', 'bug', 'feature']) if (x.board?.labels !== undefined && typeof x.board.labels?.[k] !== 'string') p.push(`board.labels.${k} must be a label name`);
+  const lists: [string, unknown][] = [['board.done_statuses', x.board?.done_statuses], ['board.signal_streams', x.board?.signal_streams], ['forge.required_checks', x.forge?.required_checks]];
+  for (const [k, v] of lists) if (v !== undefined && !Array.isArray(v) && hintOf(v) === undefined) p.push(`${k} must be a list`);
+  for (const k of ['human', 'signal', 'idea', 'rework', 'release']) if (x.board?.labels !== undefined && typeof x.board.labels?.[k] !== 'string') p.push(`board.labels.${k} must be a label name`);
   if (x.vcs?.version_scheme !== undefined && !['calver', 'semver'].includes(x.vcs.version_scheme)) p.push(`vcs.version_scheme '${x.vcs.version_scheme}' is not one of calver|semver`);
-  if (x.learning?.judge_tier !== undefined && !TIERS.includes(x.learning.judge_tier)) p.push(`learning.judge_tier '${x.learning.judge_tier}' is not one of ${TIERS.join('|')}`);
   for (const c of x.learning?.auto_merge_classes ?? []) if (c !== 'tuning') p.push(`learning.auto_merge_classes '${c}': only tuning may merge without the factory owner`);
   return p;
 }
+
+/** Keys the model no longer reads: a binding that still has one is warned, not rejected. */
+const REMOVED: [string, (x: any) => unknown][] = [
+  ['board.env_labels', (x) => x.board?.env_labels], ['board.labels.bug', (x) => x.board?.labels?.bug], ['board.labels.feature', (x) => x.board?.labels?.feature],
+  ['board.fields', (x) => x.board?.fields], ['board.options.field_ids', (x) => x.board?.options?.field_ids],
+  ['forge.review_check_name', (x) => x.forge?.review_check_name], ['forge.verify_check_name', (x) => x.forge?.verify_check_name], ['forge.planned_checks', (x) => x.forge?.planned_checks],
+  ['forge.provenance', (x) => x.forge?.provenance], ['forge.deploy_workflows', (x) => x.forge?.deploy_workflows], ['vcs.factory_change_pattern', (x) => x.vcs?.factory_change_pattern],
+  ['paths.factory', (x) => x.paths?.factory], ['forge.ci_workflow', (x) => x.forge?.ci_workflow], ['paths.no_proof', (x) => x.paths?.no_proof], ['commands.proofs_on_base', (x) => x.commands?.proofs_on_base], ['product.delivery', (x) => x.product?.delivery], ['learning.judge_tier', (x) => x.learning?.judge_tier],
+];
 
 /** Non-fatal advice; validateBinding holds the hard rules. */
 export function bindingWarnings(b: Binding): string[] {
   const w: string[] = [];
   const x = b as any;
   for (const k of Object.keys(x?.owners ?? {})) if (!['product', 'factory', 'operator', 'security', 'compliance', 'bots'].includes(k)) w.push(`owners.${k} is not a known owner role (product, factory, operator, security, compliance, bots); remove it`);
+  if (Array.isArray(x?.forge?.required_checks) && !x.forge.required_checks.length) w.push('forge.required_checks is empty: forge land merges nothing until it names the checks the trunk ruleset requires');
   if (x?.product?.kind !== undefined) w.push('product.kind is unused; remove it');
   if (x?.board?.milestone !== undefined) w.push('board.milestone is unused; remove it');
   const hb = String(x?.heartbeat?.ticket ?? '');
   if (['github-issues', 'local'].includes(x?.board?.adapter) && hb && !/^\d+$/.test(hb) && hintOf(hb) === undefined) w.push(`heartbeat.ticket '${hb}' is not an issue number; the ${x.board.adapter} board addresses tickets by number`);
-  const envs: string[] = x?.product?.environments ?? [];
-  for (const l of x?.board?.env_labels ?? []) if (String(l).startsWith('env:') && !envs.includes(String(l).slice(4))) w.push(`board.env_labels '${l}' names no product.environments entry`);
+  for (const [k, v] of REMOVED) if (v(x) !== undefined) w.push(`${k} was removed; delete it`);
   if ((x?.product?.evidence ?? []).length && !x?.commands?.evidence_check) w.push('product.evidence is set but commands.evidence_check is unset: no release can show its evidence');
-  if (x?.forge?.provenance === 'require' && !(x.forge.required_checks ?? []).includes('agent-provenance')) w.push("forge.provenance is require but 'agent-provenance' is not in forge.required_checks: the gate can fail without blocking a merge; add it here and to the trunk ruleset");
   const size = x?.learning?.bench_size, min = x?.learning?.bench_min_cases ?? 20;
   if (size !== undefined && Number(size) < min) w.push(`learning.bench_size ${size} is below bench_min_cases ${min}: bench compare reports regressed for every change`);
   if (x?.learning?.enabled === true && !x.agent_command) w.push('learning.enabled is true but agent_command is unset: bench cannot run');
@@ -192,7 +185,7 @@ export function bindingWarnings(b: Binding): string[] {
 }
 
 /** Shipped field options derived from product.environments; In release only with release lines and two or more environments. */
-export function shippedOptions(envs: string[], delivery: string = 'release-line'): string[] {
-  const inRelease = delivery === 'release-line' && envs.length > 1;
+export function shippedOptions(envs: string[], _delivery?: string): string[] { // product.delivery is gone (always a release line); callers outside the binding still pass it
+  const inRelease = envs.length > 1;
   return ['Not shipped', ...envs.slice(0, -1).map((e) => `On ${e}`), ...(inRelease ? ['In release'] : []), `On ${envs[envs.length - 1]}`];
 }

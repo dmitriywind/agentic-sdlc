@@ -5,22 +5,24 @@ import type { AdapterContext, PortCli } from './ports.ts';
 
 // [module, needs binding, verbs]. install.ts serves init|validate|doctor and takes the group as its verb.
 export const GROUPS: Record<string, [() => Promise<{ cli: PortCli }>, boolean, string]> = {
-  init: [() => import('./install.ts'), false, 'copy skills, write the binding and CI gates'],
+  init: [() => import('./install.ts'), false, 'write .agents/binding.yml (nothing else is installed); then run /agentic-sdlc:setup'],
+  uninstall: [() => import('./install.ts'), false, 'remove what an earlier init installed (files still unedited), keep the binding; prints { removed, kept, edited }'],
   validate: [() => import('./install.ts'), false, '[--json]: check the binding and skills; --json also lists the unresolved binding values'],
   doctor: [() => import('./install.ts'), false, 'validate, then probe board, forge and vcs'],
   status: [() => import('./status.ts'), false, 'what waits on you (holds, approvals), what the next cycle does, what is broken, the steps only you can take'],
   board: [() => import('./board/index.ts'), true, 'list get create move set label assign milestone comment comments hold holds release close child bootstrap page milestones milestone-create milestone-delete'],
-  forge: [() => import('./forge/index.ts'), true, 'open view diff list ready draft sync automerge cut approvals comment comments verdict land queue status runs run whoami'],
+  forge: [() => import('./forge/index.ts'), true, 'open view diff list ready draft sync close label release deployments approvals comment comments verdict land queue runs run whoami'],
   vcs: [() => import('./vcs/index.ts'), true, 'start head changed base push cut tag tags drop checkout-tests'],
-  dispatch: [() => import('./dispatch.ts'), true, 'dispatch <skill>[/<step>] --ticket <id> | --cr <n> [--run <id>] [--run-model <m>]: start the step'],
-  gate: [() => import('./gates.ts'), true, 'branch-names linkage approval proofs-on-base merged shipped evidence signal-on-red signal skill-regression review provenance'],
-  next: [() => import('./next.ts'), true, '[--ticket <id>] [--idle-exit]: the cycle\'s work in order, from the board, holds, forge queue and ledger'],
+  dispatch: [() => import('./dispatch.ts'), true, 'dispatch <skill>[/<step>] --ticket <id> | --cr <n> (none for learn/propose and steward/*) [--run <id>]: start the step'],
+  gate: [() => import('./gates.ts'), true, 'evidence signal'],
+  steward: [() => import('./steward.ts'), true, '<env>: set Shipped to On <env> on the Done tickets merged at or before the newest successful GitHub deployment; a failed newest one files a Signal'],
+  next: [() => import('./next.ts'), true, '[--scope issues|prs|releases] [--head <branch>] [--ticket <id>] [--idle-exit]: the work due, in order, from the board, holds, forge queue and ledger (a scope is one event task\'s share)'],
   ledger: [() => import('./ledger.ts'), true, 'runs summary plan record stale hash measures heartbeat: the run ledger from heartbeats'],
   bench: [() => import('./bench.ts'), true, 'build propose run report compare'],
-  mcp: [() => import('./mcp.ts'), true, 'serve the port verbs as MCP tools over stdio; --allow status'],
+  mcp: [() => import('./mcp.ts'), true, 'serve the port verbs as MCP tools over stdio'],
 };
 
-const INIT_FLAGS = '[--no-plugin] [--upgrade] [--force]';
+const INIT_FLAGS = '';
 
 /** The package version: package.json sits one folder above src/ and dist/. */
 const version = () => {

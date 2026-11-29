@@ -1,4 +1,4 @@
-# LF everywhere, on every OS: shipped files are hashed (templates/known-hashes.json) and shell scripts run as-is.
+# LF everywhere, on every OS: shell scripts run as-is.
 * text=auto eol=lf
 *.png binary
 *.jpg binary

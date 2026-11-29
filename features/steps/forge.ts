@@ -1,8 +1,8 @@
 // The forge: the github adapter run in-process against a fake `gh` (a small model of a repo: pull requests, check runs,
-// statuses, comments, reviews), the forge CLI run in-process on it, and the flow verbs (next action, queue, land, report)
+// statuses, comments, reviews, label events, deployments), the forge CLI run in-process on it, and the flow verbs (next action, queue, land, report)
 // run against a fake forge port.
 // State on w.state: fg (the fake repo: pulls, labels, runs, statuses, suites, comments, reviews, listedUnder, ciRuns, runLists,
-// posts, execs, failure, noDraft, noAutoMerge, diff), result and error of the last verb (the keys board.ts reads too),
+// posts, execs, failure, noDraft, events, deployments), result and error of the last verb (the keys board.ts reads too),
 // ff (the flow harness: crs, comments, open Signals, class, log, report, next, rows, land).
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { dirname } from 'node:path';
 import { Given, When, Then, type DataTable } from '../support/steps.ts';
 import { Outcome, splitArgs, type World } from '../support/world.ts';
 import { cli as forgeCli, createForge } from '../../src/forge/index.ts';
-import { buildReport, land, nextAction, queue, signalOfHead } from '../../src/forge/flow.ts';
+import { approvalWho, buildReport, land, nextAction, queue, signalOfHead } from '../../src/forge/flow.ts';
 import type { AdapterContext, Binding, CR, Comment, Forge } from '../../src/ports.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -21,15 +21,15 @@ const csv = (v: string) => v.split(',').map((x) => x.trim()).filter(Boolean);
 // =====================================================================================================================
 type Fake = {
   pulls: Any[]; labels: Record<string, Set<string>>;
-  runs: Record<string, Any[]>; statuses: Record<string, Any[]>; suites: Record<string, string>;
+  runs: Record<string, Any[]>; statuses: Record<string, Any[]>; suites: Record<string, string>; timeline: Record<string, Any[]>;
   comments: Record<string, Any[]>; reviews: Record<string, Any[]>; listedUnder: Record<string, number[]>;
   ciRuns: Any[]; runLists: Any[][]; runListCalls: number;
   posts: { path: string; input?: Any }[]; execs: { args: string[]; token?: string; input?: string }[];
   failure?: { times: number; message: string; done: number };
-  noDraft: boolean; noAutoMerge: boolean;
+  noDraft: boolean; events: Record<string, Any[]>; deployments: Any[]; deployStatuses: Record<string, Any[]>;
 };
 const fake = (w: World): Fake => (w.state.fg ??= {
-  pulls: [], labels: {}, runs: {}, statuses: {}, suites: {}, comments: {}, reviews: {}, listedUnder: {}, ciRuns: [], runLists: [], runListCalls: 0, posts: [], execs: [], noDraft: false, noAutoMerge: false,
+  pulls: [], labels: {}, runs: {}, statuses: {}, suites: {}, timeline: {}, comments: {}, reviews: {}, listedUnder: {}, ciRuns: [], runLists: [], runListCalls: 0, posts: [], execs: [], noDraft: false, events: {}, deployments: [], deployStatuses: {},
 } as Fake);
 
 const DRAFT_ERR = 'gh: Draft pull requests are not supported in this repository. (HTTP 422)';
@@ -48,7 +48,6 @@ const pullRow = (r: Record<string, string>): Any => {
 function route(w: World, g: Fake, args: string[], input?: string): string {
   if (args[0] === 'pr') {
     if (args[1] === 'ready' && g.noDraft) throw new Error(DRAFT_ERR);
-    if (args[1] === 'merge' && g.noAutoMerge) throw new Error('gh: Auto merge is not allowed for this repository');
     return '';
   }
   if (args[0] === 'workflow') return '';
@@ -91,21 +90,30 @@ function route(w: World, g: Fake, args: string[], input?: string): string {
   }
   if ((m = /^pulls\/(\d+)\/ccr\/(\w+)$/.exec(p))) {
     if (g.noDraft && /ready_for_review|convert_to_draft/.test(m[2])) throw new Error(DRAFT_ERR);
-    if (g.noAutoMerge && m[2] === 'auto_merge') throw new Error('gh: Auto merge is not allowed for this repository');
     return '';
   }
-  if (/^pulls\/\d+\/(update-branch|merge)$/.test(p)) return '';
+  if ((m = /^pulls\/(\d+)\/merge$/.exec(p))) { g.posts.push({ path: p, input: args.filter((a) => /^(merge_method|sha)=/.test(a)) }); return '{}'; }
+  if (/^pulls\/\d+\/update-branch$/.test(p)) return '';
   if ((m = /^pulls\/(\d+)\/reviews$/.exec(p))) {
     if (method === 'POST') { g.posts.push({ path: p, input: JSON.parse(input ?? '{}') }); return '{}'; }
     return lines(g.reviews[m[1]] ?? []);
   }
   if ((m = /^pulls\/(\d+)\/commits$/.exec(p))) return '';
-  if ((m = /^issues\/(\d+)\/labels(?:\/(\w+))?$/.exec(p))) {
+  if ((m = /^issues\/(\d+)\/labels(?:\/([^/]+))?$/.exec(p))) {
     const set = (g.labels[m[1]] ??= new Set());
-    if (method === 'DELETE') set.delete(m[2]); else set.add('draft');
+    if (method === 'DELETE') { if (!set.delete(decodeURIComponent(m[2]))) throw new Error('gh: HTTP 404: Label does not exist'); }
+    else for (const l of JSON.parse(input ?? '{}').labels) set.add(l);
     g.posts.push({ path: p });
     return '[]';
   }
+  if ((m = /^issues\/(\d+)\/events$/.exec(p))) return lines(g.events[m[1]] ?? []);
+  if ((m = /^issues\/(\d+)\/timeline$/.exec(p))) return JSON.stringify([g.timeline[m[1]] ?? []]);
+  if (p === 'releases' && method === 'POST') { const body = JSON.parse(input ?? '{}'); g.posts.push({ path: p, input: body }); return JSON.stringify({ id: 77, tag_name: body.tag_name, html_url: `https://github.com/o/r/releases/tag/${body.tag_name}` }); }
+  if (p === 'deployments') {
+    const env = decodeURIComponent(/environment=([^&]*)/.exec(qs ?? '')?.[1] ?? '');
+    return JSON.stringify(g.deployments.filter((d) => d.environment === env));
+  }
+  if ((m = /^deployments\/(\d+)\/statuses$/.exec(p))) return JSON.stringify(g.deployStatuses[m[1]] ?? []);
   if ((m = /^issues\/(\d+)\/comments$/.exec(p))) {
     if (method === 'POST') { g.posts.push({ path: p, input: JSON.parse(input ?? '{}') }); return JSON.stringify({ id: 9, html_url: 'cu' }); }
     return lines(g.comments[m[1]] ?? []);
@@ -117,7 +125,6 @@ function route(w: World, g: Fake, args: string[], input?: string): string {
     if (what === 'check-suites') return g.suites[sha] ? `${g.suites[sha]}\n` : '';
     return JSON.stringify((g.listedUnder[sha] ?? []).map((n) => g.pulls.find((x) => x.number === n)));
   }
-  if ((m = /^statuses\/([^/]+)$/.exec(p))) { g.posts.push({ path: p }); return '{}'; }
   throw new Error(`the fake gh has no route for: ${args.join(' ')}`);
 }
 
@@ -171,6 +178,19 @@ Given('the head {string} has the commit statuses:', (w, sha: string, t: DataTabl
 Given('the CR {int} has these comments:', (w, n: number, t: DataTable) => {
   fake(w).comments[String(n)] = t.hashes().map((r, i) => ({ id: String(i + 1), author: r.author, createdAt: String(i + 1), body: r.body, url: 'u' }));
 });
+Given('the CR {int} has the timeline:', (w, n: number, t: DataTable) => {
+  fake(w).timeline[String(n)] = t.hashes().map((r) => (r.event === 'committed' ? { event: 'committed', sha: r.sha, committer: { date: r.at } } : { event: r.event, commit_id: r.sha, created_at: r.at }));
+});
+Given('the CR {int} has the label events:', (w, n: number, t: DataTable) => {
+  fake(w).events[String(n)] = t.hashes().map((r) => ({ label: r.label, action: r.action, actor: r.actor, bot: false, at: r.at }));
+});
+Given('the repo has the deployments of {string}:', (w, env: string, t: DataTable) => {
+  const g = fake(w);
+  for (const r of t.hashes()) {
+    g.deployments.push({ id: Number(r.id), sha: r.sha, ref: r.ref, environment: env, created_at: r.created });
+    if (r.state) g.deployStatuses[r.id] = [{ state: r.state, target_url: r.url ?? '' }];
+  }
+});
 Given('the commit {string} is listed under the pull requests {string}', (w, sha: string, list: string) => {
   const g = fake(w);
   g.listedUnder[sha] = csv(list.replace(/;/g, ',')).map((entry) => {
@@ -189,11 +209,9 @@ Given('gh lists the release runs, call by call:', (w, t: DataTable) => {
 // ---- When: one forge verb ----
 When('the forge opens a draft CR from the branch {string} titled {string} with the body {string}', (w, source: string, title: string, body: string) => attempt(w, (f) => f.open({ source, title, body, draft: true })));
 When('the forge runs {word} on {string}', (w, verb: string, arg: string) => attempt(w, (f) => {
-  if (verb === 'status') return f.status(arg, { context: 'c', state: 'success', description: 'd' });
   if (verb === 'viewBySha') return f.viewBySha(arg);
   return (f as Any)[verb](arg);
 }));
-When('the forge cuts the revision {string} as the version {string}', (w, rev: string, version: string) => attempt(w, (f) => f.cut(rev, version)));
 When('the forge CLI runs {string}', async (w, line: string) => {
   const ctx = forgeCtx(w);
   // A file the scenario wrote is named relative to the project: the in-process CLI runs elsewhere.
@@ -217,6 +235,7 @@ const read = (w: World, path: string) => { let v: Any = w.state.result; for (con
 const joined = (w: World) => w.calls.join('\n');
 
 Then('the forge reads {string} as {string}', (w, path: string, value: string) => { assert.ok(!w.state.error, String(w.state.error)); assert.equal(text(read(w, path)), value); });
+Then('the forge reads {string} as nothing', (w, path: string) => { assert.ok(!w.state.error, String(w.state.error)); assert.equal(read(w, path), undefined); });
 Then('the forge made {int} calls', (w, n: number) => assert.equal(fake(w).execs.length, n, joined(w)));
 Then('every call is a gh api call under {string}', (w, prefix: string) => {
   assert.ok(fake(w).execs.length > 0);
@@ -224,6 +243,11 @@ Then('every call is a gh api call under {string}', (w, prefix: string) => {
     assert.equal(args[0], 'api', args.join(' '));
     assert.ok(args.some((a) => a.startsWith(prefix)), args.join(' '));
   }
+});
+Then('the forge made the call {string} with {string}', (w, path: string, part: string) => {
+  const post = fake(w).posts.find((x) => x.path === path);
+  assert.ok(post, `no call to ${path}:\n${joined(w)}`);
+  assert.ok(JSON.stringify(post.input).includes(part), JSON.stringify(post.input));
 });
 Then('the comment posted on the CR {string} opens with {string}', (w, n: string, first: string) => {
   const post = fake(w).posts.find((x) => x.path === `issues/${n}/comments`);
@@ -243,15 +267,15 @@ const deep = (a: Any, b: Any): Any => {
   return out;
 };
 type Flow = {
-  held: Set<string>; crs: CR[]; comments: Record<string, Comment[]>; open: Set<string>; klass: { class: string; who: string[] } | Error; signalsOpen: boolean;
-  log: string[]; merges: boolean; greenAt?: { n: string; look: number; views: number }; next?: ReturnType<typeof nextAction>; rows?: Any[]; land?: Any; report?: Any; error?: Error; signal?: string;
+  held: Set<string>; askedAt: Record<string, string>; crs: CR[]; comments: Record<string, Comment[]>; open: Set<string>; klass: { class: string; who: string[] } | Error; signalsOpen: boolean;
+  log: string[]; events: Record<string, Any[]>; greenAt?: { n: string; look: number; views: number }; next?: ReturnType<typeof nextAction>; rows?: Any[]; land?: Any; report?: Any; error?: Error; signal?: string; lane?: { class: string; who: string[] };
 };
-const flow = (w: World): Flow => (w.state.ff ??= { held: new Set(), crs: [], comments: {}, open: new Set(), klass: { class: 'product-full', who: [] }, signalsOpen: false, log: [], merges: false } as Flow);
+const flow = (w: World): Flow => (w.state.ff ??= { held: new Set(), askedAt: {}, crs: [], comments: {}, open: new Set(), klass: { class: 'product-full', who: [] }, signalsOpen: false, log: [], events: {} } as Flow);
 
 /** The binding the flow verbs read: owners, the required checks, the stall time, then the scenario's own keys. */
 const flowBinding = (w: World): Binding => deep({
   owners: { product: 'po', factory: 'fo', bots: ['bot'] },
-  forge: { review_check_name: 'review', required_checks: ['ci', 'human-approval'] },
+  forge: { required_checks: ['ci'] }, sizes: ['S', 'M', 'L'], fast_lane_max_size: 'M',
   cycle: {}, stall_minutes: 60, board: { labels: { human: 'needs-human' } },
 }, w.bindingPatch);
 
@@ -265,6 +289,7 @@ const crOf = (n: string, traits: string): CR => {
     else if (t === 'behind') c.behind = true;
     else if (t === 'merged' || t === 'closed') c.state = t;
     else if (t === 'no ticket') c.closes = [];
+    else if ((m = /^labeled (\S+)$/.exec(t))) (c.labels ??= []).push(m[1]);
     else if (t === 'not pushed') delete c.pushedAt;
     else if ((m = /^head (\S+)$/.exec(t))) c.headSha = m[1];
     else if ((m = /^pushed (\d+) minutes ago$/.exec(t))) c.pushedAt = iso(Number(m[1]));
@@ -289,9 +314,15 @@ const commentsOf = (list: string): Comment[] => list.split(';').map((s) => s.tri
 
 Given('every Signal a note names is open', (w) => { flow(w).signalsOpen = true; });
 Given('the ticket {string} is held', (w, id: string) => { flow(w).held.add(id); });
+Given('the ticket {string} is held since {int} minutes ago', (w, id: string, ago: number) => { flow(w).held.add(id); flow(w).askedAt[id] = iso(ago); });
+Given('the label {string} was applied by {string} {int} minutes ago on the CR {string}', (w, label: string, actor: string, ago: number, n: string) => { (flow(w).events[n] ??= []).push({ label, action: 'labeled', actor, bot: actor === 'bot', at: iso(ago) }); });
+Given('the CR {string} has the comments {string}', (w, n: string, comments: string) => { flow(w).comments[n] = commentsOf(comments); });
+Given('the approval label was applied {int} minutes ago on the CR {string}', (w, ago: number, n: string) => { (flow(w).events[n] ??= []).push({ label: 'approved', action: 'labeled', actor: 'po', at: iso(ago) }); });
+Given('the approval label was removed {int} minutes ago on the CR {string}', (w, ago: number, n: string) => { (flow(w).events[n] ??= []).push({ label: 'approved', action: 'unlabeled', actor: 'po', at: iso(ago) }); });
 Given('the Signal {string} is open', (w, id: string) => { flow(w).open.add(id); });
 Given('the approval class of every CR is {string}', (w, klass: string) => { flow(w).klass = { class: klass, who: [] }; });
 Given('the approval class of every CR is {string}, owned by {string}', (w, klass: string, who: string) => { flow(w).klass = { class: klass, who: csv(who) }; });
+Given('the forge asks human approval {string}', (w, mode: string) => { w.binding({ forge: { human_approval: mode } }); });
 Given('the approval class of a CR cannot be decided', (w) => { flow(w).klass = new Error('no diff'); });
 Given('the CR {string} is {string} with the checks {string}', (w, n: string, traits: string, checks: string) => { const f = flow(w); f.crs.push({ ...crOf(n, traits), checks: checksOf(checks) }); });
 Given('these CRs are open:', (w, t: DataTable) => {
@@ -314,7 +345,8 @@ const portOf = (w: World): Forge => {
       return cr;
     },
     comments: async (n: string) => f.comments[n] ?? [],
-    automerge: async (n: string) => { f.log.push(`automerge ${n}`); const c = f.crs.find((x) => x.n === n)!; return { ...c, state: f.merges ? 'merged' : c.state } as CR; },
+    labelEvents: async (n: string) => f.events[n] ?? [],
+    merge: async (n: string, sha: string) => { f.log.push(`merge ${n} ${sha}`); const c = f.crs.find((x) => x.n === n)!; c.state = 'merged'; return c; },
   } as unknown as Forge;
 };
 const classOf = (w: World) => async () => { const k = flow(w).klass; if (k instanceof Error) throw k; return k; };
@@ -331,7 +363,11 @@ When('the Signal of the head is read from the comments {string}', (w, comments: 
   const cr = crOf('5', '');
   flow(w).signal = signalOfHead(cr, commentsOf(comments), flowBinding(w));
 });
-When('the queue is read', async (w) => { const f = flow(w); f.rows = await queue(portOf(w), flowBinding(w), classOf(w), T0, async (id) => f.open.has(id), async (id) => f.held.has(id)); });
+When('the queue is read', async (w) => { const f = flow(w); f.rows = await queue(portOf(w), flowBinding(w), classOf(w), T0, async (id) => f.open.has(id), async (id) => (f.held.has(id) ? f.askedAt[id] ?? true : false)); });
+When('the lane of a CR that closes a ticket of the Lane {string} and the size {string} is decided', async (w, lane: string, size: string) => {
+  const board = { get: async () => ({ fields: { lane, ...(size ? { size } : {}) } }) };
+  flow(w).lane = await approvalWho({ binding: flowBinding(w), board, forge: {} } as Any, crOf('5', ''));
+});
 When('the CR {string} is landed', async (w, n: string) => { w.useFakeSleep(); flow(w).land = await land(portOf(w), flowBinding(w), n, undefined, classOf(w)); });
 When('the report for the head {string} is built as {word} from:', (w, head: string, flag: string, body: string) => {
   const f = flow(w);
@@ -357,6 +393,11 @@ Then('the queue row of the CR {string} is held {string} and released {string}', 
 Then('the class of the first queue row is {string}', (w, klass: string) => assert.equal(flow(w).rows![0].class, klass));
 
 const blocking = (w: World) => (flow(w).land.blocking as { check: string; state: string }[]).map((b) => `${b.check}=${b.state}`).join(', ') || 'none';
+Then('the CR {string} was merged at its head', (w, n: string) => assert.deepEqual(flow(w).log, [`merge ${n} h1`]));
+Then('nothing was merged', (w) => assert.deepEqual(flow(w).log, []));
+Then('the land needs a human of {string}', (w, who: string) => assert.deepEqual(flow(w).land.needsHuman?.who, csv(who)));
+Then('the lane is {string}', (w, klass: string) => assert.equal(flow(w).lane?.class, klass));
+Then('the land needs no human', (w) => assert.equal(flow(w).land.needsHuman, undefined));
 Then('the land state is {string}', (w, state: string) => assert.equal(flow(w).land.state, state));
 Then('the checks blocking the land are {string}', (w, list: string) => assert.equal(blocking(w), list));
 
@@ -366,3 +407,5 @@ Then('the report is:', (w, doc: string) => {
   assert.equal(r.text.trimEnd(), doc.trimEnd());
   assert.ok(r.text.endsWith('\n') && !r.text.endsWith('\n\n'), 'the report ends with one newline');
 });
+When('the forge merges the CR {string} at the head {string}', (w, n: string, sha: string) => attempt(w, (f) => f.merge(n, sha)));
+When('the forge adds the label {string} to the CR {string}', (w, label: string, n: string) => attempt(w, (f) => f.label(n, 'add', label)));

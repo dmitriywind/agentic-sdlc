@@ -15,6 +15,7 @@ const MODULES: Record<string, () => Promise<{ cli: PortCli }>> = {
   vcs: () => import('./vcs/index.ts'),
   dispatch: () => import('./dispatch.ts'),
   ledger: () => import('./ledger.ts'),
+  steward: () => import('./steward.ts'),
 };
 
 type Spec = { group: string; verb: string; pos: string[]; flags: Record<string, Kind>; doc: string; body: boolean; req: string[] };
@@ -44,15 +45,16 @@ const TOOLS: Record<string, Spec> = {
   forge_ready: S('forge', 'ready', ['n'], {}, 'Mark ready for review.'),
   forge_draft: S('forge', 'draft', ['n'], {}, 'Mark as draft.'),
   forge_sync: S('forge', 'sync', ['n'], {}, 'Bring the change request up to date with its target.'),
-  forge_automerge: S('forge', 'automerge', ['n'], {}, 'Enable automerge.'),
-  forge_cut: S('forge', 'cut', ['revision', 'version'], {}, 'Ask the release workflow to cut a release line.'),
+  forge_close: S('forge', 'close', ['n'], {}, 'Close a change request without merging it.'),
+  forge_label: S('forge', 'label', ['n', 'op', 'label'], {}, 'Add or remove a label on a change request (op: add|remove). Refuses to add forge.approval_label: only the owner approves.'),
+  forge_release: S('forge', 'release', ['version'], { target: 'string' }, 'Create a GitHub Release: the tag (vcs.tag_prefix + version) is made on the target branch. Returns tag, url, id.', ['target']),
+  forge_deployments: S('forge', 'deployments', [], { env: 'string', limit: 'integer' }, 'GitHub deployments of an environment, newest first, each with its latest status: id, sha, ref, state, createdAt, url.', ['env']),
   forge_approvals: S('forge', 'approvals', ['n'], {}, 'Reviews of a change request: user, state, sha.'),
   forge_comment: S('forge', 'comment', ['n'], { kind: 'string', ref: 'string' }, 'Comment on a change request; kind stamps the marker first line (ref is its value).', [], true),
   forge_comments: S('forge', 'comments', ['n'], { last: 'integer', marker: 'string', kind: 'string', ref: 'string', author: 'strings', trusted: 'boolean' }, 'Read change request comments, newest first; kind (with ref) filters by marker; trusted keeps the binding bots and owners.'),
-  forge_verdict: S('forge', 'verdict', ['n'], { pass: 'boolean', fail: 'boolean' }, 'Post the review report for the head (body) with its one Verdict line; CI turns it into the review status. Exactly one of pass or fail.', [], true),
-  forge_land: S('forge', 'land', ['n'], { wait: 'integer' }, 'Wait (minutes, default cycle.land_wait_minutes or 5) for the required checks, then arm or perform the merge: merged, armed, waiting or blocked.'),
+  forge_verdict: S('forge', 'verdict', ['n'], { pass: 'boolean', fail: 'boolean' }, 'Post the review report for the head (body) with its one Verdict line; forge_land reads it. Exactly one of pass or fail.', [], true),
+  forge_land: S('forge', 'land', ['n'], { wait: 'integer' }, 'Squash-merge when the head is ready, every required check is green, a trusted verdict passes and the lane\'s approval is fresh; waits (minutes, default cycle.land_wait_minutes or 5) only for running checks: merged, waiting or blocked.'),
   forge_queue: S('forge', 'queue', [], {}, 'Every open change request with its one next action: review, rework, land, sync, wait or escalate.'),
-  forge_status: S('forge', 'status', ['n'], { context: 'string', state: 'string', description: 'string', url: 'string' }, 'Post a commit status (n is the sha; state: pending|success|failure).', ['context', 'state', 'description']),
   forge_runs: S('forge', 'runs', [], { ref: 'string', failed: 'boolean' }, 'List CI runs.'),
   forge_run: S('forge', 'run', ['id'], {}, 'One CI run by id.'),
   vcs_start: S('vcs', 'start', ['name'], {}, 'Start a working tree.'),
@@ -63,27 +65,17 @@ const TOOLS: Record<string, Spec> = {
   vcs_cut: S('vcs', 'cut', ['rev', 'release'], {}, 'Cut a release ref.'),
   vcs_tags: S('vcs', 'tags', [], { prefix: 'string' }, 'List tags.'),
   vcs_drop: S('vcs', 'drop', ['name'], {}, 'Remove a tree made by vcs_start.'),
-  dispatch: S('dispatch', '', ['skill'], { ticket: 'string', cr: 'string', run: 'string', run_model: 'string' }, 'Start a step (skill or skill/step) on a ticket or, for a factory CR, on cr (neither for learn/improve). Prints the run\'s key and done line.'),
+  dispatch: S('dispatch', '', ['skill'], { ticket: 'string', cr: 'string', run: 'string' }, 'Start a step (skill or skill/step) on a ticket or a change request (neither for learn/propose and steward/*). Prints the run\'s key and done line.'),
+  steward: S('steward', '', ['env'], {}, 'Set Shipped to On <env> on the Done tickets merged at or before the newest successful deployment of the environment; a failed newest deployment files a Signal.'),
   ledger_runs: S('ledger', 'runs', [], { since: 'integer', skill: 'string' }, 'Runs read from heartbeats.'),
   ledger_summary: S('ledger', 'summary', [], { since: 'integer' }, 'Aggregated run measures and the learning trigger.'),
   ledger_plan: S('ledger', 'plan', [], { run: 'string' }, 'Scorers, evidence and the hard-fact cap for one run.', ['run']),
-  ledger_record: S('ledger', 'record', [], { run: 'string', file: 'string' }, 'Record a judge run\'s scores file for one run.', ['run', 'file']),
+  ledger_record: S('ledger', 'record', [], { run: 'string', file: 'string' }, 'Record a scores file for one run.', ['run', 'file']),
   ledger_hash: S('ledger', 'hash', ['skill_dir'], {}, 'Hash of a skill folder, for the heartbeat skillHash.'),
   ledger_stale: S('ledger', 'stale', [], { max_hours: 'integer' }, 'Fails when the newest heartbeat is older than max_hours.', ['max_hours']),
 };
 
-/** Tools served only when `mcp --allow` names them: an implementer never posts a status. */
-export const GUARDED: Record<string, string> = { status: 'forge_status' };
-const served = (allow: Set<string>) => Object.keys(TOOLS).filter((n) => !Object.values(GUARDED).includes(n) || allow.has(n));
-/** `--allow status` as tool names; unknown words throw. */
-export function allowList(arg: string | undefined): Set<string> {
-  const out = new Set<string>();
-  for (const w of (arg ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
-    if (!GUARDED[w]) throw new Error(`--allow takes ${Object.keys(GUARDED).join(',')}; not ${w}`);
-    out.add(GUARDED[w]);
-  }
-  return out;
-}
+const served = () => Object.keys(TOOLS);
 
 /** Legacy protocol versions (initialize handshake), newest first; the server uses only features common to all. */
 export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -93,11 +85,11 @@ const META = 'io.modelcontextprotocol/';
 const SERVER_INFO = () => ({ name: 'agentic-sdlc', version: version() });
 
 // Tool annotations come from these sets, keyed by tool name; no per-tool boilerplate.
-const READ = new Set(['board_list', 'board_get', 'board_comments', 'board_holds', 'forge_queue', 'forge_view', 'forge_diff', 'forge_list', 'forge_approvals', 'forge_comments', 'forge_runs', 'forge_run',
+const READ = new Set(['board_list', 'board_get', 'board_comments', 'board_holds', 'forge_queue', 'forge_view', 'forge_diff', 'forge_list', 'forge_approvals', 'forge_comments', 'forge_runs', 'forge_run', 'forge_deployments',
   'vcs_head', 'vcs_changed', 'vcs_base', 'vcs_tags', 'ledger_runs', 'ledger_summary', 'ledger_plan', 'ledger_hash', 'ledger_stale']);
-const DESTRUCTIVE = new Set(['board_close', 'vcs_drop']);
-const IDEMPOTENT = new Set(['board_release', 'forge_land', 'board_move', 'board_set', 'board_label', 'board_assign', 'board_milestone', 'board_close', 'forge_ready', 'forge_draft', 'forge_sync', 'forge_automerge',
-  'forge_status', 'vcs_push', 'vcs_drop', 'ledger_record']);
+const DESTRUCTIVE = new Set(['board_close', 'forge_close', 'vcs_drop']);
+const IDEMPOTENT = new Set(['board_release', 'forge_land', 'board_move', 'board_set', 'board_label', 'board_assign', 'board_milestone', 'board_close', 'forge_ready', 'forge_draft', 'forge_sync', 'forge_label', 'steward',
+  'vcs_push', 'vcs_drop', 'ledger_record']);
 const LOCAL = new Set(['vcs_start', 'vcs_head', 'vcs_changed', 'vcs_base', 'vcs_tags', 'vcs_drop', 'ledger_hash']); // never reach an external system
 const annotations = (name: string) => {
   const readOnlyHint = READ.has(name);
@@ -158,11 +150,11 @@ function capture(fn: () => Promise<number>) {
   return p;
 }
 
-async function callTool(name: string, args: Record<string, unknown>, ctx: Ctx, allow: Set<string>) {
-  const s = served(allow).includes(name) ? TOOLS[name] : undefined;
+async function callTool(name: string, args: Record<string, unknown>, ctx: Ctx) {
+  const s = served().includes(name) ? TOOLS[name] : undefined;
   const fail = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
   if (!s) return fail(`unknown tool '${name}'`);
-  if (name === 'dispatch' && args.ticket === undefined && args.cr === undefined && args.skill !== 'learn/improve') return fail('dispatch: ticket or cr required');
+  if (name === 'dispatch' && args.ticket === undefined && args.cr === undefined && args.skill !== 'learn/propose' && !String(args.skill).startsWith('steward/')) return fail('dispatch: ticket or cr required');
   const missing = [...s.pos, ...s.req, ...(s.body ? ['body'] : [])].filter((k) => args[k] === undefined);
   if (missing.length) return fail(`${name}: ${missing.join(', ')} required`);
   if (name === 'forge_view' && args.n === undefined && args.sha === undefined) return fail('forge_view: n or sha required');
@@ -206,7 +198,7 @@ const isModern = (msg: any) => {
 };
 
 /** One JSON-RPC message in, the response out (null for notifications). */
-export async function handle(msg: any, ctx: Ctx, allow: Set<string> = new Set()): Promise<object | null> {
+export async function handle(msg: any, ctx: Ctx): Promise<object | null> {
   const id = msg?.id;
   const ok = (result: object) => ({ jsonrpc: '2.0', id, result });
   const err = (code: number, message: string, data?: object) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message, ...(data ? { data } : {}) } });
@@ -214,11 +206,11 @@ export async function handle(msg: any, ctx: Ctx, allow: Set<string> = new Set())
   if (id === undefined) return null; // notifications/initialized and any other notification
   const toolCall = async (): Promise<{ e?: object; r?: any }> => {
     const name = msg.params?.name;
-    const s = typeof name === 'string' && served(allow).includes(name) ? TOOLS[name] : undefined;
+    const s = typeof name === 'string' && served().includes(name) ? TOOLS[name] : undefined;
     if (!s) return { e: err(-32602, `unknown tool '${String(name)}'`) };
     const bad = badArgument(s, msg.params?.arguments ?? {});
     if (bad) return { e: err(-32602, `${name}: ${bad}`) };
-    return { r: await callTool(name, msg.params?.arguments ?? {}, ctx, allow) };
+    return { r: await callTool(name, msg.params?.arguments ?? {}, ctx) };
   };
   if (msg.method !== 'initialize' && (msg.method === 'server/discover' || isModern(msg))) {
     // 2026-07-28: stateless; every request names its version and capabilities; every result says its resultType.
@@ -234,7 +226,7 @@ export async function handle(msg: any, ctx: Ctx, allow: Set<string> = new Set())
         return done({ supportedVersions: [...MODERN_VERSIONS, ...PROTOCOL_VERSIONS], capabilities: { tools: {} }, ttlMs: 0, cacheScope: 'public' });
       case 'tools/list':
         if (msg.params?.cursor !== undefined) return err(-32602, 'Invalid cursor'); // this server never issues one
-        return done({ tools: served(allow).map((name) => ({ name, description: TOOLS[name].doc, title: annotations(name).title, inputSchema: schema(TOOLS[name]), annotations: annotations(name) })), ttlMs: 0, cacheScope: 'public' });
+        return done({ tools: served().map((name) => ({ name, description: TOOLS[name].doc, title: annotations(name).title, inputSchema: schema(TOOLS[name]), annotations: annotations(name) })), ttlMs: 0, cacheScope: 'public' });
       case 'tools/call': {
         const { e, r } = await toolCall();
         return e ?? done(r);
@@ -247,7 +239,7 @@ export async function handle(msg: any, ctx: Ctx, allow: Set<string> = new Set())
       return ok({ protocolVersion: PROTOCOL_VERSIONS.includes(msg.params?.protocolVersion) ? msg.params.protocolVersion : PROTOCOL_VERSIONS[0], serverInfo: SERVER_INFO(), capabilities: { tools: {} } });
     case 'ping': return ok({});
     case 'tools/list':
-      return ok({ tools: served(allow).map((name) => ({ name, description: TOOLS[name].doc, title: annotations(name).title, inputSchema: schema(TOOLS[name]), annotations: annotations(name) })) });
+      return ok({ tools: served().map((name) => ({ name, description: TOOLS[name].doc, title: annotations(name).title, inputSchema: schema(TOOLS[name]), annotations: annotations(name) })) });
     case 'tools/call': {
       const { e, r } = await toolCall();
       return e ?? ok(r);
@@ -258,19 +250,14 @@ export async function handle(msg: any, ctx: Ctx, allow: Set<string> = new Set())
 
 export const cli: PortCli = async (argv, ctx) => {
   if (argv.includes('--help') || argv.includes('-h')) {
-    console.log(`usage: agentic-sdlc mcp [--allow status]
-  JSON-RPC over stdio, one message per line.
-  --allow: also serve forge_status (a cycle that posts a status).`);
+    console.log('usage: agentic-sdlc mcp\n  JSON-RPC over stdio, one message per line.');
     return 0;
   }
-  const val = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };
-  let allow: Set<string>;
-  try { allow = allowList(val('--allow')); } catch (e) { console.error((e as Error).message); return 2; }
   for await (const line of createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
     let msg: any, r: object | null;
     try { msg = JSON.parse(line); } catch { realWrite(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }) + '\n'); continue; }
-    try { r = await handle(msg, ctx, allow); }
+    try { r = await handle(msg, ctx); }
     catch (e) { r = { jsonrpc: '2.0', id: msg?.id ?? null, error: { code: -32603, message: (e as Error).message } }; }
     if (r) realWrite(JSON.stringify(r) + '\n');
   }

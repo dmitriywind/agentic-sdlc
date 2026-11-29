@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 // PreToolUse guard of the agentic-sdlc plugin. Exit 2 (stderr shown to the agent) blocks the call:
 // - `git push` to the trunk (vcs.trunk in .agents/binding.yml, default main): delivery goes through a CR;
-// - `agentic-sdlc forge status` (Bash or the MCP tool) unless AGENTIC_SDLC_ALLOW_STATUS=1
-//   (the runner sets it for a cycle that starts `mcp --allow status`): an implementer never posts a status.
 // - any Bash command that is not an agentic-sdlc CLI call, from the `sdlc-reviewer` agent;
-// - a write of forge.approval_label (default approved): `board label <id> add <it>` (Bash or the MCP tool), and any gh,
+// - a write of forge.approval_label (default approved): `board label <id> add <it>` or `forge label <n> add <it>` (Bash or the MCP tool), and any gh,
 //   curl or wget command that names a label and it. The label is the owner's approval: no agent sets it.
 // No dependencies: a plugin installed from git has no node_modules.
 // ponytail: a token scan, not a shell parser, and it fails closed on what it cannot resolve (a variable, a cd to a computed path).
@@ -19,11 +17,9 @@ const block = (why) => { process.stderr.write(`agentic-sdlc guard: ${why}\n`); p
 let input = {};
 try { input = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { process.exit(0); }
 const dir = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const status = process.env.AGENTIC_SDLC_ALLOW_STATUS === '1';
 // The sdlc-reviewer agent (plugin-scoped agent_type) runs only the agentic-sdlc CLI from PATH in Bash: review/review never runs the CR's code.
 const reviewer = /(^|:)sdlc-reviewer$/.test(input.agent_type ?? '');
 const REVIEWER = 'the sdlc-reviewer agent runs only agentic-sdlc commands in Bash: review/review never runs the change request\'s code.';
-const STATUS = 'forge status is not for an implementer (a runner that must post one sets AGENTIC_SDLC_ALLOW_STATUS=1).';
 
 // The binding lives at the project root: the repo top, the main checkout of a linked worktree, the plugin's project dir, or cwd.
 const gitOut = (cwd, ...args) => {
@@ -45,13 +41,9 @@ for (const c of [gitOut(dir, 'rev-parse', '--show-toplevel'), common && dirname(
 }
 const LABEL = `the approval label '${approvalLabel}' is the owner's approval (forge.approval_label): no agent writes it; ask the owner (escalate).`;
 
-if (/board_label$/.test(input.tool_name ?? '')) {
+if (/(board|forge)_label$/.test(input.tool_name ?? '')) {
   // GitHub matches label names case-insensitively.
   if (String(input.tool_input?.op ?? '') !== 'remove' && String(input.tool_input?.label ?? '').trim().toLowerCase() === approvalLabel.toLowerCase()) block(LABEL);
-  process.exit(0);
-}
-if (/forge_status$/.test(input.tool_name ?? '')) {
-  if (!status) block(STATUS);
   process.exit(0);
 }
 const command = String(input.tool_input?.command ?? '');
@@ -89,12 +81,12 @@ const scan = (cmd) => {
   return segs;
 };
 
-// The reviewer's one allowed shape: a command word that is exactly `agentic-sdlc`, `.agents/bin/agentic-sdlc` or
-// `./.agents/bin/agentic-sdlc` (the launcher), or `npx [--no|--no-install] agentic-sdlc`.
+// The reviewer's one allowed shape: a command word that is exactly `agentic-sdlc`,
+// or `npx [--no|--no-install] agentic-sdlc`.
 const reviewerOk = (tt, seg) => {
   if (seg.subst || tt.some((x) => x.dyn)) return false;
   const t = tt.map((x) => x.s);
-  if (t[0] === 'agentic-sdlc' || t[0] === '.agents/bin/agentic-sdlc' || t[0] === './.agents/bin/agentic-sdlc') return true;
+  if (t[0] === 'agentic-sdlc') return true;
   if (t[0] !== 'npx') return false;
   let i = 1;
   while (t[i] === '--no' || t[i] === '--no-install') i++;
@@ -130,11 +122,7 @@ for (const seg of scan(scanned)) {
   const cli = t.findIndex((x) => CLI.test(x));
   if (cli >= 0) {
     const rest = tt.slice(cli + 1).filter((x, i, a) => !(x.s === '--root' || x.s.startsWith('--root=') || a[i - 1]?.s === '--root'));
-    if (rest[0]?.s === 'forge') {
-      const verb = rest[1]?.s ?? '', unknown = seg.subst || /[$`]/.test(verb);
-      if ((verb === 'status' || unknown) && !status) block(STATUS);
-    }
-    if (rest[0]?.s === 'board' && (rest[1]?.s === 'label' || seg.subst || rest[1]?.dyn)) {
+    if ((rest[0]?.s === 'board' || rest[0]?.s === 'forge') && (rest[1]?.s === 'label' || seg.subst || rest[1]?.dyn)) {
       const tail = rest.slice(2);
       if (seg.subst || tail.some((x) => x.dyn) || (!tail.some((x) => x.s === 'remove') && tail.some((x) => LABEL_WORD.test(x.s)))) block(LABEL);
     }

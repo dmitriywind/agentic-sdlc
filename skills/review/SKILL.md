@@ -1,11 +1,11 @@
 ---
 name: review
-description: Use when the queue lists a change request with action review, or when review dispatches its verify step.
+description: Use when the queue lists a CR with action review (a draft CR opened or pushed to), or when a review has passed and the CR must be marked ready.
 user-invocable: false
 metadata:
   steps:
     review: { tier: balanced }
-    verify: { tier: balanced }
+    ready: { tier: fast }
 ---
 
 # Review
@@ -14,15 +14,14 @@ Every step follows the [contract](../sdlc/references/contract.md).
 
 | Step | Runs on | Tier | Ends with |
 |---|---|---|---|
-| [`review`](steps/review.md) | a CR the queue lists with action `review` | balanced | a verdict for the head; on pass the CR ready and landed, armed or waiting |
-| [`verify`](steps/verify.md) | dispatched by `review/review` for `computer-use` criteria | balanced | one `verify` comment for the head |
+| [`review`](steps/review.md) | a CR the queue lists with action `review` | balanced | a verdict for the head; findings go to `build/feedback` in the same run |
+| [`ready`](steps/ready.md) | a pass verdict; inline | router, inline | the CR ready and the lane picked; a lane that needs approval adds `needs-you` |
 
 Rules for every step:
 
-- The step that built a CR never reviews it; each step here starts from a fresh context.
+- The step that built a CR never reviews it; the review starts from a fresh context.
 - Read the diff, the ticket and the spec, not the builder's notes.
-- `review/review` never runs the CR's code: no install, test or build command; CI runs it and posts
-  checks. `review/verify` runs the head only through the product's own interface, on a preview.
-- Two questions drive the verdict: is the diff correct, and does it meet the ticket. Checks, the hunt
-  and the security and compliance passes serve those two.
-- A new push clears the verdict; the queue asks for a review of the new head.
+- `review/review` never runs the CR's code: no install, test or build command; it reads the evidence
+  `build/verify` left.
+- Two questions drive the verdict: is the diff correct, and does it meet the ticket. The hunt and
+  the security and compliance passes serve those two.

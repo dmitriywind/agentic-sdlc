@@ -1,97 +1,138 @@
-# Source: src/board/github-issues.ts; src/binding.ts "validateBinding" (field_ids); references/architecture.md section 3.1
+# Source: src/board/github-issues.ts; references/architecture.md section 3.1
 @board:github-issues
 Feature: The github-issues board
-  The board keeps Status and fields as labels on the repo's issues ("status:Ready", "size:S").
-  The adapter speaks `gh api` under `repos/<owner>/<repo>/` only: never GraphQL, `gh issue` or `gh project`.
+  The board keeps a ticket's status and fields in one hidden line at the end of the issue body
+  (`<!-- agentic-sdlc:state {"status":"Ready","since":"...","size":"S"} -->`), written with PATCH. Labels exist only
+  for intake and human actions. The adapter speaks `gh api` under `repos/<owner>/<repo>/` only: never GraphQL,
+  `gh issue` or `gh project`.
 
-  Rule: A ticket is an issue with a status label
+  Rule: The status is read from the issue's state, its state line or its labels
 
-    Scenario: Status and fields are read from the labels, and pull requests and issues with no status label are left out
+    Scenario: Each kind of issue reads at its status, and pull requests, release issues and the heartbeat are left out
+      Given the github-issues board adapter
+      And the binding sets "heartbeat.ticket" to "9"
+      And the repo has these issues:
+        | number | labels  | state  | state reason | state line                         | pull request | title                |
+        | 1      |         |        |              | status=Ready, size=S, kind=bug     |              |                      |
+        | 2      |         |        |              |                                    |              |                      |
+        | 3      | signal  |        |              |                                    |              |                      |
+        | 4      | idea    |        |              |                                    |              |                      |
+        | 5      | release |        |              |                                    |              |                      |
+        | 6      |         |        |              | status=Ready                       | yes          |                      |
+        | 7      |         | closed | completed    | status=In review                   |              |                      |
+        | 8      |         | closed | not_planned  | status=Ready                       |              |                      |
+        | 9      |         |        |              |                                    |              | hb                   |
+        | 10     | signal  |        |              | status=Backlog                     |              |                      |
+        | 11     |         |        |              |                                    |              | agentic-sdlc heartbeat |
+      When the factory lists every ticket, closed ones too
+      Then the listed ticket ids are "1, 2, 3, 4, 7, 8, 10"
+      And the listed ticket "1" has the status "Ready"
+      And the listed ticket "2" has the status "Backlog"
+      And the listed ticket "3" has the status "Signals"
+      And the listed ticket "4" has the status "Ideas"
+      And the listed ticket "7" has the status "Done"
+      And the listed ticket "8" has the status "Cancelled"
+      And the listed ticket "10" has the status "Backlog"
+      And the listed ticket "1" has the fields "size=S, kind=bug"
+      And every call is a gh api call under the repo, never GraphQL, gh issue or gh project
+
+    Scenario: The status changed time is the state line's since, or the close time of a closed issue
       Given the github-issues board adapter
       And the repo has these issues:
-        | number | labels                                         | pull request |
-        | 1      | status:Backlog                                 |              |
-        | 2      | status:Ready, size:S, release version:1.2, bug |              |
-        | 3      |                                                |              |
-        | 4      | status:Ready                                   | yes          |
-      When the factory lists the tickets in the status "Ready"
-      Then the listed ticket ids are "2"
-      And the listed ticket "2" has the status "Ready"
-      And the listed ticket "2" has the fields "size=S, release_version=1.2"
-      And the listed ticket "2" has the labels "bug"
-      And every call is a gh api call under the repo, never GraphQL, gh issue or gh project
+        | number | labels | state  | closed at            | state reason | state line   | since                |
+        | 1      |        |        |                      |              | status=Ready | 2026-11-20T08:00:00Z |
+        | 2      |        | closed | 2026-11-27T10:00:00Z | completed    | status=Done  | 2026-11-01T00:00:00Z |
+      When the factory lists every ticket, closed ones too
+      Then the listed ticket "1" has the status changed at "2026-11-20T08:00:00Z"
+      And the listed ticket "2" has the status changed at "2026-11-27T10:00:00Z"
 
   Rule: The list is the open tickets, without their bodies
 
     Scenario: A closed ticket is listed only when asked for, and no ticket carries its body
       Given the github-issues board adapter
       And the repo has these issues:
-        | number | labels      | state  |
-        | 1      | status:Ready |        |
-        | 2      | status:Done  | closed |
+        | number | state  | state reason | state line   |
+        | 1      |        |              | status=Ready |
+        | 2      | closed | completed    | status=Done  |
       When the factory lists the tickets in the status "Done"
       Then the listed ticket ids are ""
       When the factory lists every ticket, closed ones too
       Then the listed ticket ids are "1, 2"
       And the listed tickets carry no body
 
-  Rule: An open issue with a signal label and no status is a Signal
+  Rule: A move rewrites the state line with one PATCH and leaves the labels alone
 
-    Scenario: An unboarded signal is listed at Signals, and a closed one is not
+    Scenario: A move from the right status changes the status and its time, and keeps the fields and the labels
       Given the github-issues board adapter
       And the repo has these issues:
-        | number | labels                  | state  |
-        | 1      | signal:alert            |        |
-        | 2      | signal:alert            | closed |
-        | 3      | bug                     |        |
-      When the factory lists the tickets in the status "Signals"
-      Then the listed ticket ids are "1"
-      When the factory gets the ticket "1"
-      Then the returned ticket has the status "Signals"
-
-  Rule: A move swaps the status label
-
-    Scenario: A move from the right status replaces the status label and keeps the others
-      Given the github-issues board adapter
-      And the repo has the labels "status:Backlog, size:M"
-      And the repo has these issues:
-        | number | labels                |
-        | 7      | status:Backlog, size:M |
+        | number | labels   | state line               | since                |
+        | 7      | needs-you | status=Backlog, size=M   | 2026-11-01T00:00:00Z |
       When the factory moves the ticket "7" to "In progress" only from "Backlog"
       Then the returned ticket has the status "In progress"
-      And the issue 7 has the labels "size:M, status:In progress"
+      And the issue 7 has the state "status=In progress, size=M"
+      And the issue 7 state line is stamped now
+      And the issue 7 body starts with "text"
+      And the issue 7 has the labels "needs-you"
+      And every write is a PATCH of the issue, never a field call or a label call
 
-  Rule: Create, set, label and close edit labels and the issue state
-
-    Scenario: Create makes the labels the repo lacks, then the issue
+    Scenario: A move from another status than the one required is refused and writes nothing
       Given the github-issues board adapter
-      And the repo has the labels "bug"
       And the repo has these issues:
-        | number | labels       |
-        | 1      | status:Backlog |
+        | number | state line   | since                |
+        | 7      | status=Ready | 2026-11-01T00:00:00Z |
+      When the factory moves the ticket "7" to "In progress" only from "Backlog"
+      Then the verb fails matching "7 is at Ready, not Backlog"
+      And the issue 7 has the state "status=Ready"
+      And the issue 7 state line is stamped "2026-11-01T00:00:00Z"
+
+    Scenario: A plain issue the owner opened is Backlog, and a move gives it a state line
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | labels |
+        | 7      | signal |
+      When the factory moves the ticket "7" to "Ready" only from "Signals"
+      Then the returned ticket has the status "Ready"
+      And the issue 7 has the state "status=Ready"
+      And the issue 7 has the labels "signal"
+
+  Rule: Create, set and close write the state line
+
+    Scenario: Create writes the state line, the labels it was given and the milestone
+      Given the github-issues board adapter
+      And the repo has the labels "idea"
+      And the repo has these issues:
+        | number | state line     |
+        | 1      | status=Backlog |
       And the repo has the milestone "M1" as number 3
-      When the factory creates a ticket at "Ready" with the labels "bug, feature", the milestone "M1" and the parent "1"
-      Then the repo has the labels exactly "bug, feature, status:Ready"
+      When the factory creates a ticket at "Ready" with the labels "idea, rework", the milestone "M1" and the parent "1"
+      Then the repo has the labels exactly "idea, rework"
       And the returned ticket has the status "Ready"
+      And the returned ticket has the body "b"
 
-    Scenario: A field is set through its label, and a ticket closed as not planned is Cancelled
+    Scenario: A field is set in the state line, cleared, and a ticket closed as not planned is Cancelled
       Given the github-issues board adapter
       And the repo has these issues:
-        | number | labels                        |
-        | 7      | status:In review, size:M, bug |
+        | number | labels   | state line                | since                |
+        | 7      | needs-you | status=In review, size=M  | 2026-11-01T00:00:00Z |
       When the factory sets the field "size" of the ticket "7" to "L"
       Then the returned ticket has the fields "size=L"
+      When the factory sets the field "source" of the ticket "7" to "deploy"
+      Then the returned ticket has the fields "size=L, source=deploy"
+      When the factory clears the field "size" of the ticket "7"
+      Then the returned ticket has the fields "source=deploy"
+      And the issue 7 has the state "status=In review, source=deploy"
       When the factory closes the ticket "7" as "not_planned"
       Then the returned ticket has the status "Cancelled"
       And the issue 7 is closed with the reason "not_planned"
+      And the issue 7 has the labels "needs-you"
 
   Rule: Comments are paged and newest first
 
     Scenario: Comments are narrowed to those carrying a marker
       Given the github-issues board adapter
       And the repo has these issues:
-        | number | labels       |
-        | 7      | status:Ready |
+        | number | state line   |
+        | 7      | status=Ready |
       And the issue 7 has 120 comments saying "hi"
       And the comment 110 of the issue 7 says "hb\nx"
       When the factory reads the comments of the ticket "7" with the marker "hb"
@@ -102,8 +143,8 @@ Feature: The github-issues board
     Scenario Outline: A failing gh is retried or not
       Given the github-issues board adapter
       And the repo has these issues:
-        | number | labels       |
-        | 7      | status:Ready |
+        | number | state line   |
+        | 7      | status=Ready |
       And gh fails 1 times with "<error>" before it answers
       When the factory <call>
       Then <then>
@@ -112,54 +153,6 @@ Feature: The github-issues board
         | error                                                  | call                          | then                                       |
         | gh: HTTP 502: Bad Gateway                              | gets the ticket "7"           | the returned ticket has the status "Ready" |
         | gh: HTTP 403: You have exceeded a secondary rate limit | assigns the ticket "7" to "x" | the one patch sets the assignees to "x"    |
-
-  Rule: With field_ids, the status and the mapped fields are org issue fields; an unmapped field stays a label
-
-    Background:
-      Given the github-issues board adapter
-      And the board maps the issue fields "status=10:single_select, size=11:single_select, release_version=12:text"
-
-    Scenario: Status and fields are read from the issue field values, and an issue with no status value is left out
-      Given the repo has these issues:
-        | number | labels | issue fields                                    |
-        | 1      |        | status=Ready, size=S, release_version=1.2       |
-        | 2      | bug    |                                                 |
-        | 3      | lane:fast | status=Backlog                               |
-      When the factory lists the tickets in the status "Ready"
-      Then the listed ticket ids are "1"
-      And the listed ticket "1" has the fields "size=S, release_version=1.2"
-      When the factory gets the ticket "3"
-      Then the returned ticket has the status "Backlog"
-      And the returned ticket has the fields "lane=fast"
-
-    Scenario: A move writes the status field, sends the API version header and leaves the labels alone
-      Given the repo has these issues:
-        | number | labels | issue fields   |
-        | 7      | bug    | status=Backlog |
-      When the factory moves the ticket "7" to "In progress" only from "Backlog"
-      Then the returned ticket has the status "In progress"
-      And the issue 7 has the issue field "status" set to "In progress"
-      And the issue 7 has the labels "bug"
-      And every issue field call sends the API version header "2026-03-10"
-
-    Scenario: A move from another status than the one required is refused and writes nothing
-      Given the repo has these issues:
-        | number | labels | issue fields |
-        | 7      |        | status=Ready |
-      When the factory moves the ticket "7" to "In progress" only from "Backlog"
-      Then the verb fails matching "7 is at Ready, not Backlog"
-      And the issue 7 has the issue field "status" set to "Ready"
-
-    Scenario: A field is written, a text field by its value, and cleared
-      Given the repo has these issues:
-        | number | labels | issue fields               |
-        | 7      |        | status=Ready, size=M       |
-      When the factory sets the field "size" of the ticket "7" to "L"
-      Then the returned ticket has the fields "size=L"
-      When the factory sets the field "release_version" of the ticket "7" to "2.0"
-      Then the issue 7 has the issue field "release_version" set to "2.0"
-      When the factory clears the field "size" of the ticket "7"
-      Then the issue 7 has no value for the issue field "size"
 
   Rule: Milestones are listed, created and deleted through the REST milestones of the repo
 
@@ -201,3 +194,40 @@ Feature: The github-issues board
       Then the repo has the milestones exactly "M2"
       When the factory deletes the milestone "M9"
       Then the verb fails matching "no milestone"
+
+  Rule: A release issue is read, moved and closed by its number, a reopened issue is not Done, and the state line may sit anywhere
+
+    Scenario: A release issue can be read and closed as completed and as not planned
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | labels  |
+        | 5      | release |
+        | 6      | release |
+      When the factory gets the ticket "5"
+      Then the returned ticket has the status "Backlog"
+      When the factory closes the ticket "5" as "completed"
+      Then the returned ticket has the status "Done"
+      When the factory closes the ticket "6" as "not_planned"
+      Then the returned ticket has the status "Cancelled"
+
+    Scenario: A reopened issue ignores the done status left in its state line
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | labels | state line  |
+        | 7      |        | status=Done |
+        | 8      | idea   | status=Cancelled |
+      When the factory gets the ticket "7"
+      Then the returned ticket has the status "Backlog"
+      When the factory gets the ticket "8"
+      Then the returned ticket has the status "Ideas"
+
+    Scenario: Text after the state line keeps the status, and a write leaves one state line at the end
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | state line   | text after |
+        | 7      | status=Ready | edited by hand |
+      When the factory gets the ticket "7"
+      Then the returned ticket has the status "Ready"
+      When the factory moves the ticket "7" to "In progress" only from "Ready"
+      Then the issue 7 has the state "status=In progress"
+      And the issue 7 has exactly one state line

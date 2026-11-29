@@ -3,11 +3,11 @@ import { ownersFor } from '../ports.ts';
 import { UNRESOLVED, validateBinding } from '../binding.ts';
 import { isFactoryComment, isMarked, matches, parseKind, parseWritableKind, selectComments, stamp, stampBody } from '../comments.ts';
 import { UsageError, bodyFile, parseStrict, type VerbSpec } from '../forge/util.ts';
-import { createGithubIssuesBoard } from './github-issues.ts';
+import { createGithubIssuesBoard, HEARTBEAT } from './github-issues.ts';
 import { createLocalBoard } from './local.ts';
 import { boardPage } from './page.ts';
-import { applyOutbox } from './outbox.ts';
 import { createForge } from '../forge/index.ts';
+import { createVcs } from '../vcs/index.ts';
 import { packageRoot } from '../install.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -86,15 +86,13 @@ export async function holds(board: Board, b: Binding): Promise<Hold[]> {
   return out;
 }
 
-/** The heartbeat ticket `board bootstrap` creates, found again by its title. */
-export const HEARTBEAT = { title: 'agentic-sdlc heartbeat', body: 'agentic-sdlc heartbeat comments. Not a ticket.' };
-
 /**
- * `board bootstrap`: the labels the binding names (board.labels, env_labels, signal:<stream>, forge.approval_label, and the
- * adapter's status and field labels) and, while heartbeat.ticket is unset or unresolved, the heartbeat ticket. Idempotent.
+ * `board bootstrap`: exactly the six labels (signal, idea, human, approval, rework, release) and, while heartbeat.ticket is
+ * unset or unresolved, the heartbeat ticket (found again by its title). Idempotent.
  */
 export async function bootstrap(board: Board, b: Binding) {
-  const labels = [...Object.values(b.board.labels ?? {}), ...(b.board.env_labels ?? []), ...(b.board.signal_streams ?? []).map((s) => `signal:${s}`), b.forge?.approval_label || 'approved'];
+  const l = b.board.labels;
+  const labels = [l?.signal ?? 'signal', l?.idea ?? 'idea', l?.human ?? 'needs-you', b.forge?.approval_label || 'approved', l?.rework ?? 'rework', l?.release ?? 'release'];
   const hb = String(b.heartbeat?.ticket ?? '').trim();
   const known = hb && !hb.startsWith(UNRESOLVED) ? hb : undefined;
   const r = board.bootstrap ? await board.bootstrap(labels, known ? undefined : HEARTBEAT) : { created: [] };
@@ -122,7 +120,7 @@ export const VERBS: Record<string, VerbSpec> = {
   milestones: {},
   'milestone-create': { value: ['due'] },
   'milestone-delete': {},
-  page: { value: ['out', 'connector', 'apply'] },
+  page: { value: ['out', 'connector'] },
 };
 
 const USAGE = `usage: agentic-sdlc board <verb>
@@ -137,7 +135,7 @@ const USAGE = `usage: agentic-sdlc board <verb>
   close <id> --reason completed|not_planned    child <parent> <child>
   milestones   milestone-create <title> [--due <YYYY-MM-DD>]   milestone-delete <title>   (github-issues)
   bootstrap   (the labels and the heartbeat ticket the binding needs; idempotent)
-  page [--out <dir>] [--apply <dir>] [--connector <name>]   (the owner's board page and its data file, to publish on claude.ai; --apply: do what the page's outbox holds)`;
+  page --out <dir> [--connector <name>]   (the owner's read-only board page and its data file, to publish on claude.ai)`;
 
 export const cli: PortCli = async (argv, base) => {
   const [verb, ...rest] = argv;
@@ -172,7 +170,7 @@ export const cli: PortCli = async (argv, base) => {
       case 'label':
         need(3);
         if (a.pos[1] !== 'add' && a.pos[1] !== 'remove') throw new Usage('label: add or remove');
-        // This label is the owner's approval of a CR head (gate approval): no agent writes it.
+        // This label is the owner's approval of a CR head (the approval label rule): no agent writes it.
         if (a.pos[1] === 'add' && a.pos[2].toLowerCase() === (base.binding.forge?.approval_label || 'approved').toLowerCase()) throw new Error(`board label: '${a.pos[2]}' is forge.approval_label, the owner's approval; only the owner applies it, on the forge`);
         out = await board.label(id, a.pos[1], a.pos[2]);
         break;
@@ -222,16 +220,16 @@ export const cli: PortCli = async (argv, base) => {
         break;
       }
       case 'page': {
-        if (!a.has('out') && !a.has('apply')) throw new Usage('board page: --out <dir> or --apply <dir>');
-        const applied = a.has('apply') ? await applyOutbox(board, resolve(base.root, a.get('apply')!)) : undefined;
-        if (!a.has('out')) { out = applied; break; }
+        if (!a.has('out')) throw new Usage('board page: --out <dir>');
         const dir = resolve(base.root, req('out'));
-        let forge; try { forge = createForge({ ...base, options: base.binding.forge.options }); } catch { /* no forge: the page shows no deploy */ }
-        const p = await boardPage({ board, forge, binding: base.binding, connector: a.get('connector'), template: readFileSync(join(packageRoot(), 'templates/board/index.html'), 'utf8') });
+        const b = base.binding;
+        const forge = createForge({ ...base, options: b.forge.options });
+        const vcs = createVcs({ ...base, options: b.vcs.options ?? {} });
+        const p = await boardPage({ board, forge, vcs, binding: b, template: readFileSync(join(packageRoot(), 'templates/board/index.html'), 'utf8'), connector: a.get('connector') });
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, 'index.html'), p.html);
         writeFileSync(join(dir, 'board.json'), JSON.stringify(p.data));
-        out = { page: join(dir, 'index.html'), data: join(dir, 'board.json'), title: p.title, capabilities: p.capabilities, ...(applied ? { applied } : {}) };
+        out = { page: join(dir, 'index.html'), data: join(dir, 'board.json'), title: p.title, capabilities: p.capabilities };
         break;
       }
       default: throw new Usage(`unknown board verb '${verb}'`);

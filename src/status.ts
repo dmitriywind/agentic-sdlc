@@ -25,14 +25,13 @@ export function personSteps(b: Binding, trunkLines: string[]): Person[] {
   const out: Person[] = [
     { step: 'Install the Claude GitHub App on the repo', where: `https://github.com/apps/claude/installations/new (pick ${repo} only)`, verified: null },
     {
-      step: 'Create the cloud routine that runs one cycle',
-      where: 'https://claude.ai/code/routines > New routine: this repo; an environment with the setup script of templates/runner/claude-routine.md; model: the binding\'s models.fast',
-      text: 'Prompt: the text of .agents/cycle-prompt.md below its --- line. Triggers: a Schedule (custom cron, at least 1 hour apart, e.g. 7 */2 * * *) and, where the routine offers it, a GitHub event trigger on Issues (opened, labeled) for this repo',
+      step: 'Create the cloud tasks (sdlc-issues, sdlc-prs, sdlc-releases, sdlc-cycle) and their triggers',
+      where: 'https://claude.ai/code/routines: the agentic-sdlc plugin on claude.ai, a cloud environment for this repo; /agentic-sdlc:setup creates the tasks with /schedule',
       verified: null,
     },
     {
       step: `Protect ${b.vcs?.trunk ?? 'the trunk'} with the required checks`,
-      where: `https://github.com/${repo}/settings/rules > New ruleset > Import a ruleset: .github/rulesets/trunk.json (once it is merged)`,
+      where: `https://github.com/${repo}/settings/rules > New ruleset: require the product's CI checks on ${b.vcs?.trunk ?? 'the trunk'}`,
       verified: trunkLines.some((l) => l.startsWith('ok   trunk protection')) ? true : trunkLines.some((l) => /^(warn: trunk protection|fail trunk protection)/.test(l)) ? false : null,
     },
     b.board?.page
@@ -42,15 +41,20 @@ export function personSteps(b: Binding, trunkLines: string[]): Person[] {
   return out;
 }
 
-/** The open CRs whose human-approval check waits, with the class and the accounts that may approve (apply the label). */
-async function approvals(crs: CR[], b: Binding, classOf: (cr: CR) => Promise<{ class: string; who: string[] }>) {
+/**
+ * The open CRs that wait for the owner's approval label: a lane that needs approval (`classOf` names who may give it) and no
+ * label applied after the head was pushed (the same rule `forge land` applies). Apply the label to approve.
+ */
+async function approvals(crs: CR[], b: Binding, classOf: (cr: CR) => Promise<{ class: string; who: string[] }>, forge?: Forge) {
   const out: Waiting[] = [];
+  const label = b.forge.approval_label || 'approved';
   for (const cr of crs) {
-    const st = cr.checks.find((c) => c.name === 'human-approval')?.state;
-    if (cr.draft || !st || st === 'success') continue;
+    if (cr.draft) continue;
     const { class: klass, who } = await classOf(cr);
     if (!who.length) continue;
-    out.push({ kind: 'approval', cr: cr.n, url: cr.url, ...(cr.closes[0] ? { ticket: cr.closes[0] } : {}), class: klass, who, label: b.forge.approval_label || 'approved' });
+    const ev = forge ? (await forge.labelEvents(cr.n)).filter((e) => e.label.toLowerCase() === label.toLowerCase()).at(-1) : undefined;
+    if (ev?.action === 'labeled' && !!cr.pushedAt && Date.parse(ev.at) > Date.parse(cr.pushedAt)) continue;
+    out.push({ kind: 'approval', cr: cr.n, url: cr.url, ...(cr.closes[0] ? { ticket: cr.closes[0] } : {}), class: klass, who, label });
   }
   return out;
 }
@@ -63,7 +67,7 @@ export async function liveStatus(d: { b: Binding; root: string; board: Board; fo
   try {
     for (const h of await holds(board, b)) waiting.push({ kind: 'hold', ticket: h.id, ask: h.kind, since: h.askedAt, replied: h.replied });
   } catch (e) { broken.push(`board holds: ${(e as Error).message.split('\n')[0]}`); }
-  try { waiting.push(...(await approvals(crs, b, classOf))); } catch (e) { broken.push(`approvals: ${(e as Error).message.split('\n')[0]}`); }
+  try { waiting.push(...(await approvals(crs, b, classOf, forge))); } catch (e) { broken.push(`approvals: ${(e as Error).message.split('\n')[0]}`); }
 
   let cycle: unknown;
   try {
@@ -86,8 +90,7 @@ export async function liveStatus(d: { b: Binding; root: string; board: Board; fo
 export const cli: PortCli = async (argv, ctx) => {
   if (argv.length > 1) { console.error('usage: agentic-sdlc status'); return 2; } // argv[0] is the group (cli.ts)
   const print = (o: unknown) => console.log(JSON.stringify(o, null, 2));
-  // A cloud routine (the primary runtime) loads only project files, so the install copies the skills and hooks into the repo.
-  if (!existsSync(join(ctx.root, BINDING_PATH))) { print({ installed: false, install: 'agentic-sdlc init --no-plugin' }); return 0; }
+  if (!existsSync(join(ctx.root, BINDING_PATH))) { print({ installed: false, install: 'agentic-sdlc init' }); return 0; }
   const { validate, trunkProtection, pathWarnings, missingKeys } = await import('./install.ts');
   const warnings: string[] = [];
   const problems = validate(ctx.root, warnings);

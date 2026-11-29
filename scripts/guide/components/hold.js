@@ -77,7 +77,7 @@ VIZ.hold = function hold(el) {
     + '</div><aside class="hd-why" aria-label="What makes a skill ask"><h4>What makes a skill ask</h4><ul class="hd-chips" id="hd-chips">'
     + TRIGGERS.map(([k, t]) => '<li data-k="' + k + '">' + t + '</li>').join('') + '</ul>'
     + '<p>Any step, at any status, runs escalate when one of these may hold. A routine step is never escalated.</p></aside></div>'
-    + '<div class="callout rule">A hold is a label, not a status. Only a reply from someone in <code>owners</code> counts. You need no label rights: the cycle removes <code>needs-human</code> after your reply.</div>';
+    + '<div class="callout rule">A hold is a label, not a status. Only a reply from someone in <code>owners</code> counts. You need no label rights: the hourly run removes <code>needs-you</code> after your reply.</div>';
 
   const card = $('#hd-card', el), now = $('#hd-now', el), thread = $('#hd-thread', el), reply = $('#hd-reply', el);
   const next = $('#hd-next', el), back = $('#hd-back', el), text = $('#hd-text', el);
@@ -100,7 +100,7 @@ VIZ.hold = function hold(el) {
     const status = step === 5 && owner ? 'Ready' : 'Backlog';
     card.innerHTML = '<div class="hd-top"><span class="hd-id">#7</span><span class="hd-t">Let users export their data</span></div>'
       + '<div class="hd-meta"><span>Status <span class="state">' + status + '</span></span><span>Priority <span class="tag">High</span></span>'
-      + '<span>Labels ' + (held ? '<span class="tag hold">needs-human</span>' : '<span class="tag">feature</span>') + '</span>'
+      + '<span>Labels ' + (held ? '<span class="tag hold">needs-you</span>' : '<i>none</i>') + '</span>'
       + '<span>Assignee ' + (held ? '<i>none</i>' : 'plan/shape') + '</span></div>';
     if (flash && !reduced) { card.classList.remove('hd-flash'); void card.offsetWidth; card.classList.add('hd-flash'); }
     el.querySelectorAll('.hd-track li').forEach((li, i) => { const at = [0, 1, 2, 2, 3, 4][step]; li.className = i < at ? 'done' : i === at ? 'now' : ''; if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
@@ -115,10 +115,10 @@ VIZ.hold = function hold(el) {
       + '<li><span class="dot na"></span><span><code>paths.sources_before_question</code>: the product doc names no export format.</span></li>'
       + '<li><span class="dot na"></span><span>Past answers: no owner reply on #7 after a Needs human comment.</span></li>'
       + '<li class="hd-q"><span class="dot fail"></span><span>Result: <b>escalate</b> (Ruling, Data).</span></li></ul>';
-    if (step === 2) now.innerHTML = say('escalate', 'agent', 'It runs <code>board hold</code>: <b>one</b> comment headed "Needs human" and the label <span class="tag hold">needs-human</span>. It clears the assignee and stops. The status stays <b>Backlog</b>.');
-    if (step === 3) now.innerHTML = say('you', 'you', 'The ticket now waits on you. Every step skips it until an owner replies. Run the next cycle to see.');
-    if (step === 4) now.innerHTML = say('cycle', 'agent', 'The next cycle routes the board and skips #7: it is on hold, and no owner has replied. Now reply as an owner, or as someone else.');
-    if (step === 5 && owner) now.innerHTML = say('cycle', 'agent', 'Your reply is from <code>owners.product</code>, so it is trusted. The next cycle sees it in <code>board holds</code> and runs <code>board release</code>, which removes <span class="tag hold">needs-human</span>; plan/shape finishes the criteria with your answer. #7 moves on to <b>Ready</b>.');
+    if (step === 2) now.innerHTML = say('escalate', 'agent', 'It runs <code>board hold</code>: <b>one</b> comment headed "Needs human" and the label <span class="tag hold">needs-you</span>. It clears the assignee and stops. The status stays <b>Backlog</b>.');
+    if (step === 3) now.innerHTML = say('you', 'you', 'The ticket now waits on you. Every step skips it until an owner replies. Wait for the next hourly run to see.');
+    if (step === 4) now.innerHTML = say('cycle', 'agent', 'The next hourly run routes the board and skips #7: it is on hold, and no owner has replied. Now reply as an owner, or as someone else.');
+    if (step === 5 && owner) now.innerHTML = say('cycle', 'agent', 'Your reply is from <code>owners.product</code>, so it is trusted. The next cycle sees it in <code>board holds</code> and runs <code>board release</code>, which removes <span class="tag hold">needs-you</span>; plan/shape finishes the criteria with your answer. #7 moves on to <b>Ready</b>.');
     if (step === 5 && !owner) now.innerHTML = say('cycle', 'agent', OTHER + ' is not in <code>owners</code>, so the reply is untrusted and ignored. The hold stays and the next cycle skips #7 again. Reply as the owner to release it.');
 
     let t = '';
@@ -127,14 +127,14 @@ VIZ.hold = function hold(el) {
     sent.forEach((r, i) => {
       const own = r.who === 'owner';
       t += comment(own ? OWNER : OTHER, own ? 'you' : 'world', 'commented · ' + (10 + i) + ':20 ' + (own ? '<span class="tag">owners.product · trusted</span>' : '<span class="tag">not in owners · ignored</span>'), esc(r.text) || '<i>(empty)</i>', own ? '' : 'hd-ignored');
-      t += own ? event((11 + i) + ':00 <code>board release #7: needs-human removed; plan/shape resumes</code>') + event((11 + i) + ':12 <code>plan/shape: criteria done (JSON and CSV) · Backlog → Ready</code>', 'hd-ok')
+      t += own ? event((11 + i) + ':00 <code>board release #7: needs-you removed; plan/shape resumes</code>') + event((11 + i) + ':12 <code>plan/shape: criteria done (JSON and CSV) · Backlog → Ready</code>', 'hd-ok')
         : event((11 + i) + ':00 <code>skipped #7: on hold</code>');
     });
     thread.innerHTML = t;
 
     reply.hidden = !(step === 4 || (step === 5 && !owner));
     back.disabled = step === 0;
-    next.textContent = step === 3 ? 'Run the next cycle' : 'Next step';
+    next.textContent = step === 3 ? 'Run the next hour' : 'Next step';
     next.disabled = step >= 4;
     next.hidden = step >= 4;
   }

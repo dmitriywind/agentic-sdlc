@@ -263,12 +263,12 @@ document.addEventListener('click', (e) => {
 });
 async function go(id) { try { history.pushState(null, '', '#' + id); } catch {} await show(id); main.focus({ preventScroll: true }); }
 function overview() {
-  return '<header class="hero"><span class="eyebrow">agentic-sdlc · v0.1</span><h1>Software delivery run by agents, with gates they cannot skip</h1>'
-    + '<p class="lead">You put work on a board. Every hour an agent run moves each ticket one step: it shapes it, builds it, reviews it and merges it. CI decides what merges. You answer when a rule says a person must decide.</p>'
+  return '<header class="hero"><span class="eyebrow">agentic-sdlc · v0.1</span><h1>Software delivery run by agents, from outside your repo</h1>'
+    + '<p class="lead">You put work on a board. Four Claude tasks, woken by GitHub events and by the hour, move each ticket one step: they shape it, build it, review it and merge it. Your own CI decides what merges. You answer when a rule says a person must decide.</p>'
     + '<div class="cta"><a class="btn primary" href="#1-what-it-is">Start reading</a><a class="btn" href="#7-install">Install</a></div></header>'
-    + '<div class="tiles"><div class="tile"><b>Agents cannot skip the gates</b><span>Six required CI checks decide every merge.</span></div>'
-    + '<div class="tile"><b>You act on asks, not on every step</b><span>Holds, approvals and releases come to you as one comment each.</span></div>'
-    + '<div class="tile"><b>Every run leaves a record</b><span>Each cycle writes a heartbeat: what ran, on which model, what failed.</span></div></div>'
+    + '<div class="tiles"><div class="tile"><b>Agents cannot skip your checks</b><span>Your trunk ruleset requires your CI checks before any merge.</span></div>'
+    + '<div class="tile"><b>You act on asks, not on every step</b><span>Holds, approvals and the Release button come to you as one comment each.</span></div>'
+    + '<div class="tile"><b>Every run leaves a record</b><span>Each hourly run writes a heartbeat: what ran, on which model, what failed.</span></div></div>'
     + '<h2 class="section-h">Watch one ticket go from a request to production</h2><div data-viz="journey"></div>'
     + groups.map((g) => '<section><h2 class="section-h">' + esc(g) + '</h2><div class="cards">' + chapters.filter((x) => x.group === g).map((x) =>
       '<a class="card" href="#' + x.id + '"><small>' + String(x.n).padStart(2, '0') + '</small><b>' + esc(x.short) + '</b><span>' + esc(x.lead) + '</span></a>').join('') + '</div></section>').join('');

@@ -1,7 +1,7 @@
 // Port interfaces. references/architecture.md section 3 is the contract; this file is its type form.
 import type { Exec, Http } from './exec.ts';
 
-export type LogicalField = 'size' | 'priority' | 'lane' | 'shipped' | 'release_version';
+export type LogicalField = 'size' | 'priority' | 'lane' | 'shipped' | 'release_version' | 'kind' | 'source' | 'env';
 
 export interface Item {
   id: string;
@@ -48,6 +48,8 @@ export interface Board {
   milestoneCreate?(title: string, due?: string): Promise<Milestone>;
   /** Deletes the milestone with this title; its issues are left with none. Optional (`board milestone-delete`). */
   milestoneDelete?(title: string): Promise<Milestone>;
+  /** The names of the labels the board holds (doctor tells a missing label from an empty one). Optional. */
+  labels?(): Promise<string[]>;
   /**
    * Creates what the board needs once (`board bootstrap`), idempotent: the labels (the adapter adds its own status and
    * field labels) and, when `heartbeat` is given, the heartbeat ticket kept off every route (found again by its title).
@@ -77,6 +79,8 @@ export interface CR {
   author: string;
   /** When the head reached the forge (ISO time): the first CI suite on headSha. Absent before CI starts. */
   pushedAt?: string;
+  /** The CR's label names (the owner's `rework` label is read from here). */
+  labels?: string[];
 }
 
 /** One review of a CR, oldest first. state is lower case: approved, changes_requested, commented, dismissed, pending. sha: the commit reviewed. */
@@ -86,8 +90,8 @@ export interface Review { user: string; state: string; sha: string; assoc?: stri
 /** One label added to or removed from a CR, oldest first: who did it (bot: the forge marks the account a bot) and when (ISO time, the forge's clock). */
 export interface LabelEvent { label: string; action: 'labeled' | 'unlabeled'; actor: string; bot?: boolean; at: string }
 
-/** One commit of a CR, oldest first. author and committer: forge logins, empty when the forge links no account to the commit email; authorName and committerName: the names git recorded; committerEmail: the committer email git recorded. */
-export interface CrCommit { sha: string; message: string; author: string; committer: string; authorName: string; committerName: string; committerEmail?: string; parents: number }
+/** One deployment of an environment with its latest status (state: success, failure, error, inactive, in_progress, queued, pending). */
+export interface Deployment { id: string; sha: string; ref: string; state: string; createdAt: string; url: string }
 
 export interface Run { id: string; name: string; ref: string; sha: string; state: 'pending' | 'success' | 'failure'; url: string; at: string }
 
@@ -103,24 +107,25 @@ export interface Forge {
   list(q?: { state?: 'open' | 'merged' | 'all'; limit?: number; since?: string; checks?: boolean }): Promise<CR[]>;
   /** Merged CRs whose body closes ticket `id`. Optional: without it, callers filter list({ state: 'merged' }). */
   closing?(id: string): Promise<CR[]>;
-  /** Asks the forge to cut a release line through its release workflow, which the Product owner approves. Optional. */
-  cut(revision: string, version: string): Promise<{ requested: true; run?: string; url?: string }>;
   ready(n: string): Promise<CR>;
   draft(n: string): Promise<CR>;
   sync(n: string): Promise<CR>;
-  automerge(n: string): Promise<CR>;
+  /** Closes the CR without merging it. */
+  close(n: string): Promise<CR>;
+  /** Squash-merges the CR at exactly this head sha (REST); the forge refuses when the head moved. */
+  merge(n: string, sha: string): Promise<CR>;
+  /** Adds or removes a label on the CR (a missing one removes quietly). */
+  label(n: string, op: 'add' | 'remove', label: string): Promise<{ n: string; op: 'add' | 'remove'; label: string }>;
+  /** Creates a release over REST: the forge makes the tag on the target. */
+  release(tag: string, target: string): Promise<{ tag: string; url: string; id: string }>;
+  /** The deployments of an environment, newest first, each with its latest status. */
+  deployments(env: string, limit?: number): Promise<Deployment[]>;
   comment(n: string, body: string): Promise<{ id: string; url?: string }>;
   /** Every human-visible comment on the CR, oldest first; author is the login or username. System notes are dropped. */
   comments(n: string): Promise<Comment[]>;
-  /** Posts with the implementer's token; { as: 'ci' } (the proofs-on-base and linkage gates) posts with token_env, the CI job's own token. */
-  status(sha: string, s: { context: string; state: 'pending' | 'success' | 'failure'; description: string; url?: string }, opts?: { as?: 'ci' }): Promise<void>;
   approvals(n: string): Promise<Review[]>;
-  /** The label history of a CR (gate approval reads forge.approval_label in it). Optional: without it no label approves. */
-  labelEvents?(n: string): Promise<LabelEvent[]>;
-  /** Removes a label from a CR; absent already is fine. Optional: CI's approval gate drops the approval label on a push with it. */
-  unlabel?(n: string, label: string): Promise<void>;
-  /** Every commit of the CR, oldest first, with message and authors (gate provenance). Throws when the list cannot be read whole. */
-  commits(n: string): Promise<CrCommit[]>;
+  /** The label history of a CR, oldest first (`forge land` reads forge.approval_label in it). */
+  labelEvents(n: string): Promise<LabelEvent[]>;
   /** The newest 30 CI runs; `workflow` keeps those of one workflow, by its name. */
   runs(q?: { ref?: string; failed?: boolean; workflow?: string }): Promise<Run[]>;
   /** One CI run by id; throws when it does not exist. */
@@ -129,17 +134,17 @@ export interface Forge {
   whoami?(): Promise<{ login: string; loginFrom: 'user' | 'repo-owner'; repo?: string; defaultBranch?: string }>;
 }
 
-/** `forge verdict`: status is `ci`: CI's review gate reads the report. */
-export interface VerdictResult { verdict: 'PASS' | 'REMEDIATION REQUIRED'; comment: { id: string; url?: string }; status: 'ci' }
+/** `forge verdict`: the report is a comment; `forge land` reads it. */
+export interface VerdictResult { verdict: 'PASS' | 'REMEDIATION REQUIRED'; comment: { id: string; url?: string } }
 
-/** `forge land`: blocking lists what holds the CR (check: a required check name or `draft`). needsHuman: the only wait left is a human approval; who: the forge accounts that may give it. */
+/** `forge land`: blocking lists what holds the CR (check: a required check name, `draft`, `verdict` or `approval`). needsHuman: the only wait left is a human approval; who: the forge accounts that may give it. */
 export interface LandResult {
-  state: 'merged' | 'armed' | 'waiting' | 'blocked';
+  state: 'merged' | 'waiting' | 'blocked';
   blocking: { check: string; state: string }[];
   needsHuman?: { class: string; who: string[] };
 }
 
-export type QueueAction = 'review' | 'rework' | 'land' | 'sync' | 'wait' | 'escalate';
+export type QueueAction = 'review' | 'rework' | 'red' | 'land' | 'sync' | 'wait' | 'escalate';
 /**
  * `forge queue`: one row per open CR. since: when the CR last moved (head push or newest trusted comment); absent when unknown.
  * held: its ticket carries the human label. release: the ticket is held and the CR waits only to land, its human approval given.
@@ -233,9 +238,11 @@ export interface Binding {
     adapter: 'github-issues' | 'local';
     options: Record<string, unknown>;
     statuses: string[];
-    fields: Partial<Record<LogicalField, string>>;
-    labels: { human: string; bug: string; feature: string; release?: string };
-    env_labels: string[];
+    /** Removed: only a binding written before the rework still has it. */
+    fields?: Partial<Record<LogicalField, string>>;
+    /** The six labels are signal, idea, human (a hold), rework, release and forge.approval_label; bug and feature are removed. */
+    labels: { human: string; signal?: string; idea?: string; rework?: string; release?: string; bug?: string; feature?: string };
+    env_labels?: string[];
     done_statuses: string[];
     later_milestone?: string;
     /** The URL of the published board page (`board page`); status shows it. */
@@ -245,26 +252,17 @@ export interface Binding {
   forge: {
     adapter: 'github';
     options: Record<string, unknown>;
-    /** Who must approve besides the agent review (status human-approval). Absent: full-lane. */
+    /** Which lanes need the owner's approval label before `forge land` merges: full-lane (Full only), always, never. Absent: full-lane. */
     human_approval?: 'full-lane' | 'always' | 'never';
     /** The label an owner applies to a CR to approve its current head (GitHub refuses a review by the CR's author). Absent: approved. */
     approval_label?: string;
-    /** Gate provenance: agent commits carry Agent-Run and Agent-Model trailers. off (default) does nothing; warn reports; require fails the check `agent-provenance`. */
-    provenance?: 'off' | 'warn' | 'require';
-    review_check_name: string;
-    verify_check_name: string;
     required_checks: string[];
-    planned_checks: string[];
-    /** The trunk CI workflow and the deploy workflows (first, last environment) the delivery workflow watches; init writes them there. */
-    ci_workflow?: string;
-    deploy_workflows?: string[];
   };
   vcs: {
     adapter: 'git';
     options?: Record<string, unknown>;
     trunk: string;
     change_pattern: string;
-    factory_change_pattern: string;
     release_prefix: string;
     tag_prefix: string;
     version_scheme: 'calver' | 'semver';
@@ -275,10 +273,8 @@ export interface Binding {
   agent_command?: string;
   commands: {
     setup?: string; install: string; fast_check: string; verify: string; rollback?: string;
-    /** Deploys a CR head for review/verify (run by that step, not by the CLI). */
+    /** Deploys a CR head for build/verify (run by that step, not by the CLI). */
     preview?: string;
-    /** Runs proof files on the merge base; {files} is filled. Without it, gate proofs-on-base fails closed. */
-    proofs_on_base?: string;
     /** Exits 0 when every product.evidence kind exists for {sha}; the release ready check runs it. */
     evidence_check?: string;
   };
@@ -295,7 +291,7 @@ export interface Binding {
   cycle: { max_implementations: number; min_ready: number; time_budget_minutes: number; failure_limit: number; dedupe_minutes?: number; max_rework?: number; land_wait_minutes?: number; max_tokens_per_ticket?: number };
   heartbeat: { ticket: string };
   /** delivery: release-line (default) cuts release lines for the last environment; continuous ships every environment from the trunk. */
-  product: { environments: string[]; proofs: string[]; delivery?: 'release-line' | 'continuous'; evidence?: ('sbom' | 'provenance' | 'signature')[]; slo?: { change_failure_rate_max: number; window_days: number } };
+  product: { environments: string[]; proofs: string[]; evidence?: ('sbom' | 'provenance' | 'signature')[]; slo?: { change_failure_rate_max: number; window_days: number } };
   /** Per-step overrides of the one harness run (model, caps): the key is `<skill>/<step>`, else `<skill>`, else `default` is used (a one-step skill is named by the skill alone). */
   executors?: { default?: StageDef; [step: string]: StageDef | undefined };
   learning: {
@@ -322,5 +318,4 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const patternRe = (p: string) =>
   new RegExp('^' + p.split(/(<ticket>|<name>)/).map((x) => x === '<ticket>' ? '[A-Za-z0-9_-]+' : x === '<name>' ? '[a-z0-9]+(?:-[a-z0-9]+)*' : esc(x)).join('') + '$');
 
-/** A name that fits `vcs.change_pattern` or `vcs.factory_change_pattern`. */
-export const isChangeLine = (b: Binding, n: string): boolean => patternRe(b.vcs.change_pattern).test(n) || patternRe(b.vcs.factory_change_pattern).test(n);
+export const isChangeLine = (b: Binding, n: string): boolean => patternRe(b.vcs.change_pattern).test(n);

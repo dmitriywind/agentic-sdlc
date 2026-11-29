@@ -1,20 +1,18 @@
 // The installer: init, validate and doctor against a package fixture, plus the vcs push refusal.
 // The CLI runs as a process on a project whose binding the scenario does not write (init makes it); the doctor checks
 // run in-process on a fake exec. A package fixture is a temp dir that AGENTIC_SDLC_PACKAGE points at.
-// State on w.state: pkg (package dir), d (doctor: rules, calls, tokens, env, lines), noted (file -> text), launch
-// (launcher: env, log), vcs (error of the last push).
+// State on w.state: pkg (package dir), d (doctor: rules, calls, tokens, env, lines), noted (file -> text).
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parse as parseYaml, stringify } from 'yaml';
-import { skillRegression } from '../../src/gates.ts';
-import { cli, cliPin, deliveryWorkflow, implementerToken, issueFields, probeFailure, trunkProtection, unpinnedActions, validate } from '../../src/install.ts';
-import { shippedHashes } from '../../src/pristine.ts';
+import { cli, probeFailure, trunkProtection } from '../../src/install.ts';
+import { lfSha } from '../../src/pristine.ts';
 import { Given, When, Then, type DataTable } from '../support/steps.ts';
-import { BIN, Outcome, REPO, merge, splitArgs, type World } from '../support/world.ts';
+import { BIN, REPO, merge, splitArgs, type World } from '../support/world.ts';
 import { capture } from './ledger.ts';
+import { packFiles } from '../support/skillfix.ts';
 
 type Obj = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const nl = (s: string) => s.replace(/\\r/g, '\r').replace(/\\n/g, '\n');
@@ -22,24 +20,7 @@ const put = (dir: string, rel: string, text: string) => { mkdirSync(dirname(join
 const pkgOf = (w: World): string => w.state.pkg;
 
 // ---- the package fixture ----
-const fm = (name: string, meta: string, extra = '') => `---\nname: ${name}\ndescription: d\n${extra}metadata:\n${meta}---\nbody\n`;
-const pack = (): Record<string, string> => ({
-  'sdlc/SKILL.md': fm('sdlc', '  tier: fast\n'),
-  'plan/SKILL.md': fm('plan', '  steps:\n    triage: { tier: fast }\n    groom: { tier: balanced }\n    shape: { tier: deep }\n') + 'see [the contract](../sdlc/references/contract.md)\n',
-  'plan/steps/triage.md': 'triage\n',
-  'plan/steps/groom.md': 'groom\n',
-  'plan/steps/shape.md': 'shape, then [escalate](../../escalate/SKILL.md)\n',
-  'build/SKILL.md': fm('build', '  tier: deep\n'),
-  'review/SKILL.md': fm('review', '  steps:\n    review: { tier: balanced }\n    verify: { tier: balanced }\n'),
-  'review/steps/review.md': 'review\n',
-  'review/steps/verify.md': 'verify\n',
-  'ship/SKILL.md': fm('ship', '  tier: balanced\n', 'disable-model-invocation: true\n'),
-  'learn/SKILL.md': fm('learn', '  steps:\n    judge: { tier: fast }\n    improve: { tier: deep }\n'),
-  'learn/steps/judge.md': 'judge\n',
-  'learn/steps/improve.md': 'improve\n',
-  'escalate/SKILL.md': fm('escalate', '  tier: fast\n'),
-  'sdlc/references/contract.md': 'contract\n',
-});
+const pack = packFiles;
 
 Given('an installable package at version {string}', (w, version: string) => {
   const pkg = mkdtempSync(join(tmpdir(), 'pkg-'));
@@ -47,21 +28,10 @@ Given('an installable package at version {string}', (w, version: string) => {
   put(pkg, 'package.json', JSON.stringify({ name: 'agentic-sdlc', version }));
   for (const [p, t] of Object.entries(pack())) put(pkg, `skills/${p}`, t);
   put(pkg, 'templates/binding.yml', '# doc\nversion: 2\nboard: { adapter: github }\nforge: { adapter: github }\nvcs: { adapter: git }\nmodels: { fast: claude-haiku-4-5, balanced: your-balanced-model-id }\n');
-  put(pkg, 'templates/gates/github/gate.yml', 'on: push\n');
-  put(pkg, 'templates/gates/hooks/pre-push', '#!/bin/sh\n');
-  put(pkg, 'templates/runner/cycle-prompt.md', 'cycle-prompt.md');
-  cpSync(join(REPO, 'templates/mcp'), join(pkg, 'templates/mcp'), { recursive: true });
-  cpSync(join(REPO, 'templates/bin'), join(pkg, 'templates/bin'), { recursive: true });
-  cpSync(join(REPO, 'hooks'), join(pkg, 'hooks'), { recursive: true }); // --no-plugin installs the plugin's guard and reviewer
-  cpSync(join(REPO, 'agents/sdlc-reviewer.md'), join(pkg, 'agents/sdlc-reviewer.md'));
-  cpSync(join(REPO, 'templates/gates/github/ruleset.trunk.json'), join(pkg, 'templates/gates/github/ruleset.trunk.json'));
   w.state.pkg = pkg;
   w.env.AGENTIC_SDLC_PACKAGE = pkg;
 });
 Given('the package file {string} holds {string}', (w, rel: string, text: string) => put(pkgOf(w), rel, nl(text)));
-Given('the package ships the stock file {string}', (w, rel: string) => { mkdirSync(dirname(join(pkgOf(w), rel)), { recursive: true }); cpSync(join(REPO, rel), join(pkgOf(w), rel)); });
-Given('the package no longer ships {string}', (w, rel: string) => rmSync(join(pkgOf(w), rel), { recursive: true, force: true }));
-Given('the package is at version {string}', (w, version: string) => put(pkgOf(w), 'package.json', JSON.stringify({ name: 'agentic-sdlc', version })));
 Given('the package binding template also sets vcs.trunk and slo', (w) => {
   const f = join(pkgOf(w), 'templates/binding.yml');
   writeFileSync(f, readFileSync(f, 'utf8').replace('vcs: { adapter: git }', 'vcs: { adapter: git, trunk: main }') + 'slo: { target: 99 }\n');
@@ -75,7 +45,7 @@ Given('the installed binding is complete and names an executor for no step', (w)
   w.write('.agents/binding.yml', stringify({
     version: 2, owners: { product: 'a', factory: 'b', bots: ['bot'] },
     board: { adapter: 'local', options: {}, statuses: ['Ideas', 'Signals', 'Backlog', 'Ready', 'In progress', 'In review', 'Done', 'Cancelled'] },
-    forge: { adapter: 'github' }, vcs: { adapter: 'git', change_pattern: 'ticket/<ticket>', trunk: 'main', release_prefix: 'release/', factory_change_pattern: 'factory/<name>', tag_prefix: 'v' },
+    forge: { adapter: 'github' }, vcs: { adapter: 'git', change_pattern: 'ticket/<ticket>', trunk: 'main', release_prefix: 'release/', tag_prefix: 'v' },
     models: { fast: 'f', balanced: 'b', deep: 'd' }, commands: {}, paths: { factory: ['.agents/**'] }, sizes: ['S', 'M'], ready_size_limit: 'M', fast_lane_max_size: 'S',
     priorities: [], p0_setters: [], max_subissue_depth: 1, spec_marker: 'spec.md', stall_minutes: 60, parallel_agents: 1,
     cycle: {}, heartbeat: { ticket: '1' }, learning: {}, product: { environments: ['staging', 'production'], proofs: ['test'] },
@@ -85,7 +55,7 @@ Given('the installed binding is complete and names an executor for no step', (w)
 Given('the installed binding is the shipped template on a local board with the heartbeat ticket {string}', (w, ticket: string) => {
   w.write('.agents/binding.yml', readFileSync(join(REPO, 'templates/binding.yml'), 'utf8')
     .replace(/^(\s*adapter:\s*)github-issues(\s*#.*)?$/m, '$1local').replace(/^(\s*ticket:\s*)"[^"]*"/m, `$1"${ticket}"`)
-    .replace(/"unresolved: [^"]*"/g, '"set"'));
+    .replace(/^(\s*bots:\s*)\["unresolved: [^"]*"\]/m, '$1["bot"]').replace(/^(\s*required_checks:\s*)"unresolved: [^"]*"/m, '$1["test"]').replace(/"unresolved: [^"]*"/g, '"set"'));
 });
 Given('I note the installed file {string}', (w, rel: string) => { (w.state.noted ??= {})[rel] = w.read(rel); });
 
@@ -106,8 +76,6 @@ Then('the installed file {string} contains {string}', (w, rel: string, text: str
 Then('the installed file {string} contains {string} exactly {int} times', (w, rel: string, text: string, n: number) => assert.equal(w.read(rel).split(nl(text)).length - 1, n, w.read(rel)));
 Then('the installed file {string} matches {string}', (w, rel: string, re: string) => assert.match(w.read(rel), new RegExp(re, 'm')));
 Then('the installed file {string} does not match {string}', (w, rel: string, re: string) => assert.doesNotMatch(w.read(rel), new RegExp(re, 'm')));
-// Windows has no exec bit (git there runs a hook through sh whatever its mode): the mode is checked where it exists.
-Then('the installed file {string} is executable', (w, rel: string) => assert.ok(process.platform === 'win32' || statSync(w.path(rel)).mode & 0o100, `${rel} is not executable`));
 Then('the installed folder {string} holds exactly {string}', (w, rel: string, names: string) =>
   assert.deepEqual(readdirSync(w.path(rel)).sort(), names.split(',').map((s) => s.trim()).sort()));
 
@@ -140,67 +108,15 @@ Then('the output has the line {string}', (w, line: string) => assert.ok(lines(w)
 Then('no line of the output matches {string}', (w, re: string) => assert.ok(!lines(w).some((l) => new RegExp(re).test(l)), w.last.output));
 Then('a line of the output matches {string}', (w, re: string) => assert.ok(lines(w).some((l) => new RegExp(re).test(l)), w.last.output));
 
-// ---- the installed skills ----
-Then('the installed skill pack has no skill problems', (w) => assert.deepEqual(validate(w.root).filter((m) => m.startsWith('skill ')), []));
-Then('the skill regression gate finds no errors', (w) => assert.deepEqual(skillRegression(w.root).errors, []));
-
-// ---- the package's known hashes (what scripts/known-hashes.mjs writes) ----
-Given('the package lists {string} as a released version of {string}', (w, text: string, rel: string) => {
-  const f = join(pkgOf(w), 'templates/known-hashes.json');
-  const have: string[] = existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : [];
-  put(pkgOf(w), 'templates/known-hashes.json', JSON.stringify([...have, ...shippedHashes(rel, Buffer.from(nl(text)))]));
+// ---- uninstall: an install made by an earlier version (the files and the lock naming their hashes) ----
+Given('the project has the installed file {string} holding {string}, recorded in the install lock', (w, rel: string, text: string) => {
+  w.write(rel, nl(text));
+  const lock = w.exists(lockFile) ? lockOf(w) : {};
+  lock[rel] = lfSha(Buffer.from(nl(text)));
+  w.write(lockFile, JSON.stringify(lock));
 });
-
-// ---- the launcher ----
-Given('a project with the launcher and the pin {string} at {string}', (w, pkg: string, ref: string) => {
-  const launcher = '.agents/bin/agentic-sdlc';
-  w.write(launcher, readFileSync(join(REPO, 'templates/bin/agentic-sdlc'), 'utf8'));
-  chmodSync(w.path(launcher), 0o755);
-  w.write('.agents/cli.json', JSON.stringify({ package: pkg, ref }));
-});
-Given('the pin is changed to {string} at {string}', (w, pkg: string, ref: string) => w.write('.agents/cli.json', JSON.stringify({ package: pkg, ref })));
-Given('an npm that lays out a CLI printing its arguments', (w) => {
-  const fake = mkdtempSync(join(tmpdir(), 'fakenpm-'));
-  w.onCleanup(() => rmSync(fake, { recursive: true, force: true }));
-  const log = join(fake, 'npm.log');
-  // The stub records its arguments and lays out what npm would: <prefix>/node_modules/agentic-sdlc/dist/bin.js
-  put(fake, 'npm', `#!/bin/sh
-echo "$*" >> "${log}"
-while [ $# -gt 0 ]; do [ "$1" = --prefix ] && prefix="$2"; shift; done
-mkdir -p "$prefix/node_modules/agentic-sdlc/dist"
-echo 'console.log(JSON.stringify(process.argv.slice(2)))' > "$prefix/node_modules/agentic-sdlc/dist/bin.js"
-`);
-  chmodSync(join(fake, 'npm'), 0o755);
-  w.state.launch = { log, env: { PATH: [fake, dirname(process.execPath), ...SH_PATH].join(delimiter) } };
-});
-/** The launcher is a POSIX sh script: run by /bin/sh, or on Windows by the sh of Git for Windows (as Git Bash runs it). */
-const GIT_HOME = process.platform === 'win32' ? join(spawnSync('git', ['--exec-path'], { encoding: 'utf8' }).stdout.trim(), '..', '..', '..') : '';
-const SH = process.platform === 'win32' ? join(GIT_HOME, 'bin', 'sh.exe') : '/bin/sh';
-const SH_PATH = process.platform === 'win32' ? [join(GIT_HOME, 'usr', 'bin')] : ['/usr/bin', '/bin'];
-const sh = (w: World, args: string[]) => spawnSync(SH, args, { cwd: tmpdir(), env: { ...w.state.launch.env, ...(process.platform === 'win32' && { SYSTEMROOT: process.env.SYSTEMROOT }) }, encoding: 'utf8' });
-When('I run the launcher with {string}', (w, line: string) => {
-  const r = sh(w, [w.path('.agents/bin/agentic-sdlc'), ...splitArgs(line)]);
-  w.last = new Outcome(r.status ?? -1, r.stdout ?? '', r.stderr ?? '');
-});
-const npmCalls = (w: World): string[] => (existsSync(w.state.launch.log) ? readFileSync(w.state.launch.log, 'utf8').trim().split('\n').filter(Boolean) : []);
-Then('npm ran {int} times', (w, n: number) => assert.equal(npmCalls(w).length, n, npmCalls(w).join('\n')));
-Then('npm call {int} installed {string} at {string} beside the final folder, without scripts', (w, n: number, pkg: string, ref: string) => {
-  const c = npmCalls(w)[n - 1];
-  const root = sh(w, ['-c', 'cd "$1" && pwd', '_', w.root]).stdout.trim(); // the project as the shell names it
-  assert.ok(c.startsWith(`i --prefix ${root}/.agents/.cli/${ref}.tmp`), c);
-  assert.ok(c.endsWith(`--ignore-scripts --allow-git=root --no-save --no-audit --no-fund ${pkg}#${ref}`), c);
-});
-
-// ---- the stock templates ----
-Then('every job of the stock workflow {string} that runs the launcher checks out the base', (w, rel: string) => {
-  const wf = parseYaml(readFileSync(join(REPO, rel), 'utf8'));
-  const jobs = Object.entries<Obj>(wf.jobs).filter(([, j]) => j.steps.some((s: Obj) => /\.agents\/bin\/agentic-sdlc/.test(s.run ?? '')));
-  assert.ok(jobs.length > 0);
-  for (const [name, job] of jobs) {
-    const co = job.steps.find((s: Obj) => /^actions\/checkout@/.test(s.uses ?? ''));
-    assert.match(String(co?.with?.ref), /base\.ref|default_branch/, `${name} checks out the base`);
-  }
-});
+Then('the uninstall report lists {string} under {string}', (w, rel: string, key: string) => assert.ok((w.last.json()[key] as string[]).includes(rel), w.last.output));
+Then('the uninstall report lists nothing under {string}', (w, key: string) => assert.deepEqual(w.last.json()[key], []));
 
 // ---- doctor: fake exec, in-process checks ----
 type Doctor = { rules: [RegExp, string | Error][]; calls: string[]; tokens: (string | undefined)[]; env: Record<string, string | undefined>; lines: string[] };
@@ -231,11 +147,6 @@ Given('the trunk rules require the checks:', (w, t: DataTable) => answer(w, /rul
   type: 'required_status_checks',
   parameters: { required_status_checks: t.hashes().map((r) => (r.integration_id ? { context: r.context, integration_id: Number(r.integration_id) } : { context: r.context })) },
 }])));
-Given('the user read at GitHub answers with the token scopes {string}', (w, scopes: string) => answer(w, /^gh api -i user/, `HTTP/2.0 200 OK\nX-Oauth-Scopes: ${scopes}\n\n{}`));
-Given('the delivery workflow pushes on the branches {string} and sets the env:', (w, branches: string, t: DataTable) => {
-  const env = Object.fromEntries(t.raw().map((r) => [r[0], r[1]]));
-  w.write('.github/workflows/agentic-sdlc-delivery.yml', stringify({ on: { push: { branches: branches.split(',').map((s) => s.trim()) } }, env }));
-});
 Given('the forge lists one pull request but refuses check data', (w) => {
   const row = { number: 1, title: 't', html_url: 'u', state: 'open', body: '', head: { ref: 'x', sha: 's1' }, base: { ref: 'main', sha: 'b1' } };
   answer(w, /check-runs/, new Error('HTTP 403: Resource not accessible by personal access token'));
@@ -244,16 +155,6 @@ Given('the forge lists one pull request but refuses check data', (w) => {
 });
 
 When('doctor checks the trunk protection', (w) => shown(w, ...trunkProtection(bound(w), ctxOf(w))));
-When('doctor checks the implementer token', (w) => shown(w, implementerToken(bound(w), ctxOf(w))));
-When('doctor checks the delivery workflow', (w) => shown(w, deliveryWorkflow(bound(w), w.root)));
-Given('the board is github-issues on "acme/shop" with the statuses "Ready, Done" and the field_ids {string}', (w, map: string) =>
-  w.binding({ board: { adapter: 'github-issues', options: { repo: 'acme/shop', field_ids: Object.fromEntries(map.split(',').map((kv) => kv.split('=').map((x) => x.trim())).map(([k, v]) => [k, Number(v)])) }, fields: { size: 'Size' }, statuses: ['Ready', 'Done'] } }));
-Given('the org "acme" has the issue fields:', (w, t: DataTable) => answer(w, /orgs.acme.issue-fields/, JSON.stringify(t.hashes().map((r) => ({
-  id: Number(r.id), name: r.name, data_type: r.options ? 'single_select' : 'text', options: r.options ? r.options.split(',').map((n) => ({ id: 1, name: n.trim() })) : undefined,
-})))));
-When('doctor checks the issue fields', (w) => shown(w, ...issueFields(bound(w), ctxOf(w))));
-When('doctor checks the CLI pin', (w) => shown(w, ...cliPin(w.root)));
-When('doctor checks the workflow actions', (w) => shown(w, unpinnedActions(w.root)));
 When('a probe fails with the message {string}', (w, msg: string) => shown(w, probeFailure(nl(msg), doc(w).env, bound(w))));
 When('doctor runs against the fake forge', async (w) => { await capture(w, () => cli(['doctor'], ctxOf(w))); });
 

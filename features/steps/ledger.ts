@@ -8,6 +8,7 @@ import { dirname } from 'node:path';
 import { HEARTBEAT_MARKER, SCORES_MARKER, measures, hardFacts, type LedgerRun } from '../../src/ledger.ts';
 import { Given, When, Then, type DataTable } from '../support/steps.ts';
 import { Outcome, REPO, type World } from '../support/world.ts';
+import { usePack } from '../support/skillfix.ts';
 
 // ---- running a CLI module in-process, as the Outcome of the last run ----
 /** Runs `fn` with console.log, console.error and stderr captured; `w.last` then holds what it printed and the exit code it returned. */
@@ -87,6 +88,7 @@ const editLast = (w: World, fn: (hb: Record<string, unknown>) => void) => {
 
 Given('the heartbeat ticket', (w) => ensureTicket(w));
 Given('a heartbeat by {string} at {string} with these runs:', (w, by: string, at: string, t: DataTable) => heartbeat(w, undefined, by, at, t.hashes()));
+Given('an event heartbeat by {string} at {string} with these runs:', (w, by: string, at: string, t: DataTable) => heartbeat(w, 'event', by, at, t.hashes()));
 Given('a heartbeat by {string} at {string} with no runs', (w, by: string, at: string) => heartbeat(w, undefined, by, at, []));
 Given('that heartbeat rescores:', (w, t: DataTable) => editLast(w, (hb) => {
   hb.rescores = t.hashes().map((r) => ({ id: r.id, ...(r.scorer ? { scorer: r.scorer } : {}), score: /^\d+$/.test(r.score) ? Number(r.score) : r.score, ...(r.by ? { by: r.by } : {}) }));
@@ -97,13 +99,10 @@ Given('{string} posted the scores {string} for run {string}', (w, by: string, sc
 
 Given('a scorer {string} on the scale {string} that applies to {string}', (w, name: string, scale: string, applies: string) => {
   const list = applies === '*' ? '*' : `[${applies}]`;
-  w.write(`.agents/scorers/${name}.md`, `---\nname: ${name}\napplies_to: ${list}\nscale: ${scale}\n---\nq\n`);
+  usePack(w, {});
+  w.write(`scorers/${name}.md`, `---\nname: ${name}\napplies_to: ${list}\nscale: ${scale}\n---\nq\n`);
 });
-Given('an installed skill pack with the review steps', (w) => {
-  const skills = '.agents/skills/sdlc-review';
-  w.write(`${skills}/SKILL.md`, '---\nname: sdlc-review\ndescription: d\nmetadata:\n  steps:\n    review: { tier: balanced }\n    verify: { tier: balanced }\n---\nbody\n');
-  for (const s of ['review', 'verify']) w.write(`${skills}/steps/${s}.md`, `${s}\n`);
-});
+Given('a skill pack with the build steps', (w) => usePack(w));
 Given('learning is enabled', (w) => w.binding({ learning: { enabled: true } }));
 Given('learning is due every {int} cycles', (w, n: number) => w.binding({ learning: { every_cycles: n } }));
 Given('a ticket may use {int} tokens', (w, n: number) => w.binding({ cycle: { max_tokens_per_ticket: n } }));
@@ -156,7 +155,6 @@ Given('{string} reported REMEDIATION REQUIRED on CR {string}', (w, author: strin
 });
 Given('the change failure rate may be at most {string} over {int} days', (w, max: string, days: number) => w.binding({ product: { slo: { change_failure_rate_max: Number(max), window_days: days } } }));
 Given('the environments {string}', (w, list: string) => w.binding({ product: { environments: list.split(',').map((s) => s.trim()) } }));
-Given('the bug label is {string}', (w, label: string) => w.binding({ board: { labels: { bug: label } } }));
 
 When('I measure the last {int} days', async (w, days: number) => {
   const s = m(w);
@@ -174,3 +172,5 @@ When('the hard facts are read with the required checks {string}', (w, required: 
   const { run, checks } = w.state.cap;
   w.last = new Outcome(0, JSON.stringify(hardFacts(run, { checks } as never, required.split(',').map((s) => s.trim()).filter(Boolean))), '');
 });
+Then('the JSON result {string} is the package file {string} followed by {string}', (w, path: string, file: string, tail: string) =>
+  assert.equal(show(at(w, path)), `${w.path(file).replaceAll('\\', '/')}${tail}`, path));

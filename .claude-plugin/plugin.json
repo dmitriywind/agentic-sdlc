@@ -1,6 +1,6 @@
 {
   "name": "agentic-sdlc",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Software factory skills for GitHub Issues and trunk-based Git: the sdlc process skills, tier and reviewer subagents, a guard hook (no trunk push, forge status only when the runner opts in) and the agentic-sdlc MCP server.",
   "author": { "name": "dmitriywind", "url": "https://github.com/dmitriywind" },
   "homepage": "https://dmitriywind.github.io/agentic-sdlc/guide.html",

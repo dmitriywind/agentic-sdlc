@@ -1,6 +1,6 @@
 ---
 name: scope-creep
-applies_to: [build, review/review]
+applies_to: [build/build, review/review]
 scale: pass-fail
 ---
 

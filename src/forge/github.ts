@@ -47,11 +47,15 @@ export function github(ctx: AdapterContext): Forge {
     // Every page: a failing check or a gate status must not fall off the first one.
     const runs = lines(await gh(['api', '--paginate', `${api}/commits/${p.head.sha}/check-runs?per_page=100`, '--jq', '.check_runs[]']));
     const statuses = lines(await gh(['api', '--paginate', `${api}/commits/${p.head.sha}/status?per_page=100`, '--jq', '.statuses[]']));
-    // A push starts the check suites for its sha, so the first suite's creation is the push time.
+    // The head reached this PR when the PR's timeline says so: its commit, or the force push that set it. A check suite is the wrong
+    // witness: a sha reused from another branch carries that branch's older suites.
     let pushedAt: string | undefined;
-    try { pushedAt = (await gh(['api', `${api}/commits/${p.head.sha}/check-suites`, '--jq', '[.check_suites[].created_at] | min // empty'])).trim() || undefined; }
-    catch { /* no suites readable: unknown */ }
-    if (pushedAt && Number.isNaN(Date.parse(pushedAt))) pushedAt = undefined;
+    try {
+      const events: any[] = JSON.parse(await gh(['api', '--paginate', '--slurp', `${api}/issues/${n}/timeline?per_page=100`])).flat();
+      const times = events.filter((e) => (e.event === 'committed' ? e.sha : e.event === 'head_ref_force_pushed' ? e.commit_id : undefined) === p.head.sha)
+        .map((e) => Date.parse(e.created_at ?? e.committer?.date ?? e.author?.date)).filter((t) => !Number.isNaN(t));
+      if (times.length) pushedAt = new Date(Math.max(...times)).toISOString();
+    } catch { /* no timeline readable: unknown, so an approval is never fresh */ }
     return {
       n: String(p.number), url: p.html_url, title: p.title, source: p.head.ref, target: p.base.ref,
       headSha: p.head.sha, baseSha: p.base.sha, draft: !!p.draft || labelled(p),
@@ -63,7 +67,7 @@ export function github(ctx: AdapterContext): Forge {
           .map((c: any) => ({ name: c.name, state: runState(c) })),
         ...statuses.map((s: any) => ({ name: s.context, state: statusState(s) })),
       ],
-      body: p.body ?? '', author: p.user?.login ?? '',
+      body: p.body ?? '', author: p.user?.login ?? '', labels: (p.labels ?? []).map((l: any) => l.name),
       ...(pushedAt ? { pushedAt } : {}),
     };
   };
@@ -73,7 +77,7 @@ export function github(ctx: AdapterContext): Forge {
     headSha: p.head.sha, baseSha: p.base.sha, draft: !!p.draft || labelled(p),
     state: p.merged_at ? 'merged' : p.state === 'open' ? 'open' : 'closed',
     behind: false, mergeSha: p.merged_at ? p.merge_commit_sha : undefined, closes: parseCloses(p.body ?? ''),
-    checks: [], body: p.body ?? '', author: p.user?.login ?? '',
+    checks: [], body: p.body ?? '', author: p.user?.login ?? '', labels: (p.labels ?? []).map((l: any) => l.name),
   });
   return {
     async open(o) {
@@ -135,31 +139,30 @@ export function github(ctx: AdapterContext): Forge {
       return view(n);
     },
     async sync(n) { n = num(n); await gh(['api', '-X', 'PUT', `${api}/pulls/${n}/update-branch`]); return view(n); },
-    async automerge(n) { n = num(n);
-      try {
-        if (cloud) await ccr('PUT', n, 'auto_merge', '-f', 'merge_method=squash');
-        else await gh(['pr', 'merge', n, '--auto', '--squash']);
-      } catch (e) {
-        // A trunk with no ruleset or branch protection gives auto-merge nothing to wait on, so GitHub refuses it:
-        // merge now, but only a ready CR whose every required check is green on its head.
-        const cr = await view(n);
-        const green = (r: string) => cr.checks.some((c) => c.name === r && c.state === 'success');
-        if (cr.draft || !(ctx.binding.forge.required_checks ?? []).every(green)) throw e;
-        await gh(['api', '-X', 'PUT', `${api}/pulls/${n}/merge`, '-f', 'merge_method=squash', '-f', `sha=${cr.headSha}`]);
-      }
+    async merge(n, sha) { n = num(n);
+      // Squash over REST, pinned to the head the checks, the verdict and the approval were read on: a moved head is refused.
+      await gh(['api', '-X', 'PUT', `${api}/pulls/${n}/merge`, '-f', 'merge_method=squash', '-f', `sha=${hex(sha)}`]);
       return view(n);
     },
-    async cut(revision, version) {
-      const list = async () => JSON.parse(await gh(['run', 'list', '--workflow', 'agentic-sdlc-release.yml', '--event', 'workflow_dispatch', '-L', '5', '--json', 'databaseId,url']) || '[]') as { databaseId: number; url: string }[];
-      const before = Math.max(0, ...(await list()).map((r) => r.databaseId));
-      await gh(['workflow', 'run', 'agentic-sdlc-release.yml', '-f', `revision=${revision}`, '-f', `version=${version}`]);
-      // The new run appears a few seconds after the dispatch; run ids only grow, so no clock is compared.
-      for (let i = 0; i < 10; i++) {
-        const run = (await list()).filter((r) => r.databaseId > before).sort((a, b) => a.databaseId - b.databaseId)[0];
-        if (run) return { requested: true, run: String(run.databaseId), url: run.url };
-        if (i < 9) await new Promise((r) => setTimeout(r, 2_000));
+    async close(n) { n = num(n); await gh(['api', '-X', 'PATCH', `${api}/pulls/${n}`, '-f', 'state=closed']); return view(n); },
+    async label(n, op, name) { n = num(n);
+      if (op === 'add') await post(`issues/${n}/labels`, { labels: [name] });
+      else {
+        try { await gh(['api', '-X', 'DELETE', `${api}/issues/${n}/labels/${encodeURIComponent(name)}`]); }
+        catch (e) { if (!/404|Label does not exist/.test(String((e as Error).message))) throw e; }
       }
-      return { requested: true };
+      return { n, op, label: name };
+    },
+    async release(tag, target) {
+      const r = await post('releases', { tag_name: tag, target_commitish: target, name: tag, generate_release_notes: true });
+      return { tag: r.tag_name, url: r.html_url, id: String(r.id) };
+    },
+    async deployments(env, limit = 30) {
+      const rows: any[] = JSON.parse(await gh(['api', `${api}/deployments?environment=${encodeURIComponent(env)}&per_page=${Math.min(limit, 100)}`]));
+      return Promise.all(rows.slice(0, limit).map(async (d) => {
+        const [s] = JSON.parse(await gh(['api', `${api}/deployments/${d.id}/statuses?per_page=1`])) as any[];
+        return { id: String(d.id), sha: d.sha, ref: d.ref, state: s?.state ?? 'pending', createdAt: d.created_at, url: s?.target_url || s?.log_url || '' };
+      }));
     },
     async comment(n, body) { n = num(n);
       const c = await post(`issues/${n}/comments`, { body });
@@ -170,13 +173,6 @@ export function github(ctx: AdapterContext): Forge {
       const out = await gh(['api', '--paginate', `${api}/issues/${n}/comments`, '--jq', '.[] | {id: (.id | tostring), author: .user.login, createdAt: .created_at, body: .body, url: .html_url}']);
       return out.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
     },
-    async status(sha, s, opts) {
-      hex(sha);
-      const a = ['api', '-X', 'POST', `${api}/statuses/${sha}`, '-f', `state=${s.state}`, '-f', `context=${s.context}`, '-f', `description=${s.description}`];
-      if (s.url) a.push('-f', `target_url=${s.url}`);
-      // The one identity's token: the implementer's (token_env, or gh's GH_TOKEN when token_env is unset).
-      await gh(a, undefined, implementer());
-    },
     async approvals(n) {
       n = num(n);
       const out = await gh(['api', '--paginate', `${api}/pulls/${n}/reviews`, '--jq', '.[] | {user: .user.login, state: (.state | ascii_downcase), sha: .commit_id, assoc: .author_association}']);
@@ -186,19 +182,6 @@ export function github(ctx: AdapterContext): Forge {
       n = num(n);
       const out = await gh(['api', '--paginate', `${api}/issues/${n}/events?per_page=100`, '--jq', '.[] | select(.event == "labeled" or .event == "unlabeled") | {label: .label.name, action: .event, actor: (.actor.login // ""), bot: (.actor.type == "Bot"), at: .created_at}']);
       return lines(out);
-    },
-    async unlabel(n, label) {
-      n = num(n);
-      try { await gh(['api', '-X', 'DELETE', `${api}/issues/${n}/labels/${encodeURIComponent(label)}`]); }
-      catch (e) { if (!/404|Label does not exist/.test(String((e as Error).message))) throw e; }
-    },
-    async commits(n) {
-      n = num(n);
-      const out = await gh(['api', '--paginate', `${api}/pulls/${n}/commits?per_page=100`, '--jq', '.[] | {sha: .sha, message: .commit.message, author: (.author.login // ""), committer: (.committer.login // ""), authorName: (.commit.author.name // ""), committerName: (.commit.committer.name // ""), committerEmail: (.commit.committer.email // ""), parents: (.parents | length)}']);
-      const rows = out.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
-      // The endpoint lists at most 250 commits: a full list may be cut off, so it is not trusted.
-      if (rows.length >= 250) throw new Error(`forge: CR ${n} has ${rows.length} or more commits; the forge lists at most 250`);
-      return rows;
     },
     async runs(q = {}) {
       const a = ['run', 'list', '--limit', '30', '--json', RUN_FIELDS];
