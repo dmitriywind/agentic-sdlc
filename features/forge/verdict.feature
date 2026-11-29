@@ -2,7 +2,7 @@
 @cli:forge
 Feature: forge verdict posts the review report for the head
   `forge verdict <n> --pass|--fail --body-file <f>` stamps the verdict marker for the CR head and the one `Verdict:`
-  line, and posts the report. CI's review gate turns the report into the status.
+  line, and posts the report as a comment. `forge land` reads it; no status is posted.
 
   Rule: The report is the marker for the head, the body, and one Verdict line last
 
@@ -21,7 +21,7 @@ Feature: forge verdict posts the review report for the head
         Verdict: PASS
         """
 
-  Rule: Only the report is posted; CI posts the status
+  Rule: Only the report is posted
 
     Background:
       Given the github forge for the repo "o/r"
@@ -34,7 +34,7 @@ Feature: forge verdict posts the review report for the head
     Scenario: A pass posts the report and no status or review
       When the forge CLI runs "verdict 5 --pass --body-file report.md"
       Then the exit code is 0
-      And the result "status" is "ci"
+      And the result "verdict" is "PASS"
       And the comment posted on the CR "5" opens with "<!-- verdict abc1234 -->"
       And no call includes "statuses/abc1234"
       And no call includes "pulls/5/reviews"

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { Given, When, Then } from '../support/steps.ts';
-import { BIN, GUARD, HOOKS_JSON, type World } from '../support/world.ts';
+import { GUARD, HOOKS_JSON, type World } from '../support/world.ts';
 
 const checkoutPath = (w: World, name: string) => {
   const p = w.state.checkouts?.[name];
@@ -18,8 +18,6 @@ const expand = (w: World, command: string) => command.replace(/\{\{([^}]+)\}\}/g
 const hook = (w: World, tool: string, input: Record<string, unknown>) => {
   const payload: Record<string, unknown> = { cwd: w.state.cwd ?? w.root, tool_name: tool, tool_input: input };
   if (w.state.agentType) payload.agent_type = w.state.agentType;
-  // No status opt-in unless the scenario sets it.
-  w.env = { AGENTIC_SDLC_ALLOW_STATUS: '', ...w.env };
   w.last = w.spawn([GUARD], JSON.stringify(payload));
 };
 
@@ -45,11 +43,6 @@ When('the agent runs {string}', (w, command: string) => hook(w, 'Bash', { comman
 When('the agent calls the MCP tool {string}', (w, tool: string) => hook(w, tool, {}));
 When('the agent calls the MCP tool {string} with {string}', (w, tool: string, input: string) => hook(w, tool, JSON.parse(input)));
 When('the hook receives the input {string}', (w, text: string) => { w.last = w.spawn([GUARD], text); });
-When('git hands the pre-push hook of the checkout {string} these lines:', (w, name: string, lines: string) => {
-  const text = lines.replace(/SHA/g, 'a'.repeat(40)).replace(/ZERO/g, '0'.repeat(40)) + '\n';
-  w.last = w.spawn([BIN, '--root', checkoutPath(w, name), 'gate', 'branch-names', '--stdin-prepush'], text);
-});
-
 // ---- Then ----
 Then(/the command is (blocked|allowed)/, (w, verdict: string) => assert.equal(w.last.code, verdict === 'blocked' ? 2 : 0, `${verdict} expected; stderr: ${w.last.stderr.trim()}`));
 Then('the agent is told {string}', (w, text: string) => assert.ok(w.last.stderr.includes(text), `stderr lacks "${text}":\n${w.last.stderr}`));

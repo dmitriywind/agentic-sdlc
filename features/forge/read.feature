@@ -22,3 +22,20 @@ Feature: The github forge reads a CR from the REST API
         | review  | error |
       When the forge runs view on "5"
       Then the forge reads "checks" as "ci=success, e2e=pending, review=failure"
+
+  Rule: The deployments of an environment come newest first with their latest status
+
+    Scenario: Each deployment carries the state of its newest status; one with none is pending
+      Given the repo has the deployments of "staging":
+        | id | sha  | ref    | created              | state   | url |
+        | 12 | bbbb | main   | 2026-11-02T10:00:00Z | failure | u2  |
+        | 11 | aaaa | main   | 2026-11-01T10:00:00Z | success | u1  |
+        | 10 | 9999 | main   | 2026-10-31T10:00:00Z |         |     |
+      And the repo has the deployments of "production":
+        | id | sha  | ref    | created              | state   | url |
+        | 20 | cccc | main   | 2026-11-02T10:00:00Z | success | u3  |
+      When the forge CLI runs "deployments --env staging"
+      Then the exit code is 0
+      And the output says "\"id\":\"12\",\"sha\":\"bbbb\",\"ref\":\"main\",\"state\":\"failure\""
+      And the output says "\"state\":\"success\",\"createdAt\":\"2026-11-01T10:00:00Z\",\"url\":\"u1\""
+      And the output says "\"id\":\"10\",\"sha\":\"9999\",\"ref\":\"main\",\"state\":\"pending\""

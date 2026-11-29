@@ -4,9 +4,6 @@ import { land, queue, verdict } from './flow.ts';
 import { UsageError, bodyFile, guard, parseStrict, type VerbSpec } from './util.ts';
 import { github } from './github.ts';
 
-/** Status contexts only a gate posts. */
-export const GATE_CONTEXTS = ['human-approval', 'ticket-linkage', 'proofs-on-base', 'agent-provenance'];
-
 const adapters = { github };
 
 export function createForge(ctx: AdapterContext): Forge {
@@ -21,13 +18,15 @@ export const VERBS: Record<string, VerbSpec> = {
   view: { value: ['sha'] },
   diff: {},
   list: { value: ['state', 'limit', 'since'], bool: ['checks'], num: ['limit'] },
-  ready: {}, draft: {}, sync: {}, automerge: {}, cut: {},
+  ready: {}, draft: {}, sync: {}, cut: {},
+  label: {},
+  release: { value: ['target'] },
+  deployments: { value: ['env', 'limit'], num: ['limit'] },
   comment: { value: ['body-file', 'kind', 'ref'] },
   comments: { value: ['last', 'marker', 'author', 'kind', 'ref'], bool: ['trusted'], num: ['last'] },
   verdict: { value: ['body-file'], bool: ['pass', 'fail'] },
   land: { value: ['wait'], num: ['wait'] },
   queue: {},
-  status: { value: ['state', 'context', 'description', 'url'] },
   approvals: {},
   runs: { value: ['ref', 'workflow'], bool: ['failed'] },
   run: {},
@@ -58,7 +57,6 @@ export const cli: PortCli = (argv, ctx) =>
       case 'ready': return f.ready(n());
       case 'draft': return f.draft(n());
       case 'sync': return f.sync(n());
-      case 'automerge': return f.automerge(n());
       case 'cut': {
         if (!a.pos[1]) throw new UsageError('forge cut <revision> <version>');
         return f.cut(a.pos[0] ?? '', a.pos[1]);
@@ -71,6 +69,22 @@ export const cli: PortCli = (argv, ctx) =>
       case 'verdict': {
         if (a.has('pass') === a.has('fail')) throw new UsageError('forge verdict: exactly one of --pass or --fail');
         return verdict(f, { ...ctx, options: ctx.binding.forge.options }, n(), a.has('pass'), body());
+      }
+      case 'label': {
+        const [op, name] = [a.pos[1], a.pos[2]];
+        if ((op !== 'add' && op !== 'remove') || !name) throw new UsageError('forge label <n> add|remove <label>');
+        // The approval label is the owner's: the agent never adds it.
+        if (op === 'add' && name.toLowerCase() === (ctx.binding.forge.approval_label || 'approved').toLowerCase()) throw new UsageError(`forge label: '${name}' is the approval label (forge.approval_label); only the owner adds it`);
+        return f.label(n(), op, name);
+      }
+      case 'release': {
+        if (!a.pos[0]) throw new UsageError('forge release <version> --target <branch>');
+        return f.release(`${ctx.binding.vcs.tag_prefix ?? ''}${a.pos[0]}`, a.need('target'));
+      }
+      case 'deployments': {
+        const limit = a.get('limit');
+        if (limit !== undefined && !/^[1-9]\d*$/.test(limit)) throw new UsageError('--limit must be a positive integer');
+        return f.deployments(a.need('env'), limit ? Number(limit) : undefined);
       }
       case 'land': {
         const { depsOf, approvalWho } = await import('../gates.ts');
@@ -93,14 +107,6 @@ export const cli: PortCli = (argv, ctx) =>
           owners: ownersFor(ctx.binding.owners, 'forge'), authors: a.all('author'), trusted: a.has('trusted'),
           last: a.get('last') ? Number(a.get('last')) : undefined, marker,
         });
-      }
-      case 'status': {
-        const state = a.need('state');
-        // Gates post these from CI through the port, never through this verb: an agent posting one would forge a gate.
-        if (GATE_CONTEXTS.includes(a.need('context'))) throw new UsageError(`context '${a.need('context')}' is posted only by its gate`);
-        if (!['pending', 'success', 'failure'].includes(state)) throw new UsageError('--state must be pending|success|failure');
-        await f.status(n(), { context: a.need('context'), state: state as 'pending', description: a.need('description'), url: a.get('url') });
-        return {};
       }
       case 'approvals': return f.approvals(n());
       case 'run': return f.run(n());
