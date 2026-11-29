@@ -11,13 +11,13 @@ the heartbeat with `learning: <reason>` and nothing else changed, then stop.
    (a fail verdict, or an owner declined) or `closed` (closed unmerged). Done when no proposal is
    open.
 3. **Evidence.** `ledger summary --since 28`. Done when you hold the failure clusters (by scorer and
-   by normalised error, each with its run count and tickets), the stats per step, model, executor
+   by normalised error, each with its run count and tickets), the stats per step, model
    and scorer, and the time and quality trends. `unscorable` runs are in no cluster and no count; a
    scorer unscorable on most of its runs is itself a finding.
 4. **Target.** The cluster with the most runs, at least binding `learning.min_evidence_runs`, with the same
    mistake on at least two tickets: "`<scorer>` failed N times across M tickets in `<step>`", or
-   "`<error>` N times across M tickets". A cost target counts too: a step whose cheaper tier or
-   another executor may hold its pass rate; for a `models` target read `bench report --suite <s>`
+   "`<error>` N times across M tickets". A cost target counts too: a step whose cheaper tier
+   may hold its pass rate; for a `models` target read `bench report --suite <s>`
    and take the fastest model on the Pareto front (`pareto: true`) whose pass rate is not lower.
    Skip a target a `rejected` proposal tried. Done when one target is named with its count and run
    ids, or `learning: no target` is written and you stop.
@@ -26,17 +26,16 @@ the heartbeat with `learning: <reason>` and nothing else changed, then stop.
    through. A cause in the product is a Signal (`board create … --status Signals`), not a factory
    change. Done when the cause is one sentence with links to at least two runs.
 6. **Change.** The smallest that removes the cause: one skill sentence, one binding value, one gate
-   or one executor move, on a factory change line (`vcs start <name>` per
+   or one model move, on a factory change line (`vcs start <name>` per
    `vcs.factory_change_pattern`). Done when the diff is written there.
 7. **Prove.** `bench run --suite <s> --model <id> --dry-run` prints the plan. Stop with `learning:
    too few cases` below `learning.bench_min_cases`, and with `learning: over bench budget` and the
    numbers when one bench run exceeds `learning.bench_budget.max_runs`; never pass
    `--allow-over-budget`.
-   - Baseline: `learning.benchBaseline` when its factory is the trunk and its model and executor
-     match; otherwise `bench run --suite <s> --model <id>` on the trunk (with no suite, `bench build
+   - Baseline: `learning.benchBaseline` when its factory is the trunk and its model
+     matches; otherwise `bench run --suite <s> --model <id>` on the trunk (with no suite, `bench build
      --suite <s>` first).
-   - Candidate: the same cases with `--factory <change sha>`, `--model <new>` or `--executor
-     <name>`.
+   - Candidate: the same cases with `--factory <change sha>`, or `--model <new>`.
    - `bench compare <baseline> <candidate>`.
    A binding value the bench cannot measure (`cycle.*`, `stall_minutes`, `parallel_agents`) is
    proved by the ledger instead: once merged it stays `open` until `learning.min_evidence_runs` runs
@@ -62,7 +61,7 @@ the heartbeat with `learning: <reason>` and nothing else changed, then stop.
   pass rate.
 - Bench: the oracle stays hidden from the candidate, and `agent_command` confines the agent to
   `{workdir}`; a run that read the future is void. Compare within one suite on the same cases; a
-  model or executor comparison holds the factory fixed, and a factory comparison holds the model
-  and executor fixed. A results file is never edited.
+  model comparison holds the factory fixed, and a factory comparison holds the model
+  fixed. A results file is never edited.
 - When human grades and the judge disagree on a scorer for more than a third of the graded runs,
   the target is that scorer's rubric, not the step.

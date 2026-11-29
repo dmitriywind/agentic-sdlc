@@ -63,7 +63,7 @@ const scoresOf = (s: string) => Object.fromEntries(s.split(/[;,]/).map((x) => x.
 /** A run row of a heartbeat table: empty cells are left out, a missing model is "m1". */
 const runOf = (r: Record<string, string>) => {
   const o: Record<string, unknown> = { id: r.id, skill: r.skill || 'build', skillHash: r.hash || 'abc', tier: r.tier || 'balanced', model: r.model ?? 'm1', outcome: r.outcome || 'done' };
-  for (const k of ['ticket', 'cr', 'executor', 'ref', 'error', 'at']) if (r[k]) o[k] = r[k];
+  for (const k of ['ticket', 'cr', 'ref', 'error', 'at']) if (r[k]) o[k] = r[k];
   for (const k of ['score', 'tokens', 'minutes']) if (r[k]) o[k] = Number(r[k]);
   if (r.scores) o.scores = scoresOf(r.scores);
   return o;

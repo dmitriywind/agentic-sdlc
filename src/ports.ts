@@ -103,8 +103,6 @@ export interface Forge {
   list(q?: { state?: 'open' | 'merged' | 'all'; limit?: number; since?: string; checks?: boolean }): Promise<CR[]>;
   /** Merged CRs whose body closes ticket `id`. Optional: without it, callers filter list({ state: 'merged' }). */
   closing?(id: string): Promise<CR[]>;
-  /** Asks the forge to cut a release line through its release workflow, which the Product owner approves. Optional. */
-  cut(revision: string, version: string): Promise<{ requested: true; run?: string; url?: string }>;
   ready(n: string): Promise<CR>;
   draft(n: string): Promise<CR>;
   sync(n: string): Promise<CR>;
@@ -112,9 +110,8 @@ export interface Forge {
   comment(n: string, body: string): Promise<{ id: string; url?: string }>;
   /** Every human-visible comment on the CR, oldest first; author is the login or username. System notes are dropped. */
   comments(n: string): Promise<Comment[]>;
-  /** Posts with review_token_env; { as: 'ci' } (the proofs-on-base and linkage gates) posts with token_env, the CI job's own token. */
+  /** Posts with the implementer's token; { as: 'ci' } (the proofs-on-base and linkage gates) posts with token_env, the CI job's own token. */
   status(sha: string, s: { context: string; state: 'pending' | 'success' | 'failure'; description: string; url?: string }, opts?: { as?: 'ci' }): Promise<void>;
-  approve(n: string): Promise<void>;
   approvals(n: string): Promise<Review[]>;
   /** The label history of a CR (gate approval reads forge.approval_label in it). Optional: without it no label approves. */
   labelEvents?(n: string): Promise<LabelEvent[]>;
@@ -130,8 +127,8 @@ export interface Forge {
   whoami?(): Promise<{ login: string; loginFrom: 'user' | 'repo-owner'; repo?: string; defaultBranch?: string }>;
 }
 
-/** `forge verdict`: status is `posted` when the review identity posted the status (and approval), `ci` when CI's review gate reads the report. */
-export interface VerdictResult { verdict: 'PASS' | 'REMEDIATION REQUIRED'; comment: { id: string; url?: string }; status: 'posted' | 'ci' }
+/** `forge verdict`: status is `ci`: CI's review gate reads the report. */
+export interface VerdictResult { verdict: 'PASS' | 'REMEDIATION REQUIRED'; comment: { id: string; url?: string }; status: 'ci' }
 
 /** `forge land`: blocking lists what holds the CR (check: a required check name or `draft`). needsHuman: the only wait left is a human approval; who: the forge accounts that may give it. */
 export interface LandResult {
@@ -156,7 +153,6 @@ export interface Vcs {
   changed(since?: string): Promise<string[]>;
   base(): Promise<{ sha: string }>;
   push(): Promise<{ ref: string; sha: string }>;
-  cut(rev: string, release: string): Promise<{ ref: string }>;
   tag(name: string, rev: string): Promise<void>;
   tags(prefix?: string): Promise<{ name: string; sha: string }[]>;
   checkoutTests(rev: string, paths: string[]): Promise<void>;
@@ -189,15 +185,10 @@ export class MovedError extends Error {
 export const parseCloses = (body: string): string[] =>
   [...new Set([...body.matchAll(/^[ \t]*Closes[ \t]+#?([A-Za-z0-9_-]+)[ \t]*$/gim)].map((m) => m[1]))];
 
-/** The stage's agent definition, shared by every executor kind (references/architecture.md section 7). */
+/** A step's overrides of the harness run (references/architecture.md section 7). */
 export interface StageDef {
-  /** Names from Binding.mcps. */
-  mcps?: string[];
-  /** Env var names the stage may receive; nothing else is passed. */
-  secrets?: string[];
-  sandbox?: 'cloud' | 'container' | 'local';
   model?: { tier?: 'fast' | 'balanced' | 'deep'; id?: string };
-  /** Per-run caps, positive integers; a stage that sets none inherits executors.default (section 7, `limitsOf`). */
+  /** Per-run caps, positive integers; a step that sets none inherits executors.default (section 7, `limitsOf`). */
   max_turns?: number;
   max_tokens?: number;
   max_minutes?: number;
@@ -212,14 +203,6 @@ export function limitsOf(b: Pick<Binding, 'executors'>, ex: StageDef): Limits {
   for (const k of LIMIT_KEYS) { const v = ex[k] ?? b.executors?.default?.[k]; if (v !== undefined) out[k] = v; }
   return out;
 }
-
-export type Executor = StageDef &
-  (
-    | { kind: 'harness' }
-    | { kind: 'command'; run: string }
-  );
-
-export interface McpServer { url?: string; command?: string; token_env?: string }
 
 /** An account: one name on both ports, or one name per port. */
 export type Who = string | { board: string; forge: string };
@@ -238,8 +221,6 @@ export function ownersFor(o: Binding['owners'] | undefined, side: 'board' | 'for
 /** The parsed binding. src/binding.ts validates it; keys follow references/architecture.md section 4. */
 export interface Binding {
   version: 2;
-  /** individual: one identity; organization: a separate review identity (architecture.md section 10). */
-  profile: 'individual' | 'organization';
   /** bots: the accounts the factory runs as; only their heartbeat comments are trusted. Each account is one
    * name, or `{ board, forge }` when the board and the forge know the person by different names.
    * product and factory take one account or a list (the first is the primary); operator, security and
@@ -250,24 +231,20 @@ export interface Binding {
     options: Record<string, unknown>;
     statuses: string[];
     fields: Partial<Record<LogicalField, string>>;
-    labels: { human: string; bug: string; feature: string; release?: string };
+    labels: { human: string; bug: string; feature: string };
     env_labels: string[];
     done_statuses: string[];
     later_milestone?: string;
     /** The URL of the published board page (`board page`); status shows it. */
     page?: string;
     signal_streams: string[];
-    /** Many repos on one board: this repo's tickets carry `label`; `home` also takes items with no label of its prefix. Unset: one repo. */
-    scope?: { label: string; home?: boolean; repos?: string[] };
   };
   forge: {
     adapter: 'github';
     options: Record<string, unknown>;
-    /** The account behind review_token_env. Empty: one identity, the implementer's (architecture.md section 10). */
-    review_identity: string;
     /** Who must approve besides the agent review (status human-approval). Absent: full-lane. */
     human_approval?: 'full-lane' | 'always' | 'never';
-    /** The label an owner applies to a CR to approve its current head (one identity: GitHub refuses a review by the CR's author). Absent: approved. */
+    /** The label an owner applies to a CR to approve its current head (GitHub refuses a review by the CR's author). Absent: approved. */
     approval_label?: string;
     /** Gate provenance: agent commits carry Agent-Run and Agent-Model trailers. off (default) does nothing; warn reports; require fails the check `agent-provenance`. */
     provenance?: 'off' | 'warn' | 'require';
@@ -285,12 +262,9 @@ export interface Binding {
     trunk: string;
     change_pattern: string;
     factory_change_pattern: string;
-    release_prefix: string;
     tag_prefix: string;
-    version_scheme: 'calver' | 'semver';
   };
-  mcps?: Record<string, McpServer>;
-  /** Where executors write run traces; must contain {run_id}. */
+  /** Where runs write traces; must contain {run_id}. */
   traces?: { uri: string };
   models: { fast: string; balanced: string; deep: string };
   agent_command?: string;
@@ -315,10 +289,9 @@ export interface Binding {
   parallel_agents: number;
   cycle: { max_implementations: number; min_ready: number; time_budget_minutes: number; failure_limit: number; dedupe_minutes?: number; max_rework?: number; land_wait_minutes?: number; max_tokens_per_ticket?: number };
   heartbeat: { ticket: string };
-  /** delivery: release-line (default) cuts release lines for the last environment; continuous ships every environment from the trunk. */
-  product: { environments: string[]; proofs: string[]; delivery?: 'release-line' | 'continuous'; evidence?: ('sbom' | 'provenance' | 'signature')[]; slo?: { change_failure_rate_max: number; window_days: number } };
-  /** Who runs each step: the key is `<skill>/<step>`, else `<skill>`, else `default` is used (a one-step skill is named by the skill alone). */
-  executors: { default: Executor; [step: string]: Executor };
+  product: { environments: string[]; proofs: string[]; evidence?: ('sbom' | 'provenance' | 'signature')[]; slo?: { change_failure_rate_max: number; window_days: number } };
+  /** Per-step overrides of the one harness run (model, caps): the key is `<skill>/<step>`, else `<skill>`, else `default` is used (a one-step skill is named by the skill alone). */
+  executors?: { default?: StageDef; [step: string]: StageDef | undefined };
   learning: {
     /** The self-improvement loop runs only when true (default false). */
     enabled?: boolean;

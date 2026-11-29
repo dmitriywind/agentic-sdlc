@@ -2,16 +2,14 @@ name: agentic-sdlc CR gate
 # Event -> gate wiring only. Process rules live in the CLI and the binding.
 # Required checks (ruleset.trunk.json): job "ticket-linkage" here; status "human-approval" posted here by
 # `gate approval`; "Required", "proofs-on-base" and "skill-regression" come from agentic-sdlc-verify.yml;
-# "review" is posted by `forge verdict` (the review runtime; with one identity, the gate review-gate from the report).
+# "review" is posted by the gate review-gate from the report `forge verdict` leaves.
 # pull_request_target: this file and the binding come from the base branch, so a PR cannot change
 # what runs with these secrets. The PR's code is never checked out or run here; its number, head ref
 # and head sha reach the gates only as data (env).
-# AGENTIC_REVIEW_TOKEN lives only in Environment `agentic-review`, whose deployment-branch rule names the
-# trunk exactly, `gh-readonly-queue/<trunk>/*` (the merge queue ref) and the release line glob. No job that a PR-ref event runs can
-# read it: a review event reaches `human-approval` through the no-secret `agentic-sdlc review event` workflow
+# A review event reaches `human-approval` through the no-secret `agentic-sdlc review event` workflow
 # (agentic-sdlc-review-event.yml, installed by init) and workflow_run, which runs from the default branch. A fork PR's approval status updates
 # on the next pull_request_target event or a re-run.
-# merge_group runs the queue commit's own copy of this file, with the review Environment: a change to
+# merge_group runs the queue commit's own copy of this file: a change to
 # .github/** takes effect there. Keep `.github/**` in paths.factory (the guardrail class: factory-owner approval).
 on:
   pull_request_target:
@@ -20,7 +18,7 @@ on:
     workflows: ["agentic-sdlc review event"]
     types: [completed]
   merge_group:   # merge queue: carries the PR head's review statuses to the queue commit
-  issue_comment: # one identity: a verdict report becomes the review status (job review-gate)
+  issue_comment: # a verdict report becomes the review status (job review-gate)
     types: [created]
 
 permissions: {}
@@ -41,7 +39,7 @@ jobs:
     # Posts status ticket-linkage on the head with this job's GITHUB_TOKEN (the Actions app the ruleset pins).
     name: linkage-gate
     if: github.event_name == 'pull_request_target' || github.event_name == 'merge_group'
-    runs-on: ${{ fromJSON(vars.AGENTIC_RUNS_ON_TRUSTED || vars.AGENTIC_RUNS_ON || '"ubuntu-latest"') }}   # jobs that hold secrets
+    runs-on: ubuntu-latest   # jobs that hold secrets
     timeout-minutes: 10
     permissions:
       contents: read
@@ -86,26 +84,23 @@ jobs:
 
 
   human-approval:
-    # Posts status human-approval on the head (with the review identity's token; with one identity, no
-    # forge.review_identity, with this job's token): computes the class and checks the approving reviews
+    # Posts status human-approval on the head (with this job's token): computes the class and checks the approving reviews
     # or the owner's forge.approval_label the class needs. Runs on a PR event (labeled and unlabeled too) and,
     # via workflow_run, on a review event. On a push (synchronize) it first removes the approval label with this
     # job's token: this file runs from the base branch, so no CR can skip that, and a label never outlives its head.
     name: approval-gate
     if: github.event_name == 'pull_request_target' || github.event_name == 'workflow_run'
-    environment: agentic-review
-    runs-on: ${{ fromJSON(vars.AGENTIC_RUNS_ON_TRUSTED || vars.AGENTIC_RUNS_ON || '"ubuntu-latest"') }}   # jobs that hold secrets
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write   # a push removes forge.approval_label
       issues: read      # the closing ticket's Lane
       checks: read      # forge view reads the head's check runs
-      statuses: write   # one identity: the gate posts with this job's token
+      statuses: write   # the gate posts with this job's token
     env:
       GH_TOKEN: ${{ github.token }}
-      AGENTIC_REVIEW_TOKEN: ${{ secrets.AGENTIC_REVIEW_TOKEN }}
-      AGENTIC_FORGE_TOKEN: ${{ github.token }}   # one identity posts human-approval with this job's token (pinned to Actions)
+      AGENTIC_FORGE_TOKEN: ${{ github.token }}   # human-approval is posted with this job's token (pinned to Actions)
       # Empty on a fork PR's review event: every step after checkout is then skipped.
       CR: ${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
     steps:
@@ -134,13 +129,13 @@ jobs:
         run: .agents/bin/agentic-sdlc gate approval --cr "$CR" $PUSHED
 
   review-gate:
-    # One identity: posts status review on the head from the newest trusted verdict report for it,
+    # Posts status review on the head from the newest trusted verdict report for it,
     # with this job's token (a Claude cloud session cannot write statuses). Runs on a new report and on
-    # every PR event, so `forge ready` after an earlier report also gets the status. `gate review` does nothing
-    # with two identities. issue_comment runs this file from the default branch; no PR code runs here.
+    # every PR event, so `forge ready` after an earlier report also gets the status. issue_comment runs this
+    # file from the default branch; no PR code runs here.
     name: review-gate
     if: (github.event_name == 'issue_comment' && github.event.issue.pull_request && contains(github.event.comment.body, '<!-- verdict ')) || github.event_name == 'pull_request_target'
-    runs-on: ${{ fromJSON(vars.AGENTIC_RUNS_ON_TRUSTED || vars.AGENTIC_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -170,7 +165,7 @@ jobs:
     # trunk ruleset only with provenance: require. A squash merge drops the trailers: this status is the record.
     name: agent-provenance
     if: github.event_name == 'pull_request_target' || github.event_name == 'merge_group'
-    runs-on: ${{ fromJSON(vars.AGENTIC_RUNS_ON || '"ubuntu-latest"') }}   # no secrets: only this job's token
+    runs-on: ubuntu-latest   # no secrets: only this job's token
     timeout-minutes: 10
     permissions:
       contents: read
@@ -203,19 +198,19 @@ jobs:
   carry-statuses:
     # A merge queue needs every required check on its own commit. Required, proofs-on-base and
     # skill-regression run there (agentic-sdlc-verify.yml); review and human-approval were earned on
-    # the PR head, so copy their state with the same token that posted them.
+    # the PR head, so copy their state with the same token that posted them (this job's: both are pinned to Actions).
     name: carry-statuses
     if: github.event_name == 'merge_group'
-    environment: agentic-review
-    runs-on: ${{ fromJSON(vars.AGENTIC_RUNS_ON_TRUSTED || vars.AGENTIC_RUNS_ON || '"ubuntu-latest"') }}   # jobs that hold secrets
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
+      statuses: write
     steps:
       - name: Carry PR statuses to the queue commit
         env:
-          GH_TOKEN: ${{ secrets.AGENTIC_REVIEW_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           QUEUE_REF: ${{ github.event.merge_group.head_ref }}
           QUEUE_SHA: ${{ github.event.merge_group.head_sha }}
         run: |

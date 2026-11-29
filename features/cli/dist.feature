@@ -6,7 +6,8 @@ Feature: The built CLI works
 
   Scenario: The built CLI installs a project, lists what it could not know and serves an MCP call
     Given the built CLI dist/bin.js and an empty project
-    When the built CLI runs "init --board local --no-plugin"
+    When the built CLI runs "init --no-plugin"
+    And the project uses the local test board
     And the built CLI runs "validate --json", which may fail
     Then the built CLI output says "unresolved[^]*owners.product"
     When an MCP client calls the tool "board_create" with the title "t", the body "b" and the status "Signals"

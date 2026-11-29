@@ -11,7 +11,7 @@
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs\"", "onFailure": "block" }]
       },
       {
-        "matcher": "mcp__.*agentic-sdlc.*__(forge_approve|forge_status|board_label)",
+        "matcher": "mcp__.*agentic-sdlc.*__(forge_status|board_label)",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard.mjs\"", "onFailure": "block" }]
       }
     ]

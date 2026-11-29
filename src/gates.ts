@@ -135,7 +135,7 @@ const nameHas = (s: string, id: string) => new RegExp(`(^|[^A-Za-z0-9])${id.repl
 export function branchNames(b: Binding, names: string[]): string[] {
   const v = b.vcs;
   const ok = (n: string) =>
-    n === v.trunk || (!!v.release_prefix && n.startsWith(v.release_prefix)) || n.startsWith('dependabot/') || n.startsWith('renovate/') ||
+    n === v.trunk || n.startsWith('dependabot/') || n.startsWith('renovate/') ||
     isChangeLine(b, n);
   return names.filter((n) => !ok(n));
 }
@@ -225,10 +225,10 @@ export async function approvalWho(d: Deps, cr: CR): Promise<{ class: ApprovalCla
  * Status `human-approval`. product-fast passes; product-full needs a human approval on the head
  * (forge.human_approval full-lane or always; always holds product-fast too; never passes both);
  * tuning passes when auto-mergeable, else waits for any owners.factory like guardrail. A human is
- * an owner, member or collaborator of the repo outside owners.bots and forge.review_identity. The lane is the closing ticket's Lane
+ * an owner, member or collaborator of the repo outside owners.bots. The lane is the closing ticket's Lane
  * field; anything but Fast (unset, unreadable, several tickets) counts as Full.
- * A second proof (one identity: GitHub refuses a review by the CR's author): forge.approval_label on the CR, applied by an
- * account approvalWho names (not a forge bot, not owners.bots, not the review identity) after the head reached the forge.
+ * A second proof (GitHub refuses a review by the CR's author): forge.approval_label on the CR, applied by an
+ * account approvalWho names (not a forge bot, not owners.bots) after the head reached the forge.
  * `pushed` (CI on a push) first removes the label, so a push always withdraws it.
  */
 export async function approval(d: Deps, n: string, opts: { pushed?: boolean } = {}) {
@@ -238,7 +238,7 @@ export async function approval(d: Deps, n: string, opts: { pushed?: boolean } = 
   const cr = await d.forge.view(n);
   const klass = await approvalClass(d, cr, await readDiff(d, n));
   const o = ownersFor(b.owners, 'forge');
-  const bots = [...o.bots, b.forge.review_identity].filter(Boolean).map((u) => u!.toLowerCase());
+  const bots = o.bots.map((u) => u.toLowerCase());
   const owner = o.factory.map((u) => u.toLowerCase());
   const need = approvalNeed(b, klass);
   let by: string | undefined;
@@ -266,13 +266,11 @@ export async function approval(d: Deps, n: string, opts: { pushed?: boolean } = 
 }
 
 /**
- * Status `review` with one identity (no forge.review_identity): a cloud session cannot write commit
- * statuses, so `forge verdict` posts only its report and CI turns the newest trusted report for the head
- * into the status. With two identities `forge verdict` posts the status itself and this gate does nothing.
+ * Status `review`: a cloud session cannot write commit statuses, so `forge verdict` posts only its
+ * report and CI turns the newest trusted report for the head into the status.
  */
 export async function review(d: Deps, n: string) {
   const b = d.binding;
-  if (b.forge.review_identity) return { cr: n, skipped: 'two identities: forge verdict posts the review status' };
   const cr = await d.forge.view(n);
   const [report] = selectComments((await d.forge.comments(n)).reverse(), { owners: ownersFor(b.owners, 'forge'), trusted: true, marker: matches('verdict', cr.headSha) });
   // The report's one verdict line; quoted CR text may carry another, so disagreeing verdicts fail.
@@ -407,7 +405,7 @@ export async function proofsOnBase(d: Deps, n: string) {
  */
 export async function merged(d: Deps, sha: string): Promise<{ cr?: string; sha: string; moved: string[]; reason?: string }> {
   const b = d.binding.board;
-  const opts = shippedOptions(d.binding.product.environments, d.binding.product.delivery);
+  const opts = shippedOptions(d.binding.product.environments);
   const cr = await d.forge.viewBySha(sha).catch((e: Error) => { if (/no change request for/.test(e.message)) return undefined; throw e; });
   const none = (reason: string) => ({ cr: cr?.n, sha, moved: [] as string[], reason });
   if (!cr?.n) return none('no CR merged at this sha');
@@ -430,8 +428,7 @@ export async function merged(d: Deps, sha: string): Promise<{ cr?: string; sha: 
  * A deploy result for one environment. success: tickets whose merges are in `sha` get On <env>; with
  * `version`, tickets without a Release Version get it (continuous delivery, a store build, a package,
  * a model). rolled-back: tickets On <env> or later whose merges are not in `sha` (the revision now
- * running) step back one environment and keep their version. failure: a Signal, and in the last
- * environment the version in flight is reset.
+ * running) step back one environment and keep their version. failure: a Signal.
  */
 /** Merge shas of the merged CRs that close each ticket; per ticket when the forge can search, else one list.
  * The search index trails a merge by seconds to minutes, so a ticket search finds nothing for also reads the list. */
@@ -449,7 +446,7 @@ export async function shipped(d: Deps, env: string, sha: string, result: string,
   const i = envs.indexOf(env);
   if (i < 0) throw new UsageError(`unknown environment ${env}; one of ${envs.join(', ')}`);
   if (!['success', 'failure', 'rolled-back'].includes(result)) throw new UsageError('--result must be success|failure|rolled-back');
-  const opts = shippedOptions(envs, d.binding.product.delivery);
+  const opts = shippedOptions(envs);
   const rank = (s?: string) => opts.indexOf(s || opts[0]);
   const target = `On ${env}`;
   const last = i === envs.length - 1;
@@ -475,13 +472,12 @@ export async function shipped(d: Deps, env: string, sha: string, result: string,
     if (!isAnc) return { env, result, changed, tags: [], unknown: true };
     const unmatched: string[] = [];
     const unknown: string[] = [];
-    const rel = d.binding.board.labels?.release;
     const items = [];
     const todo = done.filter((x) => rank(x.fields.shipped) < rank(target));
     const byId = await mergeShas(d, todo.map((x) => x.id));
     for (const x of todo) {
       const shas = byId.get(x.id) ?? [];
-      if (!shas.length) { if (x.status === 'Done' && !(rel && x.labels.includes(rel))) unmatched.push(x.id); continue; }
+      if (!shas.length) { if (x.status === 'Done') unmatched.push(x.id); continue; }
       const anc = shas.map((s) => (s ? isAnc(s, sha) : undefined));
       if (anc.includes(undefined)) { unknown.push(x.id); continue; } // that ticket waits; the others ship
       if (anc.every(Boolean)) items.push(x);
@@ -512,7 +508,7 @@ export async function shipped(d: Deps, env: string, sha: string, result: string,
     const back = i > 0 ? `On ${envs[i - 1]}` : opts[0];
     const isAnc = d.isAncestor;
     if (!isAnc) return { env, result, changed, unknown: true };
-    // Only tickets on this environment (or In release, before the last); a ticket further on is not here any more.
+    // Only tickets on this environment; a ticket further on is not here any more.
     const next = i + 1 < envs.length ? rank(`On ${envs[i + 1]}`) : Infinity;
     const back_ = done.filter((x) => x.status === 'Done' && rank(x.fields.shipped) >= rank(target) && rank(x.fields.shipped) < next);
     const byId = await mergeShas(d, back_.map((x) => x.id));
@@ -527,25 +523,6 @@ export async function shipped(d: Deps, env: string, sha: string, result: string,
     }
     return { env, result, changed };
   }
-  if (last) {
-    const back = i > 0 ? `On ${envs[i - 1]}` : opts[0];
-    // Reset only tickets whose every merged CR is in the failed deploy; a newer release line stays.
-    const isAnc = d.isAncestor;
-    if (isAnc) {
-      // `ship` sets In release at the cut; key on the version so a deploy that fails first still resets.
-      const cut = done.filter((x) => x.status === 'Done' && x.fields.release_version && rank(x.fields.shipped) < rank(target));
-      const byId = await mergeShas(d, cut.map((x) => x.id));
-      for (const x of cut) {
-        const shas = byId.get(x.id) ?? [];
-        if (!shas.length || shas.some((s) => !s || isAnc(s, sha) !== true)) continue;
-        const now = (await d.board.get(x.id)).fields;
-        if (rank(now.shipped) >= rank(target) || now.release_version !== x.fields.release_version) continue; // it moved meanwhile
-        await d.board.set(x.id, 'shipped', back);
-        await d.board.set(x.id, 'release_version', null);
-        changed.push(x.id);
-      }
-    }
-  }
   const opened = await signal(last);
   return { env, result, changed, signal: opened };
 }
@@ -559,7 +536,7 @@ export async function signalOnRed(d: Deps, id: string) {
   const run = await d.forge.run(id);
   if (run.state !== 'failure') return { created: false, reason: `run ${redact(id, 40)} did not fail (${redact(run.state, 20)})` };
   const v = d.binding.vcs;
-  if (run.ref !== v.trunk && !(v.release_prefix && run.ref.startsWith(v.release_prefix))) return { created: false, reason: `ref ${redact(run.ref, 100)} is not trunk or a release line` };
+  if (run.ref !== v.trunk) return { created: false, reason: `ref ${redact(run.ref, 100)} is not trunk` };
   // No run id in the title: the title is the dedupe key, so a red trunk stays one open Signal and each red run comments on it.
   const title = redact(`CI red: ${run.name} @ ${run.ref}`, 1000).replace(/[^A-Za-z0-9 ._/:@()-]/g, '').slice(0, 100);
   return signal(d, 'ci', title, `run: ${redact(run.id, 40)}\nsha: ${redact(run.sha, 40)}\nurl: ${cleanUrl(run.url)}`);

@@ -57,9 +57,9 @@ export async function boardPage(d: { board: Board; forge?: Forge; binding: Bindi
     envRows.push({ name, last, good });
   }
 
-  // A Shipped value to the index of its environment: -1 not deployed; "In release" is still on the one before the last.
+  // A Shipped value to the index of its environment: -1 not deployed.
   const ship: Record<string, number> = {};
-  for (const o of shippedOptions(envs, b.product?.delivery)) ship[o] = o === 'Not shipped' ? -1 : o === 'In release' ? Math.max(0, envs.length - 2) : envs.indexOf(o.slice(3));
+  for (const o of shippedOptions(envs)) ship[o] = o === 'Not shipped' ? -1 : envs.indexOf(o.slice(3));
   const f = Object.fromEntries((['size', 'priority', 'lane', 'shipped'] as const).map((k) => [k, (bb.fields?.[k] ?? k).toLowerCase()]));
   const server = d.connector ?? 'GitHub';
   const cfg = {

@@ -7,7 +7,6 @@ Feature: Who may approve a CR
   Background:
     Given the binding sets "owners.product" to "po"
     And the binding sets "owners.factory" to the list "fo, fo2"
-    And the binding sets "forge.review_identity" to "reviewer"
     And these tickets are on the board:
       | id | status    |
       | 1  | In review |

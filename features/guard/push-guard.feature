@@ -1,7 +1,7 @@
 # Source: hooks/guard.mjs, hooks/hooks.json, templates/gates/hooks/pre-push
 @cli:guard
 Feature: Push guard
-  A hook runs before each tool call of an agent. It blocks pushes to the trunk and approvals by an agent,
+  A hook runs before each tool call of an agent. It blocks pushes to the trunk and statuses by an agent,
   so that every change reaches the trunk through a CR and a review. The hook exits 2 to block a call and
   0 to allow it. The trunk named in the binding of the checkout decides what a push to the trunk is.
 
@@ -85,41 +85,23 @@ Feature: Push guard
         | git -c alias.p=push p origin main |
         | echo $(git push origin main)      |
 
-  Rule: Only the review runtime approves
+  Rule: Nobody posts a status, unless the runner opts in
 
-    Scenario Outline: forge approve is blocked without the review role however it is launched, and allowed with it
-      Given the environment sets "AGENTIC_SDLC_ROLE" to "<role>"
-      When the agent runs "<command>"
-      Then the command is <verdict>
-
-      Examples:
-        | role   | command                                  | verdict |
-        |        | agentic-sdlc forge approve 3             | blocked |
-        |        | agentic-sdlc --root=. forge approve 1    | blocked |
-        |        | .agents/bin/agentic-sdlc forge approve 3 | blocked |
-        |        | npx agentic-sdlc@latest forge approve 1  | blocked |
-        |        | a=approve; agentic-sdlc forge $a 1       | blocked |
-        | review | agentic-sdlc forge approve 3             | allowed |
-
-  Rule: Only the review runtime posts a status, unless the runner opts in
-
-    Scenario Outline: forge status and the MCP tools follow the role and the opt-in
-      Given the environment sets "<variable>" to "<value>"
+    Scenario Outline: forge status and the MCP tool follow the opt-in
+      Given the environment sets "AGENTIC_SDLC_ALLOW_STATUS" to "<value>"
       When the agent <call>
       Then the command is <verdict>
 
       Examples:
-        | variable                  | value  | call                                                                       | verdict |
-        | AGENTIC_SDLC_ROLE         |        | runs "agentic-sdlc forge status abc --state success"                       | blocked |
-        | AGENTIC_SDLC_ROLE         | review | runs "agentic-sdlc forge status abc --state success"                       | allowed |
-        | AGENTIC_SDLC_ALLOW_STATUS | 1      | runs "agentic-sdlc forge status abc --state success"                       | allowed |
-        | AGENTIC_SDLC_ROLE         |        | calls the MCP tool "mcp__agentic-sdlc__forge_status"                        | blocked |
-        | AGENTIC_SDLC_ALLOW_STATUS | 1      | runs "agentic-sdlc forge approve 3"                                         | blocked |
-        | AGENTIC_SDLC_ALLOW_STATUS | 1      | calls the MCP tool "mcp__agentic-sdlc__forge_approve"                       | blocked |
+        | value | call                                                  | verdict |
+        |       | runs "agentic-sdlc forge status abc --state success"  | blocked |
+        | 1     | runs "agentic-sdlc forge status abc --state success"  | allowed |
+        |       | calls the MCP tool "mcp__agentic-sdlc__forge_status"  | blocked |
+        | 1     | calls the MCP tool "mcp__agentic-sdlc__forge_status"  | allowed |
 
     Scenario: The hook entry for MCP tools covers the forge tools of the plugin and of a manual install
       Then the hook entry that matches MCP tools matches "mcp__plugin_agentic-sdlc_agentic-sdlc__forge_status"
-      And the hook entry that matches MCP tools matches "mcp__agentic-sdlc__forge_approve"
+      And the hook entry that matches MCP tools matches "mcp__agentic-sdlc__forge_status"
       And the hook entry that matches MCP tools matches "mcp__agentic-sdlc__board_label"
 
   Rule: No agent writes the approval label
@@ -127,7 +109,6 @@ Feature: Push guard
     own tools never apply it.
 
     Scenario Outline: A write of the approval label is blocked however it is made; other labels pass
-      Given the environment sets "AGENTIC_SDLC_ROLE" to "review"
       When the agent <call>
       Then the command is <verdict>
 
@@ -166,7 +147,7 @@ Feature: Push guard
         | agentic-sdlc forge view 3 && npm test      | blocked |
         | x=agentic-sdlc; $x forge view 3            | blocked |
         | ../.agents/bin/agentic-sdlc forge view 3   | blocked |
-        | agentic-sdlc forge approve 3               | blocked |
+        | agentic-sdlc forge status abc --state success | blocked |
 
   Rule: Other agents and ordinary commands are not restricted
 
@@ -194,7 +175,6 @@ Feature: Push guard
         """
         vcs:
           trunk: main
-          release_prefix: release/
           change_pattern: "<ticket>-<name>"
           factory_change_pattern: "factory/<name>"
         """

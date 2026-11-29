@@ -79,20 +79,3 @@ Feature: The local board
       Examples:
         | flags                                           | bodies                                       |
         | --marker heartbeat --last 1 --author LOCAL      | <!-- heartbeat --> trusted                   |
-
-  Rule: Many repos share one board through a scope label
-
-    Background:
-      Given the board has these tickets:
-        | title      | status  | labels       |
-        | A work     | Backlog | repo:a       |
-        | New signal | Signals | signal:alert |
-        | B work     | Backlog | repo:b       |
-
-    Scenario: A repo lists only the tickets with its own label, and a ticket created there carries it
-      Given the board is scoped to the label "repo:a"
-      And a file "b.md" with "body"
-      When I run "board list"
-      Then the "title" of the result entries are "A work"
-      When I run "board create --title Mine --status Backlog --body-file b.md"
-      Then the result "labels" is "repo:a"

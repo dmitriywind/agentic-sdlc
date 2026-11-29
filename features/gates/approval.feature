@@ -34,11 +34,10 @@ Feature: Gate human-approval
       And the status "human-approval" is "pending"
 
   Rule: Only a human of the repo approves a Full-lane CR
-    A bot (by its forge name), the review identity, an outsider or a review with no author association approves nothing.
+    A bot (by its forge name), an outsider or a review with no author association approves nothing.
 
     Scenario Outline: Who approved the head decides the status
-      Given the binding sets "forge.review_identity" to "reviewer"
-      And the binding sets "owners.bots" to the account "acc-bot" on the board and "factory-bot" on the forge
+      Given the binding sets "owners.bots" to the account "acc-bot" on the board and "factory-bot" on the forge
       And a product CR whose ticket has the Lane "Full"
       And "<who>" with the association "<association>" approved the head
       When the approval gate runs
@@ -51,7 +50,6 @@ Feature: Gate human-approval
         | dana        | NONE         | pending |
         | dana        |              | pending |
         | factory-bot | MEMBER       | pending |
-        | reviewer    | MEMBER       | pending |
 
     Scenario: The status names the human who approved, in lower case, on the head of the CR
       Given a product CR whose ticket has the Lane "Full"

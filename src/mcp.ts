@@ -45,14 +45,12 @@ const TOOLS: Record<string, Spec> = {
   forge_draft: S('forge', 'draft', ['n'], {}, 'Mark as draft.'),
   forge_sync: S('forge', 'sync', ['n'], {}, 'Bring the change request up to date with its target.'),
   forge_automerge: S('forge', 'automerge', ['n'], {}, 'Enable automerge.'),
-  forge_approve: S('forge', 'approve', ['n'], {}, 'Approve a change request.'),
   forge_approvals: S('forge', 'approvals', ['n'], {}, 'Reviews of a change request: user, state, sha.'),
   forge_comment: S('forge', 'comment', ['n'], { kind: 'string', ref: 'string' }, 'Comment on a change request; kind stamps the marker first line (ref is its value).', [], true),
   forge_comments: S('forge', 'comments', ['n'], { last: 'integer', marker: 'string', kind: 'string', ref: 'string', author: 'strings', trusted: 'boolean' }, 'Read change request comments, newest first; kind (with ref) filters by marker; trusted keeps the binding bots and owners.'),
-  forge_verdict: S('forge', 'verdict', ['n'], { pass: 'boolean', fail: 'boolean' }, 'Post the review report for the head (body) with its one Verdict line; with a review identity also the review status and, on pass, the approval. Exactly one of pass or fail.', [], true),
+  forge_verdict: S('forge', 'verdict', ['n'], { pass: 'boolean', fail: 'boolean' }, 'Post the review report for the head (body) with its one Verdict line; CI turns it into the review status. Exactly one of pass or fail.', [], true),
   forge_land: S('forge', 'land', ['n'], { wait: 'integer' }, 'Wait (minutes, default cycle.land_wait_minutes or 5) for the required checks, then arm or perform the merge: merged, armed, waiting or blocked.'),
   forge_queue: S('forge', 'queue', [], {}, 'Every open change request with its one next action: review, rework, land, sync, wait or escalate.'),
-  forge_cut: S('forge', 'cut', ['revision', 'version'], {}, 'Ask the release workflow to cut a release line.'),
   forge_status: S('forge', 'status', ['n'], { context: 'string', state: 'string', description: 'string', url: 'string' }, 'Post a commit status (n is the sha; state: pending|success|failure).', ['context', 'state', 'description']),
   forge_runs: S('forge', 'runs', [], { ref: 'string', failed: 'boolean' }, 'List CI runs.'),
   forge_run: S('forge', 'run', ['id'], {}, 'One CI run by id.'),
@@ -61,10 +59,9 @@ const TOOLS: Record<string, Spec> = {
   vcs_changed: S('vcs', 'changed', [], { since: 'string' }, 'Changed paths.'),
   vcs_base: S('vcs', 'base', [], {}, 'Base sha.'),
   vcs_push: S('vcs', 'push', [], {}, 'Push the current work.'),
-  vcs_cut: S('vcs', 'cut', ['rev', 'release'], {}, 'Cut a release ref.'),
   vcs_tags: S('vcs', 'tags', [], { prefix: 'string' }, 'List tags.'),
   vcs_drop: S('vcs', 'drop', ['name'], {}, 'Remove a tree made by vcs_start.'),
-  dispatch: S('dispatch', '', ['skill'], { ticket: 'string', cr: 'string', run: 'string', workdir: 'string', run_model: 'string', unattended: 'boolean' }, 'Start a step (skill or skill/step) on a ticket or, for a factory CR, on cr (neither for learn/improve). Prints the run\'s key and done line.'),
+  dispatch: S('dispatch', '', ['skill'], { ticket: 'string', cr: 'string', run: 'string', run_model: 'string' }, 'Start a step (skill or skill/step) on a ticket or, for a factory CR, on cr (neither for learn/improve). Prints the run\'s key and done line.'),
   ledger_runs: S('ledger', 'runs', [], { since: 'integer', skill: 'string' }, 'Runs read from heartbeats.'),
   ledger_summary: S('ledger', 'summary', [], { since: 'integer' }, 'Aggregated run measures and the learning trigger.'),
   ledger_plan: S('ledger', 'plan', [], { run: 'string' }, 'Scorers, evidence and the hard-fact cap for one run.', ['run']),
@@ -73,10 +70,10 @@ const TOOLS: Record<string, Spec> = {
   ledger_stale: S('ledger', 'stale', [], { max_hours: 'integer' }, 'Fails when the newest heartbeat is older than max_hours.', ['max_hours']),
 };
 
-/** Tools served only when `mcp --allow` names them: they speak as the review identity. */
-export const GUARDED: Record<string, string> = { approve: 'forge_approve', status: 'forge_status' };
+/** Tools served only when `mcp --allow` names them: an implementer never posts a status. */
+export const GUARDED: Record<string, string> = { status: 'forge_status' };
 const served = (allow: Set<string>) => Object.keys(TOOLS).filter((n) => !Object.values(GUARDED).includes(n) || allow.has(n));
-/** `--allow approve,status` as tool names; unknown words throw. */
+/** `--allow status` as tool names; unknown words throw. */
 export function allowList(arg: string | undefined): Set<string> {
   const out = new Set<string>();
   for (const w of (arg ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
@@ -98,7 +95,7 @@ const READ = new Set(['board_list', 'board_get', 'board_comments', 'board_holds'
   'vcs_head', 'vcs_changed', 'vcs_base', 'vcs_tags', 'ledger_runs', 'ledger_summary', 'ledger_plan', 'ledger_hash', 'ledger_stale']);
 const DESTRUCTIVE = new Set(['board_close', 'vcs_drop']);
 const IDEMPOTENT = new Set(['board_release', 'forge_land', 'board_move', 'board_set', 'board_label', 'board_assign', 'board_milestone', 'board_close', 'forge_ready', 'forge_draft', 'forge_sync', 'forge_automerge',
-  'forge_approve', 'forge_status', 'vcs_push', 'vcs_drop', 'ledger_record']);
+  'forge_status', 'vcs_push', 'vcs_drop', 'ledger_record']);
 const LOCAL = new Set(['vcs_start', 'vcs_head', 'vcs_changed', 'vcs_base', 'vcs_tags', 'vcs_drop', 'ledger_hash']); // never reach an external system
 const annotations = (name: string) => {
   const readOnlyHint = READ.has(name);
@@ -259,9 +256,9 @@ export async function handle(msg: any, ctx: Ctx, allow: Set<string> = new Set())
 
 export const cli: PortCli = async (argv, ctx) => {
   if (argv.includes('--help') || argv.includes('-h')) {
-    console.log(`usage: agentic-sdlc mcp [--allow approve,status]
+    console.log(`usage: agentic-sdlc mcp [--allow status]
   JSON-RPC over stdio, one message per line.
-  --allow: also serve forge_approve and/or forge_status (review identity only).`);
+  --allow: also serve forge_status (a cycle that posts a status).`);
     return 0;
   }
   const val = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv[i + 1] : undefined; };

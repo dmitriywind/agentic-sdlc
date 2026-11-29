@@ -5,8 +5,7 @@
 review never runs the change's code: CI runs it, with no secrets, and the review reads the result.
 It publishes one verdict for the latest commit with `forge verdict`. On a pass it marks the pull
 request ready and calls `forge land`, the only way anything merges: it waits for the required checks,
-then turns on auto-merge, or reports who must approve. Switch the lane (Fast or Full) and the accounts
-(one, or a separate review account) below to see what changes.
+then turns on auto-merge, or reports who must approve. Switch the lane (Fast or Full) below to see what changes.
 
 <!-- viz: review -->
 ```mermaid
@@ -29,8 +28,7 @@ The factory acts on GitHub as one account, yours. The review is a fresh agent co
 tools that may run only `agentic-sdlc` commands, not a second account. `forge verdict` posts the
 report; the CR workflow's `review` gate turns it into the `review` status
 ([the review gate feature](../../features/gates/review.feature)). So the branch rules cannot prove that
-an agent did not post its own review. A separate review account (`forge.review_identity`, profile
-`organization`) closes that gap; this guide does not cover it, the contract does.
+an agent did not post its own review.
 
 ## The six required checks
 

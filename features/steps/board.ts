@@ -38,7 +38,6 @@ Given('the comments on ticket {string} are:', (w, id: string, t: DataTable) => {
 });
 
 Given('the board lists the statuses {string}', (w, list: string) => w.binding({ board: { statuses: list.split(',').map((s) => s.trim()) } }));
-Given('the board is scoped to the label {string}', (w, label: string) => w.binding({ board: { scope: { label } } }));
 
 /** The value at a dotted path of the CLI's JSON output, as text (a list is joined with ", "). */
 const at = (w: World, path: string): string | undefined => {

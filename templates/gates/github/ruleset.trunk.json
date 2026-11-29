@@ -11,10 +11,10 @@
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 1,
+        "required_approving_review_count": 0,
         "require_code_owner_review": false,
         "dismiss_stale_reviews_on_push": true,
-        "require_last_push_approval": true,
+        "require_last_push_approval": false,
         "required_review_thread_resolution": false,
         "allowed_merge_methods": ["squash", "rebase"]
       }
@@ -27,8 +27,8 @@
           { "context": "ticket-linkage", "integration_id": 15368 },
           { "context": "Required", "integration_id": 15368 },
           { "context": "proofs-on-base", "integration_id": 15368 },
-          { "context": "review" },
-          { "context": "human-approval" },
+          { "context": "review", "integration_id": 15368 },
+          { "context": "human-approval", "integration_id": 15368 },
           { "context": "skill-regression", "integration_id": 15368 }
         ]
       }

@@ -20,17 +20,7 @@ export function createBoard(ctx: AdapterContext): Board {
     .map((m) => /^board\.options\.(\w+) is required/.exec(m)?.[1]).filter(Boolean).map((k) => `board.options.${k}`);
   if (missing.length) throw new Error(`board adapter '${ctx.binding.board.adapter}' needs binding keys: ${missing.join(', ')}; run: agentic-sdlc validate`);
   const board = checked(make(ctx), ctx);
-  const scope = ctx.binding.board.scope;
-  if (!scope?.label) return board;
-  // Many repos, one board: a repo lists only tickets with its scope label; the home repo also lists
-  // tickets with no label of that prefix, which triage gives a repo label. Every new ticket gets this repo's label.
-  const pre = scope.label.slice(0, scope.label.indexOf(':') + 1);
-  const mine = (i: Item) => i.labels.includes(scope.label) || (!!scope.home && !i.labels.some((l) => l.startsWith(pre)));
-  return {
-    ...board,
-    list: async (q) => (await board.list(q)).filter(mine),
-    create: (t) => board.create({ ...t, labels: [...new Set([...(t.labels ?? []), scope.label])] }),
-  };
+  return board;
 }
 
 /** Refuses what no adapter should see: a status the binding does not list, and, on github-issues, an id that is not an issue number. */
@@ -96,7 +86,7 @@ export async function holds(board: Board, b: Binding): Promise<Hold[]> {
   return out;
 }
 
-/** The heartbeat ticket `board bootstrap` (and `init --board local`) creates, found again by its title. */
+/** The heartbeat ticket `board bootstrap` creates, found again by its title. */
 export const HEARTBEAT = { title: 'agentic-sdlc heartbeat', body: 'agentic-sdlc heartbeat comments. Not a ticket.' };
 
 /**
@@ -182,7 +172,7 @@ export const cli: PortCli = async (argv, base) => {
       case 'label':
         need(3);
         if (a.pos[1] !== 'add' && a.pos[1] !== 'remove') throw new Usage('label: add or remove');
-        // With one identity this label is the owner's approval of a CR head (gate approval): no agent writes it.
+        // This label is the owner's approval of a CR head (gate approval): no agent writes it.
         if (a.pos[1] === 'add' && a.pos[2].toLowerCase() === (base.binding.forge?.approval_label || 'approved').toLowerCase()) throw new Error(`board label: '${a.pos[2]}' is forge.approval_label, the owner's approval; only the owner applies it, on the forge`);
         out = await board.label(id, a.pos[1], a.pos[2]);
         break;

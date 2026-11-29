@@ -5,7 +5,7 @@ import type { Deps } from '../../src/gates.ts';
 /** The binding every gate scenario starts from. Steps change it through world.gate.binding. */
 export const baseBinding = () => ({
   board: { statuses: ['Backlog', 'In review', 'Done', 'Signals'], done_statuses: ['Done'], labels: { human: 'needs-human' } },
-  vcs: { trunk: 'main', release_prefix: 'release/', tag_prefix: 'v', change_pattern: '<ticket>/<name>', factory_change_pattern: 'factory/<name>' },
+  vcs: { trunk: 'main', tag_prefix: 'v', change_pattern: '<ticket>/<name>', factory_change_pattern: 'factory/<name>' },
   paths: { factory: ['.agents/**', 'skills/**'] },
   models: { fast: 'f', balanced: 'b', deep: 'd' },
   learning: { auto_merge_classes: ['tuning'] },

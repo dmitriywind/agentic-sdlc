@@ -2,9 +2,7 @@
 @cli:forge
 Feature: forge verdict posts the review report for the head
   `forge verdict <n> --pass|--fail --body-file <f>` stamps the verdict marker for the CR head and the one `Verdict:`
-  line, and posts the report. With a review identity it also posts the review status and, on pass, the approving
-  review. Without one, CI's review gate turns the report into the status. A missing review token fails with an Access
-  error before anything is posted.
+  line, and posts the report. CI's review gate turns the report into the status.
 
   Rule: The report is the marker for the head, the body, and one Verdict line last
 
@@ -23,23 +21,20 @@ Feature: forge verdict posts the review report for the head
         Verdict: PASS
         """
 
-  Rule: With a review identity the status and the approval are posted too
+  Rule: Only the report is posted; CI posts the status
 
     Background:
       Given the github forge for the repo "o/r"
-      And the forge has the review identity "reviewer"
-      And the forge option "review_token_env" is "REV"
-      And the forge credential variable "REV" is "t"
       And the repo has the open pull request 5 at the head "abc1234"
       And a file "report.md" containing:
         """
         ok
         """
 
-    Scenario: A pass posts the report, the success status and the approval
+    Scenario: A pass posts the report and no status or review
       When the forge CLI runs "verdict 5 --pass --body-file report.md"
       Then the exit code is 0
-      And the result "status" is "posted"
+      And the result "status" is "ci"
       And the comment posted on the CR "5" opens with "<!-- verdict abc1234 -->"
-      And a call includes "statuses/abc1234 -f state=success -f context=review"
-      And a call includes "-X POST repos/o/r/pulls/5/reviews"
+      And no call includes "statuses/abc1234"
+      And no call includes "pulls/5/reviews"

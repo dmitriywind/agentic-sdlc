@@ -16,13 +16,13 @@ const statusState = (s: any): State => (s.state === 'success' || s.state === 'pe
 export function github(ctx: AdapterContext): Forge {
   const repo = ctx.options.repo as string | undefined;
   const api = `repos/${repo ?? '{owner}/{repo}'}`;
-  // GH_TOKEN from the env var named by options[key]; with a review identity, status and approve use review_token_env, never the implementer's.
+  // GH_TOKEN from the env var named by options[key].
   // Ids reach `gh api` paths: a number or a hex sha, nothing else.
   const num = (n: string) => { if (!/^\d+$/.test(String(n))) throw new Error(`forge: not a change request number: ${n}`); return String(n); };
   const hex = (sha: string) => { if (!/^[0-9a-f]{7,40}$/i.test(String(sha))) throw new Error(`forge: not a commit sha: ${sha}`); return String(sha); };
   const withToken = (key: string) => ({ ...ctx.env, GH_TOKEN: secret(ctx, key) });
   // In a Claude cloud session the proxy injects the token, so an unset token_env falls back to it: one binding
-  // serves CI (token_env set) and the cloud. The review token never falls back.
+  // serves CI (token_env set) and the cloud.
   const implementer = () => {
     const name = ctx.options.token_env as string | undefined;
     if (!name || (!ctx.env[name] && ctx.env.CLAUDE_CODE_REMOTE === 'true')) return undefined;
@@ -36,7 +36,6 @@ export function github(ctx: AdapterContext): Forge {
     JSON.parse(await gh(['api', '-X', 'POST', `${api}/${path}`, '--input', '-'], JSON.stringify(data), env));
   // A Claude cloud session's GitHub proxy refuses GraphQL and serves the GraphQL-only PR actions under pulls/{n}/ccr/.
   const cloud = ctx.env.CLAUDE_CODE_REMOTE === 'true';
-  const oneIdentity = !ctx.binding.forge.review_identity;
   const lines = (out: string): any[] => out.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
   const ccr = (method: string, n: string, route: string, ...f: string[]) => gh(['api', '-X', method, `${api}/pulls/${n}/ccr/${route}`, ...f]);
   // A repo that cannot hold draft PRs (private on GitHub Free) marks a draft with the `draft` label instead.
@@ -150,18 +149,6 @@ export function github(ctx: AdapterContext): Forge {
       }
       return view(n);
     },
-    async cut(revision, version) {
-      const list = async () => JSON.parse(await gh(['run', 'list', '--workflow', 'agentic-sdlc-release.yml', '--event', 'workflow_dispatch', '-L', '5', '--json', 'databaseId,url']) || '[]') as { databaseId: number; url: string }[];
-      const before = Math.max(0, ...(await list()).map((r) => r.databaseId));
-      await gh(['workflow', 'run', 'agentic-sdlc-release.yml', '-f', `revision=${revision}`, '-f', `version=${version}`]);
-      // The new run appears a few seconds after the dispatch; run ids only grow, so no clock is compared.
-      for (let i = 0; i < 10; i++) {
-        const run = (await list()).filter((r) => r.databaseId > before).sort((a, b) => a.databaseId - b.databaseId)[0];
-        if (run) return { requested: true, run: String(run.databaseId), url: run.url };
-        if (i < 9) await new Promise((r) => setTimeout(r, 2_000));
-      }
-      return { requested: true };
-    },
     async comment(n, body) { n = num(n);
       const c = await post(`issues/${n}/comments`, { body });
       return { id: String(c.id), url: c.html_url };
@@ -175,14 +162,8 @@ export function github(ctx: AdapterContext): Forge {
       hex(sha);
       const a = ['api', '-X', 'POST', `${api}/statuses/${sha}`, '-f', `state=${s.state}`, '-f', `context=${s.context}`, '-f', `description=${s.description}`];
       if (s.url) a.push('-f', `target_url=${s.url}`);
-      // One identity (no review_identity): the review status goes out with the implementer's own token.
-      // { as: 'ci' }: the CI job's token (token_env, or gh's GH_TOKEN when token_env is unset).
-      await gh(a, undefined, opts?.as === 'ci' || oneIdentity ? implementer() : withToken('review_token_env'));
-    },
-    async approve(n) {
-      n = num(n);
-      if (oneIdentity) throw new Error('one identity (forge.review_identity is empty): GitHub refuses an approving review from the CR\'s author; the review step skips forge approve');
-      await post(`pulls/${n}/reviews`, { event: 'APPROVE', body: 'agentic-sdlc review: PASS' }, withToken('review_token_env'));
+      // The one identity's token: the implementer's (token_env, or gh's GH_TOKEN when token_env is unset).
+      await gh(a, undefined, implementer());
     },
     async approvals(n) {
       n = num(n);

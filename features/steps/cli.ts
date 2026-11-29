@@ -2,7 +2,7 @@
 // State on w.state: fetchCalls, result, error, failed, server, dist (path, or false when dist is not built), distOut.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { Given, When, Then, type DataTable } from '../support/steps.ts';
@@ -65,6 +65,10 @@ Given('the built CLI dist/bin.js and an empty project', () => {
 });
 When('the built CLI runs {string}', (w, line: string) => { w.state.distOut = runBuilt(w, splitArgs(line)); });
 // A verb that exits 1 still prints its report (validate --json on a binding with unresolved values).
+When('the project uses the local test board', (w) => {
+  const f = join(w.root, '.agents/binding.yml');
+  writeFileSync(f, readFileSync(f, 'utf8').replace(/^( *adapter: )github-issues/m, '$1local'));
+});
 When('the built CLI runs {string}, which may fail', (w, line: string) => { try { w.state.distOut = runBuilt(w, splitArgs(line)); } catch (e) { w.state.distOut = String((e as { stdout?: string }).stdout ?? ''); } });
 Then('the built CLI output says {string}', (w, text: string) => { assert.match(w.state.distOut, new RegExp(text)); });
 When('an MCP client calls the tool {string} with the title {string}, the body {string} and the status {string}', (w, name: string, title: string, body: string, status: string) => {

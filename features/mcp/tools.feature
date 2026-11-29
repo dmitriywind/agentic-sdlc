@@ -38,8 +38,6 @@ Feature: Every port verb is an MCP tool
     Background:
       Given the binding sets "forge.adapter" to "github"
       And the binding sets "forge.options.repo" to "o/r"
-      And the binding sets "forge.options.review_token_env" to "REV"
-      And the binding sets "forge.review_identity" to ""
       And GitHub holds the open CR 5 at the head "abc1234" for the server
 
     Scenario: With one identity the report is posted and CI posts the status

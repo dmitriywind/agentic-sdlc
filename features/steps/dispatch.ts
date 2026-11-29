@@ -1,14 +1,12 @@
 // `agentic-sdlc dispatch`, run in-process (src/dispatch.ts cli) against the installed fixture pack, a local board, a fake exec/http
-// and a fake child process. Nothing is started for real.
-// State on w.state: outs (every JSON line printed), spawn ({ started, line, env, opts }: the last command started), lastDone
-// (the done line of the last start record), judge (the last judgeTier answer).
+// Nothing is started for real.
+// State on w.state: outs (every JSON line printed), lastDone (the done line of the last start record), judge (the last judgeTier answer).
 // The result of a run is w.last: the steps 'the result ... is ...' (board.ts) and 'the exit code is' read it.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createLocalBoard } from '../../src/board/local.ts';
-import { quote } from '../../src/bench.ts';
-import { cli, setSpawn } from '../../src/dispatch.ts';
-import { Given, When, Then, type DataTable } from '../support/steps.ts';
+import { cli } from '../../src/dispatch.ts';
+import { Given, When } from '../support/steps.ts';
 import { Outcome, splitArgs, type World } from '../support/world.ts';
 import { packFiles, writePack } from '../support/skillfix.ts';
 
@@ -51,33 +49,14 @@ When('the comment {string} is posted on the ticket {string}', async (w, body: st
 // ---- running dispatch ----
 async function run(w: World, argvs: string[][]) {
   const logs: string[] = [], errs: string[] = [];
-  const spawn: Any = (w.state.spawn = { started: false });
-  const prev = setSpawn(((c: string, a: string[], o: Any) => {
-    Object.assign(spawn, { started: true, line: process.platform === 'win32' ? o.env.AGENTIC_SDLC_CMD : a[1], env: o.env, opts: o });
-    return { pid: 1234, on() { return this; }, unref() {} };
-  }) as Any);
   const log = console.log, err = console.error;
   console.log = (...a: unknown[]) => { logs.push(a.join(' ')); };
   console.error = (...a: unknown[]) => { errs.push(a.join(' ')); };
   let codes: number[] = [];
-  try { codes = await Promise.all(argvs.map((argv) => cli(argv, w.adapterContext()))); } finally { console.log = log; console.error = err; setSpawn(prev); }
+  try { codes = await Promise.all(argvs.map((argv) => cli(argv, w.adapterContext()))); } finally { console.log = log; console.error = err; }
   w.last = new Outcome(Math.max(...codes), logs.join('\n'), errs.join('\n'));
   w.state.outs = logs.map((l) => JSON.parse(l));
   const done = [...w.state.outs].reverse().find((o: Any) => o.done);
   if (done) w.state.lastDone = done.done;
 }
 When('dispatch runs {string}', (w, line: string) => run(w, [splitArgs(line)]));
-
-// ---- the command executor ----
-Then('the command line is the template {string} filled with the quoted words {string}', (w, template: string, words: string) => {
-  const list = words.split('|');
-  assert.equal(w.state.spawn.line, template.replace(/\{\}/g, () => quote(list.shift()!)));
-});
-Then('the command line mentions {string}', (w, text: string) => assert.ok(String(w.state.spawn.line).includes(text), String(w.state.spawn.line)));
-Then('the child environment holds {string} as {string}', (w, name: string, value: string) => assert.equal(w.state.spawn.env[name], value));
-Then('the child environment has no {string}', (w, name: string) => assert.equal(w.state.spawn.env[name], undefined));
-
-// ---- a table of executors for the lookup scenarios ----
-Given('the executors are:', (w, t: DataTable) => {
-  for (const r of t.hashes()) w.binding({ executors: { [r.name]: { kind: 'command', run: r.run } } });
-});

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { parse as parseYaml, stringify } from 'yaml';
 import { skillRegression } from '../../src/gates.ts';
-import { cli, cliPin, deliveryWorkflow, implementerToken, issueFields, probeFailure, selfHostedRunner, trunkProtection, unpinnedActions, validate } from '../../src/install.ts';
+import { cli, cliPin, deliveryWorkflow, implementerToken, issueFields, probeFailure, trunkProtection, unpinnedActions, validate } from '../../src/install.ts';
 import { shippedHashes } from '../../src/pristine.ts';
 import { Given, When, Then, type DataTable } from '../support/steps.ts';
 import { BIN, Outcome, REPO, merge, splitArgs, type World } from '../support/world.ts';
@@ -33,7 +33,6 @@ const pack = (): Record<string, string> => ({
   'review/SKILL.md': fm('review', '  steps:\n    review: { tier: balanced }\n    verify: { tier: balanced }\n'),
   'review/steps/review.md': 'review\n',
   'review/steps/verify.md': 'verify\n',
-  'ship/SKILL.md': fm('ship', '  tier: balanced\n', 'disable-model-invocation: true\n'),
   'learn/SKILL.md': fm('learn', '  steps:\n    judge: { tier: fast }\n    improve: { tier: deep }\n'),
   'learn/steps/judge.md': 'judge\n',
   'learn/steps/improve.md': 'improve\n',
@@ -49,7 +48,7 @@ Given('an installable package at version {string}', (w, version: string) => {
   put(pkg, 'templates/binding.yml', '# doc\nversion: 2\nboard: { adapter: github }\nforge: { adapter: github }\nvcs: { adapter: git }\nmodels: { fast: claude-haiku-4-5, balanced: your-balanced-model-id }\n');
   put(pkg, 'templates/gates/github/gate.yml', 'on: push\n');
   put(pkg, 'templates/gates/hooks/pre-push', '#!/bin/sh\n');
-  for (const n of ['cycle-prompt.md', 'review-prompt.md']) put(pkg, `templates/runner/${n}`, n);
+  put(pkg, 'templates/runner/cycle-prompt.md', 'cycle-prompt.md');
   cpSync(join(REPO, 'templates/mcp'), join(pkg, 'templates/mcp'), { recursive: true });
   cpSync(join(REPO, 'templates/bin'), join(pkg, 'templates/bin'), { recursive: true });
   cpSync(join(REPO, 'hooks'), join(pkg, 'hooks'), { recursive: true }); // --no-plugin installs the plugin's guard and reviewer
@@ -73,13 +72,13 @@ Given('the adopter appends {string} to the installed file {string}', (w, text: s
 Given('the project is a git repository with the origin {string}', (w, url: string) => { w.git(['init', '-q']); w.git(['remote', 'add', 'origin', url]); });
 Given('the installed binding is complete and names an executor for no step', (w) => {
   w.write('.agents/binding.yml', stringify({
-    version: 2, profile: 'individual', owners: { product: 'a', factory: 'b', bots: ['bot'] },
+    version: 2, owners: { product: 'a', factory: 'b', bots: ['bot'] },
     board: { adapter: 'local', options: {}, statuses: ['Ideas', 'Signals', 'Backlog', 'Ready', 'In progress', 'In review', 'Done', 'Cancelled'] },
-    forge: { adapter: 'github' }, vcs: { adapter: 'git', change_pattern: 'ticket/<ticket>', trunk: 'main', release_prefix: 'release/', factory_change_pattern: 'factory/<name>', tag_prefix: 'v' },
+    forge: { adapter: 'github' }, vcs: { adapter: 'git', change_pattern: 'ticket/<ticket>', trunk: 'main', factory_change_pattern: 'factory/<name>', tag_prefix: 'v' },
     models: { fast: 'f', balanced: 'b', deep: 'd' }, commands: {}, paths: { factory: ['.agents/**'] }, sizes: ['S', 'M'], ready_size_limit: 'M', fast_lane_max_size: 'S',
     priorities: [], p0_setters: [], max_subissue_depth: 1, spec_marker: 'spec.md', stall_minutes: 60, parallel_agents: 1,
     cycle: {}, heartbeat: { ticket: '1' }, learning: {}, product: { environments: ['staging', 'production'], proofs: ['test'] },
-    executors: { default: { kind: 'harness' }, bot: { kind: 'command', run: 'bot' } },
+    executors: { default: { max_turns: 40 }, bot: { max_turns: 5 } },
   }));
 });
 Given('the installed binding is the shipped template on a local board with the heartbeat ticket {string}', (w, ticket: string) => {
@@ -232,14 +231,6 @@ Given('the trunk rules require the checks:', (w, t: DataTable) => answer(w, /rul
   parameters: { required_status_checks: t.hashes().map((r) => (r.integration_id ? { context: r.context, integration_id: Number(r.integration_id) } : { context: r.context })) },
 }])));
 Given('the user read at GitHub answers with the token scopes {string}', (w, scopes: string) => answer(w, /^gh api -i user/, `HTTP/2.0 200 OK\nX-Oauth-Scopes: ${scopes}\n\n{}`));
-Given('the repo variable {string} is {string}', (w, name: string, value: string) => {
-  const d = doc(w);
-  const vars: Record<string, string> = (d as Obj).vars ?? ((d as Obj).vars = {});
-  if (value !== '') vars[name] = value;
-  d.rules = d.rules.filter(([re]) => re.source !== 'variable list');
-  answer(w, /variable list/, JSON.stringify(Object.entries(vars).map(([n, v]) => ({ name: n, value: v }))));
-});
-Given('the repo is {string}', (w, visibility: string) => answer(w, /--jq \.visibility/, `${visibility}\n`));
 Given('the delivery workflow pushes on the branches {string} and sets the env:', (w, branches: string, t: DataTable) => {
   const env = Object.fromEntries(t.raw().map((r) => [r[0], r[1]]));
   w.write('.github/workflows/agentic-sdlc-delivery.yml', stringify({ on: { push: { branches: branches.split(',').map((s) => s.trim()) } }, env }));
@@ -253,7 +244,6 @@ Given('the forge lists one pull request but refuses check data', (w) => {
 
 When('doctor checks the trunk protection', (w) => shown(w, ...trunkProtection(bound(w), ctxOf(w))));
 When('doctor checks the implementer token', (w) => shown(w, implementerToken(bound(w), ctxOf(w))));
-When('doctor checks the self-hosted runner', (w) => shown(w, selfHostedRunner(bound(w), ctxOf(w))));
 When('doctor checks the delivery workflow', (w) => shown(w, deliveryWorkflow(bound(w), w.root)));
 Given('the board is github-issues on "acme/shop" with the statuses "Ready, Done" and the field_ids {string}', (w, map: string) =>
   w.binding({ board: { adapter: 'github-issues', options: { repo: 'acme/shop', field_ids: Object.fromEntries(map.split(',').map((kv) => kv.split('=').map((x) => x.trim())).map(([k, v]) => [k, Number(v)])) }, fields: { size: 'Size' }, statuses: ['Ready', 'Done'] } }));

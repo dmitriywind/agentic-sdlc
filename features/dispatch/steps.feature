@@ -1,9 +1,9 @@
-# Source: src/dispatch.ts "cli", "executorFor"; references/architecture.md section 7
+# Source: src/dispatch.ts "cli", "stepLimits", "modelFor"; references/architecture.md section 7
 @cli:dispatch
-Feature: Dispatch takes step ids and finds the step's executor
+Feature: Dispatch takes step ids and finds the step's overrides
   `agentic-sdlc dispatch <skill>[/<step>]` starts one step of the installed pack. The id is `<skill>/<step>`, or the
-  skill alone when it has one step. The step's executor is the first entry the binding holds for the step, then for
-  its skill, then the default.
+  skill alone when it has one step. The step's overrides (model, caps) are the first entry the binding holds for the
+  step, then for its skill, then the default.
 
   Background:
     Given the installed skill pack
@@ -19,17 +19,19 @@ Feature: Dispatch takes step ids and finds the step's executor
         | id   |
         | plan |
 
-  Rule: The executor is looked up by step, then by skill, then by default
+  Rule: The overrides are looked up by step, then by skill, then by default
 
     Background:
-      Given the executors are:
-        | name       | run         |
-        | default    | dflt        |
-        | plan       | whole-skill |
-        | plan/shape | one-step    |
+      Given the executor "default" is '{"max_turns":1}'
+      And the executor "plan" is '{"max_turns":2}'
+      And the executor "plan/shape" is '{"max_turns":3}'
 
-    Scenario: A step of its own gets the command of its own entry, not the default's
-      Given the executor "default" is '{"kind":"command","run":"bot {skill}"}'
-      And the executor "plan/shape" is '{"kind":"command","run":"shape-bot {skill}"}'
-      When dispatch runs "plan/shape --ticket 1"
-      Then the command line mentions "shape-bot"
+    Scenario Outline: The most specific entry wins
+      When dispatch runs "<id> --ticket 1"
+      Then the result "limits.max_turns" is "<turns>"
+
+      Examples:
+        | id          | turns |
+        | plan/shape  | 3     |
+        | plan/triage | 2     |
+        | build       | 1     |

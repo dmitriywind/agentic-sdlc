@@ -46,7 +46,7 @@ ones the CLI can check are marked. Around it, merge the install pull request and
 | Merge the install pull request. | GitHub. It is a factory change, so see [3. Your part](3-your-part.md) for who can approve it. |
 | Install the Claude GitHub App on this repo only. | github.com/apps/claude |
 | Protect the trunk (`vcs.trunk`): import `.github/rulesets/trunk.json`, after the install PR merges, since the required checks exist only once the workflows are on trunk. A private repo on GitHub Free cannot enforce it. | the repo's Settings > Rules |
-| Create the cloud routine that runs one cycle: this repo, an environment with `AGENTIC_SDLC_UNATTENDED=1` and the setup script from `templates/runner/claude-routine.md`, the model of `models.fast`, the prompt from `.agents/cycle-prompt.md`, and a schedule at least an hour apart (for example `7 */2 * * *`). The cloud script is separate from `.agents/runner-setup.sh`. | claude.ai/code/routines |
+| Create the cloud routine that runs one cycle: this repo, an environment with the setup script from `templates/runner/claude-routine.md`, the model of `models.fast`, the prompt from `.agents/cycle-prompt.md`, and a schedule at least an hour apart (for example `7 */2 * * *`). The cloud script is separate from `.agents/runner-setup.sh`. | claude.ai/code/routines |
 | Optional: a GitHub event trigger on Issues (opened, labeled), so a new Signal starts a cycle. | the routine's triggers |
 | Write the two docs every ticket is judged against: `paths.importance_doc` and `paths.guiding_narrative`. Without them product questions become holds. | the repo |
 
@@ -58,21 +58,5 @@ The GitHub event trigger and the cloud setup script have not been tried on a rea
 the checks. Run the first cycles with two or three small tickets and read every comment they write.
 
 </div>
-
-## Try it with no accounts
-
-The `local` board is a file, `.agents/board.json`:
-
-```bash
-mkdir try-agentic && cd try-agentic && git init -b main
-npx --yes --allow-git=root github:dmitriywind/agentic-sdlc#v0.2.1 init --board local --no-plugin
-printf 'Show a greeting on the home page.\n' > body.md
-.agents/bin/agentic-sdlc board create --title "Greeting" --body-file body.md --status Backlog
-.agents/bin/agentic-sdlc dispatch plan/shape --ticket 2
-```
-
-`dispatch` prints the instruction an agent would follow and starts nothing. Open the folder in
-Claude Code and ask it to run the `sdlc` skill for one cycle. npm older than 12 does not know
-`--allow-git`: drop the flag there.
 
 Next: [8. Run it](8-run-it.md).

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import type { Dirent } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
-import { agentCommand, buildCases, diverse, quote, resolveExecutor, runBench } from '../../src/bench.ts';
+import { agentCommand, buildCases, diverse, quote, runBench } from '../../src/bench.ts';
 import type { BenchCase } from '../../src/bench.ts';
 import type { Board, CR, Forge, Item, Vcs } from '../../src/ports.ts';
 import { Given, When, Then, type DataTable } from '../support/steps.ts';
@@ -35,9 +35,6 @@ Given('a project that benches with the agent command {string}', (w, command: str
   owners: { product: 'po', factory: 'fo', bots: ['factory-bot'] }, vcs: { adapter: 'git' },
 }));
 Given('the bench demands {int} shared cases and {int} trials', (w, cases: number, trials: number) => w.binding({ learning: { bench_min_cases: cases, bench_trials: trials } }));
-Given('the executors:', (w, t: DataTable) => w.binding({
-  executors: Object.fromEntries(t.hashes().map((r) => [r.name, { kind: r.kind, ...(r.run ? { run: r.run } : {}), ...(r.max_turns ? { max_turns: Number(r.max_turns) } : {}) }])),
-}));
 
 // ---- the board and the forge that cases are built from ----
 Given('these Done tickets:', (w, t: DataTable) => {
@@ -164,9 +161,9 @@ Then('the bench started no command', (w) => assert.deepEqual([bench(w).seen.comm
 
 
 // ---- the agent command ----
-When('the agent command is built for the executor {string}', (w, executor: string) => {
+When('the agent command is built', (w) => {
   const binding = w.adapterContext().binding;
-  try { w.state.command = agentCommand(resolveExecutor(executor, binding), binding, { model: 'm', ticket: '7', prompt_file: 'p.md', workdir: 'w' }); done(w, w.state.command); } catch (e) { failed(w, e); }
+  try { w.state.command = agentCommand(binding, { model: 'm', ticket: '7', prompt_file: 'p.md', workdir: 'w' }); done(w, w.state.command); } catch (e) { failed(w, e); }
 });
 Then('the agent command is {string}', (w, expected: string) => {
   const vars: Record<string, string> = { model: 'm', ticket: '7', prompt_file: 'p.md', workdir: 'w', skill: 'build', max_turns: '40', max_minutes: '' };
@@ -179,7 +176,7 @@ const resultFile = (w: World, file: string) => JSON.parse(w.read(file));
 Given('a bench result {string} of the model {string} that ran:', (w, file: string, model: string, t: DataTable) => {
   const cases = t.hashes().map((r) => ({ id: r.id, ...(r.trial ? { trial: Number(r.trial) } : {}), pass: r.pass === 'true', minutes: Number(r.minutes), ...(r.skipped ? { skipped: r.skipped } : {}) }));
   w.state.resultFile = file;
-  w.write(file, JSON.stringify({ model, executor: 'harness', at: '', passRate: 0, minutes: 0, cases }));
+  w.write(file, JSON.stringify({ model, at: '', passRate: 0, minutes: 0, cases }));
 });
 const amend = (w: World, patch: Record<string, unknown>) => w.write(w.state.resultFile, JSON.stringify({ ...resultFile(w, w.state.resultFile), ...patch }));
 Given('that result is of the suite {string}', (w, suite: string) => amend(w, { suite }));

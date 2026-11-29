@@ -8,7 +8,6 @@ import type { Binding, Board, Comment, CR, Forge, Item, PortCli } from './ports.
 import { ownersFor } from './ports.ts';
 import { isMarked, stamp } from './comments.ts';
 import { findStep, hashSkill, readSkills, skillOf } from './skills.ts';
-import { executorFor } from './dispatch.ts';
 export { hashSkill };
 
 export const HEARTBEAT_MARKER = stamp('heartbeat');
@@ -23,7 +22,6 @@ export interface LedgerRun {
   cr?: string;
   tier: string;
   model: string;
-  executor?: string; // executor kind: harness (default) | command
   ref?: string; // what dispatch printed: the command's pid
   tokens?: number;
   minutes?: number;
@@ -212,7 +210,6 @@ export const summarise = (rows: LedgerRun[], o: { maxTokensPerTicket?: number } 
   byStep: groupStats(rows, (r) => r.skill),
   bySkill: groupStats(rows, (r) => skillOf(r.skill)),
   byModel: groupStats(rows, (r) => r.model),
-  byExecutor: groupStats(rows, (r) => r.executor ?? 'harness'),
   byScorer: byScorer(rows),
   failureClusters: clusters(rows),
   ...ticketUse(rows, o.maxTokensPerTicket),
@@ -357,7 +354,7 @@ export interface CycleReport { runs?: Partial<LedgerRun>[]; errors?: { step: str
 
 /**
  * `ledger heartbeat`: the cycle's `kind: cycle` heartbeat, then its done line (section 11.2). A run row gets what the pack
- * and the binding know (skillHash, tier, model, executor) where the run left it out; `next` adds its errors and budget;
+ * and the binding know (skillHash, tier, model) where the run left it out; `next` adds its errors and budget;
  * `learning` is copied forward from the newest heartbeat holding one when learning.enabled.
  */
 export async function writeHeartbeat(o: {
@@ -370,7 +367,7 @@ export async function writeHeartbeat(o: {
   const runs = (o.report?.runs ?? []).map((r) => {
     const step = r.skill ? findStep(pack, r.skill) : undefined;
     const tier = r.tier || step?.tier;
-    const filled: Record<string, unknown> = { ...r, skillHash: r.skillHash || step?.hash, tier, model: r.model || (tier ? (b.models as Record<string, string> | undefined)?.[tier] : undefined), executor: r.executor || (r.skill ? executorFor(b, r.skill)?.kind : undefined) };
+    const filled: Record<string, unknown> = { ...r, skillHash: r.skillHash || step?.hash, tier, model: r.model || (tier ? (b.models as Record<string, string> | undefined)?.[tier] : undefined) };
     return Object.fromEntries(Object.entries(filled).filter(([, v]) => v !== undefined && v !== null && v !== ''));
   });
   const errors = [...(o.next?.errors ?? []), ...(o.report?.errors ?? [])];

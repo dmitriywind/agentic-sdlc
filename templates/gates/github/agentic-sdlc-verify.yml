@@ -22,7 +22,7 @@ defaults:
 jobs:
   Required:
     name: Required
-    runs-on: ${{ fromJSON(vars.AGENTIC_RUNS_ON || '"ubuntu-latest"') }}   # jobs that run CR or agent code
+    runs-on: ubuntu-latest   # jobs that run CR or agent code
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,7 +41,7 @@ jobs:
     # The CR's new or changed proofs run against the merge base's product code: each must fail there.
     # On a merge queue commit the proofs already passed this check on the PR head.
     if: github.event_name == 'pull_request'
-    runs-on: ${{ fromJSON(vars.AGENTIC_RUNS_ON || '"ubuntu-latest"') }}   # jobs that run CR or agent code
+    runs-on: ubuntu-latest   # jobs that run CR or agent code
     timeout-minutes: 30
     permissions:
       contents: read
@@ -69,7 +69,7 @@ jobs:
   skill-regression:
     name: skill-regression
     # Always runs, so the required check is green on a CR that does not touch .agents/**.
-    runs-on: ${{ fromJSON(vars.AGENTIC_RUNS_ON || '"ubuntu-latest"') }}   # jobs that run CR or agent code
+    runs-on: ubuntu-latest   # jobs that run CR or agent code
     timeout-minutes: 15
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}

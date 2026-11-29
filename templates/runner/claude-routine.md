@@ -1,6 +1,6 @@
 # Claude cloud scheduled task (routine)
 
-Profile: individual or organization (also works on Team and Enterprise seats of the Claude plan). Research preview; needs a claude.ai login (not an API key, Bedrock or Vertex).
+Works on Team and Enterprise seats of the Claude plan too. Research preview; needs a claude.ai login (not an API key, Bedrock or Vertex).
 Install at: claude.ai/code/routines, or `/schedule` in Claude Code. The task belongs to, and acts as, one claude.ai account.
 Usage: scheduled runs draw the same subscription usage as interactive work, and are rejected at the subscription usage limit unless usage credits are on. The shortest schedule interval is 1 hour; pick a minute off the hour (for example `7 */2 * * *`), since on-the-hour starts can be late.
 Silent stops: the task turns off after 72 h without a GitHub connection, and a run row that says "Succeeded" does not prove work was done. Neither writes a heartbeat, so install the dead-man workflow (`agentic-sdlc-dead-man.yml`, installed by `init`).
@@ -16,24 +16,18 @@ Draft and merge: on a private repo on GitHub Free a draft CR is a PR with the `d
 merges directly once every `forge.required_checks` entry is green; no gate blocks that merge.
 Secrets: none for the model. The repo needs the Claude GitHub App or `/web-setup`; the session's `GH_TOKEN` is a placeholder the proxy replaces.
 Models: `models.fast` is the routine's model; the default is Sonnet.
-One identity (`forge.review_identity` empty, the default): one routine, one cloud environment. The routine acts as your
+One routine, one cloud environment. The routine acts as your
 GitHub account, and the cycle runs review/review itself.
-- environment: AGENTIC_SDLC_UNATTENDED=1. No forge or board token: the proxy is the GitHub login.
+- environment: no forge or board token: the proxy is the GitHub login.
 
 1. Create the cloud environment for the repo with the env vars above and the setup script under "Environment setup script" below.
 2. Cycle routine on it: paste the text of `cycle-prompt.md` below the `---` line as the prompt; pick the binding's `models.fast` model (Sonnet).
 3. Trigger: a Schedule (custom cron, at least 1 hour apart). Limit: 100 scheduled runs per hour per account.
 
-Two identities (`forge.review_identity` set): two routines, two cloud environments:
-- cycle environment: the one above plus AGENTIC_REVIEW_FIRE_CMD. Never AGENTIC_REVIEW_TOKEN.
-- review environment: the same plus AGENTIC_REVIEW_TOKEN and AGENTIC_SDLC_ROLE=review (the names your binding uses).
-
-4. Review routine on the review environment: paste the text of `review-prompt.md` below the `---` line as the prompt, on an
-   API trigger that the cycle fires when a CR needs a review (`AGENTIC_REVIEW_FIRE_CMD`, see `routine.md`).
-5. Optional API trigger: `POST https://api.anthropic.com/v1/claude_code/routines/<trig_id>/fire`,
+4. Optional API trigger: `POST https://api.anthropic.com/v1/claude_code/routines/<trig_id>/fire`,
    `Authorization: Bearer <per-task token>`, `anthropic-beta: experimental-cc-routine-2026-04-01`, optional body `text`.
    Limit: 30 fires per hour per task.
-6. Claude pushes to `claude/` branches unless the prompt directs another branch. Nothing enforces it: the proxy does not limit which
+5. Claude pushes to `claude/` branches unless the prompt directs another branch. Nothing enforces it: the proxy does not limit which
    branch a push updates (it rejects tag pushes and branch deletions), and a rule the connected GitHub access can bypass does not block a run's push.
 
 ## Environment setup script
