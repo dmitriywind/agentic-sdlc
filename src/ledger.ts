@@ -352,13 +352,15 @@ export function errorBudget(items: Item[], b: Binding, now: number) {
 export interface CycleReport { runs?: Partial<LedgerRun>[]; errors?: { step: string; id?: string; msg: string }[]; did?: string[] }
 
 /**
- * `ledger heartbeat`: the cycle's `kind: cycle` heartbeat, then its done line (section 11.2). A run row gets what the pack
+ * `ledger heartbeat`: the cycle's `kind: cycle` heartbeat, then its done line (section 11.2); with a scope, a `kind: event` record alone. A run row gets what the pack
  * and the binding know (skillHash, tier, model) where the run left it out; `next` adds its errors and budget;
  * `learning` is copied forward from the newest heartbeat holding one when learning.enabled.
  */
 export async function writeHeartbeat(o: {
   board: Board; b: Binding; root: string; comments: Comment[]; factory?: string; report?: CycleReport;
   next?: { errors?: CycleReport['errors']; budget?: string }; key?: string; now?: number;
+  /** An event pass (issues, prs, releases): a `kind: event` record alone, no done line, no claim to end. */
+  scope?: string;
 }) {
   const { b } = o;
   const ticket = b.heartbeat.ticket;
@@ -373,11 +375,13 @@ export async function writeHeartbeat(o: {
   if (!o.factory) errors.push({ step: 'heartbeat', msg: 'vcs head gave no sha: factory left out' });
   const learning = b.learning?.enabled ? o.comments.map((c) => parseHeartbeat(c.body)).find((hb) => hb?.learning)?.learning : undefined;
   const did = o.report?.did ?? [];
+  const event = !!o.scope;
   const hb = {
-    kind: 'cycle', at: new Date(o.now ?? Date.now()).toISOString(), ...(o.factory ? { factory: o.factory } : {}), runs, errors,
+    kind: event ? 'event' : 'cycle', ...(event ? { scope: o.scope } : {}), at: new Date(o.now ?? Date.now()).toISOString(), ...(o.factory ? { factory: o.factory } : {}), runs, errors,
     ...(did.length ? { did } : {}), ...(learning ? { learning } : {}), ...(o.next?.budget === 'exhausted' ? { budget: 'exhausted' } : {}),
   };
   const beat = await o.board.comment(ticket, `${HEARTBEAT_MARKER}\n${JSON.stringify(hb, null, 2)}\n`);
+  if (event) return { heartbeat: beat.id, ...hb };
   // The claim key `dispatch sdlc --ticket <heartbeat.ticket>` gives: `<heartbeat.ticket>-sdlc`.
   const key = o.key ?? `${ticket}-sdlc`;
   const done = await o.board.comment(ticket, `${stamp('done', key)}\nagentic-sdlc: cycle done: ${runs.length} run(s), ${errors.length} error(s)\n`);
@@ -434,11 +438,11 @@ export async function measures(o: { board: Board; forge?: Forge; binding: Bindin
 const USAGE = [
   'usage: ledger runs [--since <days>] [--skill <s>] | ledger summary [--since <days>] | ledger measures [--days <n>] | ledger hash <skill-dir>',
   '       ledger plan --run <id> | ledger record --run <id> --file <scores.json> | ledger stale --max-hours <h>',
-  '       ledger heartbeat [--file <report.json>] [--next <next.json>] [--key <claim key>]',
+  '       ledger heartbeat [--scope issues|prs|releases] [--file <report.json>] [--next <next.json>] [--key <claim key>]',
 ].join('\n');
 
 /** The flags `ledger` takes (a verb reads the ones it needs). */
-export const OPTIONS = { since: { type: 'string' }, skill: { type: 'string' }, run: { type: 'string' }, file: { type: 'string' }, days: { type: 'string' }, 'max-hours': { type: 'string' }, next: { type: 'string' }, key: { type: 'string' } } as const;
+export const OPTIONS = { since: { type: 'string' }, skill: { type: 'string' }, run: { type: 'string' }, file: { type: 'string' }, days: { type: 'string' }, 'max-hours': { type: 'string' }, next: { type: 'string' }, key: { type: 'string' }, scope: { type: 'string' } } as const;
 
 /** The sha of `vcs head`, or undefined when the VCS cannot say. */
 export async function headSha(ctx: Parameters<PortCli>[1]): Promise<string | undefined> {
@@ -484,8 +488,9 @@ export const cli: PortCli = async (argv, ctx) => {
       catch { return undefined; }
     };
     if (verb === 'heartbeat') {
+      if (a.values.scope !== undefined && !['issues', 'prs', 'releases'].includes(a.values.scope)) return (console.error(USAGE), 2);
       const json = (f?: string) => (f ? JSON.parse(readFileSync(resolve(ctx.root, f), 'utf8')) : undefined);
-      const out = await writeHeartbeat({ board, b, root: ctx.root, comments, factory: await headSha(ctx), report: json(a.values.file), next: json(a.values.next), key: a.values.key });
+      const out = await writeHeartbeat({ board, b, root: ctx.root, comments, factory: await headSha(ctx), report: json(a.values.file), next: json(a.values.next), key: a.values.key, scope: a.values.scope });
       console.log(JSON.stringify(out, null, 2));
       return 0;
     }

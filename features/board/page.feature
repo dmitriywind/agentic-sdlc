@@ -84,10 +84,42 @@ Feature: The board page shows the owner the whole board and lets the owner act
       | 2      | status=In review, lane=Full |
     And these pull requests are open:
       | number | draft | closes | checks  | labels    |
-      | 20     |       | 1      | success | approved  |
+      | 20     |       | 1      | success |           |
       | 21     |       | 2      | success | needs-you |
+    And the binding sets "owners.product" to "po"
+    And the pull request 20 was pushed at "2026-11-28T10:00:00Z" and labeled "Approved" by "PO" at "2026-11-28T11:00:00Z"
     When the factory builds the board page on "2026-11-28T12:00:00Z"
     Then the board data places the cards "1=merge:merge/land:agent, 2=merge:approve PR:you"
+
+  Scenario Outline: Only a product owner's approval after the push counts, else the pull request waits for you
+    Given the repo has these issues:
+      | number | state line                  |
+      | 1      | status=In review, lane=Full |
+    And these pull requests are open:
+      | number | draft | closes | checks  |
+      | 20     |       | 1      | success |
+    And the binding sets "owners.product" to "po"
+    And the pull request 20 was pushed at "2026-11-28T10:00:00Z" and labeled "approved" by <who> at "<at>"
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data places the cards "1=<card>"
+
+    Examples:
+      | who            | at                   | card                  |
+      | "po"           | 2026-11-28T11:00:00Z | merge:merge/land:agent |
+      | "po"           | 2026-11-28T09:00:00Z | merge:approve PR:you  |
+      | "stranger"     | 2026-11-28T11:00:00Z | merge:approve PR:you  |
+
+  Scenario: An approval given by a bot does not count
+    Given the repo has these issues:
+      | number | state line                  |
+      | 1      | status=In review, lane=Full |
+    And these pull requests are open:
+      | number | draft | closes | checks  |
+      | 20     |       | 1      | success |
+    And the binding sets "owners.product" to "po"
+    And the pull request 20 was pushed at "2026-11-28T10:00:00Z" and labeled "approved" by the bot "po" at "2026-11-28T11:00:00Z"
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data places the cards "1=merge:approve PR:you"
 
   Scenario: The Release button offers the newest commit whose tickets are all on staging
     Given the repo has these issues:

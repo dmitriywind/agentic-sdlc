@@ -84,6 +84,16 @@ Then('the heartbeat posted is a cycle heartbeat whose run {string} has the tier 
   const run = hb.runs.find((r: { id: string }) => r.id === id);
   assert.deepEqual([hb.kind, run?.tier, run?.model], ['cycle', tier, 'd']);
 });
+Then('the heartbeat posted is an event heartbeat of the scope {string} with the run {string}', (w, scope: string, id: string) => {
+  const hb = hbComments(w).map((c) => parseHeartbeat(c.body)).find(Boolean);
+  assert.ok(hb, 'no heartbeat was posted');
+  assert.deepEqual([hb.kind, hb.scope, hb.runs.some((r: { id: string }) => r.id === id)], ['event', scope, true]);
+});
+Then('the last comment on the heartbeat ticket is that heartbeat', (w) => {
+  const all = hbComments(w);
+  assert.equal(all.length, 1);
+  assert.ok(parseHeartbeat(all[0].body));
+});
 Then('the last comment on the heartbeat ticket is the done line of the key {string}', (w, key: string) => {
   assert.equal(String(hbComments(w).at(-1)?.body).split('\n')[0], stamp('done', key));
 });

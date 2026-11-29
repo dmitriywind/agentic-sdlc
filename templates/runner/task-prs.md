@@ -5,4 +5,5 @@ router) with the scope `prs`: it runs `agentic-sdlc next --scope prs --head "$(g
 and starts the step that call names (`review/review` then `review/ready` and, on the fast lane, `merge/land`;
 `build/feedback` for the owner's `rework` label; `merge/land` for the owner's `approved` label). It first
 removes a stale `approved` label before a review. When `next` names nothing, stop: say so in one line.
-Work on that pull request only. Never take the global `dispatch sdlc` lock and never write the heartbeat.
+Work on that pull request only. Never take the global `dispatch sdlc` lock. End with `ledger heartbeat --scope prs --file report.json`
+(the event record; only `sdlc-cycle` writes the cycle heartbeat).
