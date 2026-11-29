@@ -315,7 +315,7 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
       <li><strong>Other lanes.</strong> The agent adds <code>needs-you</code>. You add <code>approved</code>, which wakes <code>sdlc-prs</code>, and <code>merge/land</code> merges once CI is green.</li>
     </ul>
     <ul>
-      <li><strong>A new commit cancels the approval.</strong> Each synchronized event removes <code>approved</code> before the new review, so an approval counts only for the commit you saw.</li>
+      <li><strong>A new commit cancels the approval.</strong> <code>approved</code> counts only when you added it after the newest push, so an approval covers only the commit you saw. Add it again after a new push.</li>
       <li><strong>Rework stops after three rounds.</strong> The fourth time, the agent adds <code>needs-you</code> instead of building again.</li>
       <li><strong>No auto-merge.</strong> <code>forge land</code> merges over REST, pinned to the head it checked, and arms nothing. GitHub auto-merge needs GraphQL, which the proxy refuses today. If step zero shows it works from a cloud task, it could replace the wait in <code>merge/land</code>.</li>
     </ul>

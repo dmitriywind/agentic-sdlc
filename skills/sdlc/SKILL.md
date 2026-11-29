@@ -38,10 +38,8 @@ or none for the cycle). Run one pass and stop. On a fresh runner run `commands.i
    <the checked-out branch>`, `--scope releases`, none for the cycle), saved as `next.json`. Cycle
    only: an `idle: true` result has posted the heartbeat; stop. Done when you hold its output.
 3. **Release holds** (cycle only). `board release <id>` for every id in `holds`.
-4. **Stale approval.** For every `review/review` entry whose CR carries `forge.approval_label`, compare
-   the label's latest event time (the CR's label history) with the head's `pushedAt` (`forge view <n>`).
-   Only when the event is before the push, `forge label <n> remove <forge.approval_label>`. An approval
-   given after the push stays.
+4. **Stale approval.** Leave `forge.approval_label` on the CR: `forge land` and the board page count
+   it only when a product owner added it after the head's push, so a stale one is already absent.
 5. **Work.** Act on each `work` entry in order; start the next `later` entry as a run finishes.
    - An inline step (`merge/land`, `build/open-pr`, `review/ready`, `sync`, `note`, `escalate`, `ask`):
      follow its file in this session. `sync` is `forge sync <cr>`; `note` is one `forge comment <cr>
