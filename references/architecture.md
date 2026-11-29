@@ -45,7 +45,7 @@ src/
   bin.ts cli.ts          entry and dispatch            exec.ts     the one process and HTTP helper (injectable)
   ports.ts               port types                    binding.ts  load and validate the binding
   install.ts             init, uninstall, validate, doctor        status.ts   status (section 10)
-  board/                 github-issues.ts local.ts (test fixture) index.ts page.ts outbox.ts
+  board/                 github-issues.ts local.ts (test fixture) index.ts page.ts
   forge/                 github.ts flow.ts util.ts index.ts
   vcs/                   git.ts index.ts
   gates.ts               gate signal, gate evidence    steward.ts  steward <env> (section 3.4)
@@ -94,7 +94,7 @@ binding names, never from a file in the repo.
 | `bootstrap` | Idempotent: create exactly the six labels (below) and, while `heartbeat.ticket` is unset or unresolved, the ledger issue, found again by its title `agentic-sdlc heartbeat` | `{ labels: { created }, heartbeat: { id, created } \| null }` |
 | `milestones` | The repo's milestones, open and closed. `github-issues` only (`GET milestones`) | `{ title, number, due?, open, closed, state }[]` (`due` is `YYYY-MM-DD`; `open` and `closed` count issues) |
 | `milestone-create <title> [--due <YYYY-MM-DD>]` / `milestone-delete <title>` | Create a milestone (an open one with that title is returned, not an error) or delete it (its issues are left with none). `github-issues` only; CLI only, not MCP tools | `{ title, number, due?, open, closed, state }` |
-| `page --out <dir> [--connector <name>]` / `page --apply <dir> [--out <dir>]` | `github-issues` only. Writes the owner's board page `<dir>/index.html` (`templates/board/index.html` with the binding's repo, statuses, priorities, labels, environments and Shipped values) and `<dir>/board.json`. `board.json` holds the open tickets and the tickets Done in the last 14 days, each placed in one of nine stages (Intake, Plan, Build, Review, Checks, Merge, Staging, Release, Production) from the issue's state, its pull request's state and checks and its Shipped value, with the step it waits on and who acts; the newest 60 runs of the ledger; the open milestones; and the release candidate with what blocks it (section 3.4). The page reads and writes through the claude.ai connector `<name>` (default `GitHub`, the GitHub MCP server); without it the page is read-only. With it the owner changes the action labels, comments, files a Signal, cancels a ticket, sets a milestone and presses Release, which opens the release issue after the page reads the open P0 and deploy Signals again. What the connector cannot do (clear a milestone, create or delete one) the page writes as documents to the `outbox` collection of its store: `{ kind: "milestone-clear", n }`, `{ kind: "milestone-create", title, due? }`, `{ kind: "milestone-delete", title }`, each with `state: "waiting"` and `at` (ms). `--apply <dir>` reads one JSON file per document (`<id>.json`, the document at the top or under `data`), applies each waiting one, oldest first, through the board after strict validation, and prints `applied: [{ id, ok, note? }]` (exit 0 when a document fails: its `ok` is false); with `--out` it applies first, then writes the page. Not an MCP tool | `{ page, data, title, capabilities, applied? }`; with `--apply` alone `[{ id, ok, note? }]` |
+| `page --out <dir> [--connector <name>]` | `github-issues` only. Writes the owner's board page `<dir>/index.html` (`templates/board/index.html` with the binding's repo, statuses, priorities, labels, environments and Shipped values) and `<dir>/board.json`. `board.json` holds the open tickets and the tickets Done in the last 14 days, each placed in one of nine stages (Intake, Plan, Build, Review, Checks, Merge, Staging, Release, Production) from the issue's state, its pull request's state and checks and its Shipped value, with the step it waits on and who acts; the newest 60 runs of the ledger; the open milestones; and the release candidate with what blocks it (section 3.4). The page reads and writes through the claude.ai connector `<name>` (default `GitHub`, the GitHub MCP server); without it the page is read-only. With it the owner changes the action labels, comments, files a Signal, cancels a ticket, sets a milestone and presses Release, which opens the release issue after the page reads the open P0 and deploy Signals again. The page shows a PR as approved only for the approval label added by a product owner (`owners.product`, not a bot, matched without case) after the head's push; otherwise the PR waits for "you" (the rule of `forge land`). Not an MCP tool | `{ page, data, title, capabilities }` |
 
 **The six labels.** `board bootstrap` creates these and no others; nothing else on an issue is a label.
 
@@ -151,7 +151,6 @@ Adapters:
 | `runs [--ref <r>] [--failed] [--workflow <name>]` | The newest 30 CI runs; `--workflow` keeps those of one workflow | `Run[]` |
 | `run <id>` | One CI run; a missing one exits 1 | `Run` |
 | `whoami` | The login the forge acts as (`gh api user`; where refused, the repo owner with `loginFrom: repo-owner`), the repo and its default branch when readable | `{ login, loginFrom, repo?, defaultBranch? }` |
-| `cut <revision> <version>` | Start the workflow `agentic-sdlc-release.yml` of the repo. Nothing ships that workflow; `ship/cut` uses `vcs cut` and `forge release` | `{ requested, run?, url? }` |
 
 `land` is the one merge. The product's own CI and ruleset are the other half: the trunk ruleset requires the
 product's checks, so a merge over REST fails while one is red, whoever asks. The review check, the approval and
@@ -252,7 +251,7 @@ Keys:
   field), optional `later_milestone`, `page` (the URL of the published board page; `status` shows it).
 - `forge`: `adapter`, `options` (`repo`, `token_env`), `human_approval: full-lane | always | never` (default
   `full-lane`), `approval_label` (default `approved`; empty fails), `required_checks` (the product CI checks
-  its trunk ruleset requires; `forge land` waits for these only), `ci_workflow` (the name of the product's
+  its trunk ruleset requires; `forge land` waits for these only and refuses to merge when the list is empty), `ci_workflow` (the name of the product's
   trunk CI workflow; setup records it, no verb reads it). Workflow names take only letters, digits, spaces and
   `. & ( ) + , / : # - _`.
 - `vcs`: `adapter`, `trunk`, `change_pattern` (contains `<ticket>`), `release_prefix` (ends in `/`),
@@ -555,15 +554,14 @@ only one verb writes (`verdict`, `dispatch`, `scores`) is refused by `comment --
 | `verify` | `build/verify` | CR | the head |
 | `manual-check` | `review/review` | ticket | the head |
 | `ask` | `board hold`; `escalate` for a CR with no ticket (CR and ledger issue); the router past `cycle.failure_limit` | ticket, CR, ledger issue | the trigger |
-| `heartbeat` | `ledger heartbeat` (`kind: cycle`) | ledger issue | none |
+| `heartbeat` | `ledger heartbeat` (`kind: cycle`, or `kind: event` with `--scope`) | ledger issue | none |
 | `scores` | `ledger record` only | ledger issue | none |
-| `release-proposal`, `release-cut` | none now (kept readable) | | the revision, the version |
 | `dispatch` | `dispatch` only | the subject's ticket, else the ledger issue | the key |
 | `done` | every run, last | the run's ticket; ledger issue for a CR with no ticket | the key |
 
 ### 11.2 Heartbeat
 
-One `heartbeat` comment on `heartbeat.ticket` per cycle; it is also the run ledger. The body is the
+One `heartbeat` comment on `heartbeat.ticket` per cycle, and one `kind: event` record per event pass (`issues`, `prs`, `releases`); it is also the run ledger. The body is the
 marker line, then the JSON, bare or in a `json` fence. `ledger` reads only heartbeats by `owners.bots`
 and joins `scores` comments and grades to the rows.
 
@@ -578,7 +576,7 @@ and joins `scores` comments and grades to the rows.
 ```
 
 Required: `at`, `factory` (a hex sha, or `board comment --kind heartbeat` refuses it), `runs`, `errors`.
-Optional: `kind` (`cycle` default, `learn`; only `cycle` counts cycles), `did`, `learning`
+Optional: `kind` (`cycle` default, `learn`, `event`; only `cycle` counts cycles, ends a claim or feeds the repeat guard), `scope` (`event` only), `did`, `learning`
 (`lastProposal`, `benchBaseline`; copied forward only when enabled), `measures`, `budget` (`exhausted`). A field
 the runner could not read is left out and named in `errors`.
 
@@ -598,6 +596,9 @@ the runner could not read is left out and named in `errors`.
 sets `kind`, `at`, `factory` (left out with an error when VCS cannot say) and `learning`; fills
 `skillHash`, `tier` and `model` a row left out; posts the heartbeat, then the done line of
 `--key` (default `<heartbeat.ticket>-sdlc`), and prints `{ heartbeat, done, key, ... }`.
+`ledger heartbeat --scope issues|prs|releases` writes the event record instead: `kind: event`, the `scope`, the
+run rows and `errors`, and nothing else. It takes no global lock, posts no done line and counts as no cycle for the
+claim's staleness, learning or the repeat guard. `ledger runs`, `summary` and the ticket spend read the runs of both kinds.
 
 ### 11.3 Next: the router's work
 
@@ -646,8 +647,8 @@ its one ticket's Lane field, and the binding:
 | `product-fast` | a CR whose one ticket has Lane `Fast`, touching no `paths.lane_areas` | `forge.human_approval` is `always` |
 | `product-full` | every other CR: Lane `Full` or unset, a CR with no ticket or more than one, one touching `paths.lane_areas`, one whose diff cannot be read | `forge.human_approval` is `full-lane` (default) or `always`; never when it is `never` |
 
-The label (`forge.approval_label`) approves the head when its latest event on the CR is `labeled` and after the
-head's `pushedAt`; no `pushedAt`, no label approval. A stale approval counts as absent, so it approves exactly the
+The label (`forge.approval_label`) approves the head when its latest event on the CR is `labeled`, made by a product
+owner (`owners.product`, forge names; not a bot) and after the head's `pushedAt`; no `pushedAt`, no label approval. A stale approval counts as absent, so it approves exactly the
 head the owner saw. The router removes a stale label before a review (`forge label <n> remove`), and `land`
 checks the time itself. No agent tool writes the label (the guard hook and both `label` verbs refuse it), so it is a
 deliberate act outside the agent's tools. An owner listed in `owners.bots` too (one account in every role) counts:

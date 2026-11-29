@@ -88,6 +88,7 @@ const editLast = (w: World, fn: (hb: Record<string, unknown>) => void) => {
 
 Given('the heartbeat ticket', (w) => ensureTicket(w));
 Given('a heartbeat by {string} at {string} with these runs:', (w, by: string, at: string, t: DataTable) => heartbeat(w, undefined, by, at, t.hashes()));
+Given('an event heartbeat by {string} at {string} with these runs:', (w, by: string, at: string, t: DataTable) => heartbeat(w, 'event', by, at, t.hashes()));
 Given('a heartbeat by {string} at {string} with no runs', (w, by: string, at: string) => heartbeat(w, undefined, by, at, []));
 Given('that heartbeat rescores:', (w, t: DataTable) => editLast(w, (hb) => {
   hb.rescores = t.hashes().map((r) => ({ id: r.id, ...(r.scorer ? { scorer: r.scorer } : {}), score: /^\d+$/.test(r.score) ? Number(r.score) : r.score, ...(r.by ? { by: r.by } : {}) }));

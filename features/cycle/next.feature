@@ -177,6 +177,19 @@ Feature: The router asks the CLI what to do next and has the cycle write the hea
       And the heartbeat posted is a cycle heartbeat whose run "r1" has the tier "deep"
       And the last comment on the heartbeat ticket is the done line of the key "1-sdlc"
 
+  Rule: An event pass leaves a record and takes no claim
+
+    Scenario: ledger heartbeat with a scope posts an event heartbeat and no done line
+      Given the cycle report "report.json" with a build run on "7" that ended "done"
+      When I run "ledger heartbeat --scope prs --file report.json"
+      Then the exit code is 0
+      And the heartbeat posted is an event heartbeat of the scope "prs" with the run "r1"
+      And the last comment on the heartbeat ticket is that heartbeat
+
+    Scenario: A scope the router does not know is a usage error
+      When I run "ledger heartbeat --scope nope"
+      Then the exit code is 2
+
   Rule: The CLI refuses a scope it does not know
 
     Scenario Outline: A bad scope call is a usage error

@@ -3,4 +3,5 @@ You are not told which issue or label woke you; do not guess. Read `.agents/bind
 `agentic-sdlc:sdlc` skill (the router) with the scope `issues`: it runs `agentic-sdlc next --scope issues`
 and starts the step that call names (a Signal to `intake/triage`, an approved idea or a new Backlog
 ticket to `plan/groom`, a release issue to `ship/cut`). When `next` names nothing, stop: say so in one line.
-Never take the global `dispatch sdlc` lock and never write the heartbeat; only `sdlc-cycle` does.
+Never take the global `dispatch sdlc` lock. End with `ledger heartbeat --scope issues --file report.json`
+(the event record; only `sdlc-cycle` writes the cycle heartbeat).

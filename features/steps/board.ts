@@ -281,6 +281,12 @@ Given('these pull requests are open:', (w, t: DataTable) => {
   w.state.openPrs = t.hashes().map((r) => crOf(r, 'open'));
   w.state.prEvents = Object.fromEntries(t.hashes().map((r) => [r.number, csv(r.labels ?? '').map((label) => ({ label, action: 'labeled' }))]));
 });
+const pushedAndLabeled = (w: World, n: number, pushed: string, label: string, actor: string, at: string, bot: boolean) => {
+  w.state.openPrs.find((c: { n: string }) => c.n === String(n)).pushedAt = pushed;
+  (w.state.prEvents[String(n)] ??= []).push({ label, action: 'labeled', actor, bot, at });
+};
+Given('the pull request {int} was pushed at {string} and labeled {string} by {string} at {string}', (w, n: number, pushed: string, label: string, actor: string, at: string) => pushedAndLabeled(w, n, pushed, label, actor, at, false));
+Given('the pull request {int} was pushed at {string} and labeled {string} by the bot {string} at {string}', (w, n: number, pushed: string, label: string, actor: string, at: string) => pushedAndLabeled(w, n, pushed, label, actor, at, true));
 Given('these pull requests are merged, newest first:', (w, t: DataTable) => { w.state.mergedPrs = t.hashes().map((r) => crOf(r, 'merged')); });
 Given('the newest {word} deployment is {string}', (w, env: string, state: string) => { (w.state.deploys ??= {})[env] = [{ id: '1', sha: 'x', ref: 'main', state, createdAt: '', url: '' }]; });
 Given('the repo has the tags {string}', (w, tags: string) => { w.state.tags = csv(tags); });
@@ -296,7 +302,7 @@ When('the factory builds the board page on {string}', async (w, now: string) => 
   b.board.options = w.state.options; // the options the fake adapter got
   const template = readFileSync(new URL('../../templates/board/index.html', import.meta.url), 'utf8');
   const s = w.state;
-  const forge = { list: async (q: Any) => (q.state === 'merged' ? s.mergedPrs ?? [] : s.openPrs ?? []), labelEvents: async (n: string) => s.prEvents?.[n] ?? [], deployments: async (env: string) => s.deploys?.[env] ?? [] } as unknown as Forge;
+  const forge = { list: async (q: Any) => (q.state === 'merged' ? s.mergedPrs ?? [] : s.openPrs ?? []), labelEvents: async (n: string) => s.prEvents?.[n] ?? [], view: async (n: string) => s.openPrs.find((c: { n: string }) => c.n === n), deployments: async (env: string) => s.deploys?.[env] ?? [] } as unknown as Forge;
   const vcs = { tags: async () => (s.tags ?? []).map((name: string) => ({ name, sha: '' })) } as unknown as Vcs;
   s.result = undefined; s.error = undefined;
   try { s.result = await boardPage({ board, forge, vcs, binding: b, template, now: new Date(now) }); } catch (e) { s.error = e; }

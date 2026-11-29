@@ -52,8 +52,14 @@ export async function boardPage(d: { board: Board; forge?: Forge; vcs?: Vcs; bin
         let approved = false, held = false;
         try {
           const ev = await d.forge.labelEvents(c.n);
-          const on = (l: string) => ev.filter((e) => e.label === l).at(-1)?.action === 'labeled';
-          approved = on(approvedLabel); held = on(human);
+          const latest = (l: string) => ev.filter((e) => e.label.toLowerCase() === l.toLowerCase()).at(-1);
+          held = latest(human)?.action === 'labeled';
+          // The same rule as forge land: the label's latest event is a product owner's (not a bot's) `labeled` after the head's push.
+          const a = latest(approvedLabel), po = ownersFor(b.owners, 'forge').product.map((x) => x.toLowerCase());
+          if (a?.action === 'labeled' && !a.bot && po.includes(a.actor?.toLowerCase())) {
+            const pushed = c.pushedAt ?? (await d.forge.view(c.n)).pushedAt;
+            approved = !!pushed && Date.parse(a.at) > Date.parse(pushed);
+          }
         } catch { /* no label history: neither */ }
         prs.set(c.n, { ...c, approved, held });
       }

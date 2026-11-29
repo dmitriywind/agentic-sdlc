@@ -107,3 +107,15 @@ Feature: The summary of the ledger
         | path                 | value |
         | learning.due         | true  |
         | learning.cyclesSince | 2     |
+
+    Scenario: An event heartbeat counts no cycle, though its runs are in the ledger
+      Given an event heartbeat by "bot" at "2026-11-09T00:00:00Z" with these runs:
+        | id | skill       |
+        | 6  | build/build |
+      And learning is enabled
+      And learning is due every 2 cycles
+      When I run "ledger summary"
+      Then the JSON result has these values:
+        | path                 | value |
+        | learning.cyclesSince | 2     |
+        | bySkill.build.runs   | 3     |
