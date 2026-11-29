@@ -1,7 +1,7 @@
 import type { AdapterContext, Binding, Board, Comment, Hold, Item, LogicalField, PortCli } from '../ports.ts';
 import { ownersFor } from '../ports.ts';
 import { UNRESOLVED, validateBinding } from '../binding.ts';
-import { isFactoryComment, isMarked, matches, parseKind, parseWritableKind, selectComments, stamp, stampBody } from '../comments.ts';
+import { isFactoryComment, isMarked, matches, parseKind, parseWritableKind, refusePlainMarker, selectComments, stamp, stampBody } from '../comments.ts';
 import { UsageError, bodyFile, parseStrict, type VerbSpec } from '../forge/util.ts';
 import { createGithubIssuesBoard, HEARTBEAT } from './github-issues.ts';
 import { boardPage } from './page.ts';
@@ -181,7 +181,7 @@ export const cli: PortCli = async (argv, base) => {
         need(1);
         if (a.has('ref') && !a.has('kind')) throw new Usage('board comment: --ref needs --kind');
         if (a.get('kind') === 'heartbeat') { let f: unknown; try { f = JSON.parse(body()).factory; } catch { /* not JSON: the ledger skips it */ } if (f !== undefined && !(typeof f === 'string' && /^[0-9a-f]{7,40}$/.test(f))) throw new Usage('board comment: heartbeat factory must be a hex sha (the sha field of vcs head)'); }
-        out = await board.comment(id, a.has('kind') ? stampBody(body(), parseWritableKind(a.get('kind')!), a.get('ref'), { specMarker: base.binding.spec_marker }) : body());
+        out = await board.comment(id, a.has('kind') ? stampBody(body(), parseWritableKind(a.get('kind')!), a.get('ref'), { specMarker: base.binding.spec_marker }) : refusePlainMarker(body(), { specMarker: base.binding.spec_marker }));
         break;
       }
       case 'hold': need(1); out = await hold(board, base.binding, id, req('kind'), body()); break;

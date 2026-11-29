@@ -27,15 +27,15 @@ Given('the board has these tickets:', (w, t: DataTable) => {
   }
 });
 
-Given('the comments on ticket {string} are:', (w, id: string, t: DataTable) => {
-  const rows = t.hashes();
-  rows.forEach((r, i) => { w.write(`.comment-${i}.md`, r.body); run(w, `board comment ${id} --body-file .comment-${i}.md`); });
-  // The local board writes every comment as "local": a fixture sets who wrote each one.
+/** A comment as the board holds it, planted by a fixture: the CLI refuses a plain comment that opens with a factory marker. */
+const plant = (w: World, id: string, body: string, author: string) => {
   const file = w.path('.agents', 'board.json');
   const db = JSON.parse(readFileSync(file, 'utf8'));
-  rows.forEach((r, i) => { db.comments[id][i].author = r.author; });
+  const list = (db.comments[id] ??= []);
+  list.push({ id: String(list.length + 1), author, createdAt: new Date().toISOString(), body, url: `local:${id}#${list.length + 1}` });
   writeFileSync(file, JSON.stringify(db));
-});
+};
+Given('the comments on ticket {string} are:', (w, id: string, t: DataTable) => { for (const r of t.hashes()) plant(w, id, r.body, r.author); });
 
 Given('the board lists the statuses {string}', (w, list: string) => w.binding({ board: { statuses: list.split(',').map((s) => s.trim()) } }));
 
@@ -247,8 +247,7 @@ const setWriter = (w: World, id: string, i: number, author: string, at: string) 
   writeFileSync(w.path('.agents', 'board.json'), JSON.stringify(db));
 };
 Given('the ticket {string} gets the comment {string} written by {string} at {string}', (w, id: string, body: string, author: string, at: string) => {
-  w.write('.comment.md', body);
-  run(w, `board comment ${id} --body-file .comment.md`);
+  plant(w, id, body, 'local');
   setWriter(w, id, boardDb(w).comments[id].length - 1, author, at);
 });
 Given('the comment {int} of the ticket {string} was written by {string} at {string}', (w, i: number, id: string, author: string, at: string) => setWriter(w, id, i, author, at));

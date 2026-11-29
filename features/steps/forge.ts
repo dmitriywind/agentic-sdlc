@@ -302,11 +302,11 @@ const checksOf = (list: string): CR['checks'] => csv(list).map((e) => { const [n
 let serial = 0;
 /** `<author>: <pass|fail|conflict|note|comment> [for <head>] [signal <id>], <n>m ago [saying <text>]`, entries separated by `;`. A note with a signal carries it as the second word of its ref. */
 const commentsOf = (list: string): Comment[] => list.split(';').map((s) => s.trim()).filter(Boolean).map((e) => {
-  const m = /^(\S+): (pass|fail|conflict|note|comment)(?: for (\S+))?(?: signal (\S+))?, (\d+)m ago(?: saying (.+))?$/.exec(e);
+  const m = /^(\S+): (pass|fail|conflict|note|approve|comment)(?: for (\S+))?(?: signal (\S+))?, (\d+)m ago(?: saying (.+))?$/.exec(e);
   if (!m) throw new Error(`cannot read the comment: ${e}`);
   const [, author, kind, head = 'h1', signal, ago, said] = m;
   const mark = `<!-- verdict ${head} -->`;
-  const body = kind === 'pass' ? `${mark}\nVerdict: PASS` : kind === 'fail' ? `${mark}\nVerdict: REMEDIATION REQUIRED`
+  const body = kind === 'approve' ? `<!-- approve ${head} -->` : kind === 'pass' ? `${mark}\nVerdict: PASS` : kind === 'fail' ? `${mark}\nVerdict: REMEDIATION REQUIRED`
     : kind === 'conflict' ? `${mark}\nVerdict: PASS\nVerdict: REMEDIATION REQUIRED`
       : kind === 'note' ? `<!-- note${m[3] || signal ? ` ${head}` : ''}${signal ? ` ${signal}` : ''} -->${said ? `\n${said}` : ''}` : said ?? '';
   return { id: String(++serial), author, createdAt: iso(Number(ago)), body };
@@ -319,7 +319,7 @@ Given('the label {string} was applied by {string} {int} minutes ago on the CR {s
 Given('the CR {string} has the comments {string}', (w, n: string, comments: string) => { flow(w).comments[n] = commentsOf(comments); });
 Given('the label {string} was applied by the app {string} {int} minutes ago on the CR {string}', (w, label: string, actor: string, ago: number, n: string) => { (flow(w).events[n] ??= []).push({ label, action: 'labeled', actor, bot: true, at: iso(ago) }); });
 Given('the approval label was applied {int} minutes ago on the CR {string}', (w, ago: number, n: string) => { (flow(w).events[n] ??= []).push({ label: 'approved', action: 'labeled', actor: 'po', at: iso(ago) }); });
-Given('the approval label was removed {int} minutes ago on the CR {string}', (w, ago: number, n: string) => { (flow(w).events[n] ??= []).push({ label: 'approved', action: 'unlabeled', actor: 'po', at: iso(ago) }); });
+Given('{string} approved the head {string} of the CR {string} {int} minutes ago', (w, who: string, head: string, n: string, ago: number) => { (flow(w).comments[n] ??= []).push(...commentsOf(`${who}: approve for ${head}, ${ago}m ago`)); });
 Given('the Signal {string} is open', (w, id: string) => { flow(w).open.add(id); });
 Given('the approval class of every CR is {string}', (w, klass: string) => { flow(w).klass = { class: klass, who: [] }; });
 Given('the approval class of every CR is {string}, owned by {string}', (w, klass: string, who: string) => { flow(w).klass = { class: klass, who: csv(who) }; });
@@ -365,6 +365,10 @@ When('the Signal of the head is read from the comments {string}', (w, comments: 
   flow(w).signal = signalOfHead(cr, commentsOf(comments), flowBinding(w));
 });
 When('the queue is read', async (w) => { const f = flow(w); f.rows = await queue(portOf(w), flowBinding(w), classOf(w), T0, async (id) => f.open.has(id), async (id) => (f.held.has(id) ? f.askedAt[id] ?? true : false)); });
+When('the lane of a CR by {string} that closes a ticket of the Lane {string} and the size {string} is decided', async (w, author: string, lane: string, size: string) => {
+  const board = { get: async () => ({ fields: { lane, ...(size ? { size } : {}) } }) };
+  flow(w).lane = await approvalWho({ binding: flowBinding(w), board, forge: {} } as Any, { ...crOf('5', ''), author });
+});
 When('the lane of a CR that closes a ticket of the Lane {string} and the size {string} is decided', async (w, lane: string, size: string) => {
   const board = { get: async () => ({ fields: { lane, ...(size ? { size } : {}) } }) };
   flow(w).lane = await approvalWho({ binding: flowBinding(w), board, forge: {} } as Any, crOf('5', ''));
@@ -398,6 +402,7 @@ Then('the CR {string} was merged at its head', (w, n: string) => assert.deepEqua
 Then('nothing was merged', (w) => assert.deepEqual(flow(w).log, []));
 Then('the land needs a human of {string}', (w, who: string) => assert.deepEqual(flow(w).land.needsHuman?.who, csv(who)));
 Then('the lane is {string}', (w, klass: string) => assert.equal(flow(w).lane?.class, klass));
+Then('the land asks to {string}', (w, note: string) => assert.equal(flow(w).land.needsHuman?.note, note));
 Then('the land needs no human', (w) => assert.equal(flow(w).land.needsHuman, undefined));
 Then('the land state is {string}', (w, state: string) => assert.equal(flow(w).land.state, state));
 Then('the checks blocking the land are {string}', (w, list: string) => assert.equal(blocking(w), list));

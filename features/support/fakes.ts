@@ -31,6 +31,9 @@ export class GateFakes {
   /** Merged CRs the search index does not show yet. */
   indexTrails = false;
   asked: string[] = [];
+  /** Tickets whose merged CR the merged list does not show yet, and tickets whose search fails. */
+  listMisses: string[] = [];
+  searchFails: string[] = [];
   /** Comments written to tickets. */
   commented: { id: string; body: string }[] = [];
   /** How many times the forge was asked for the whole merged list. */
@@ -71,10 +74,10 @@ export class GateFakes {
     const mergedCrs = () => [...this.crs].map(([n, c]) => cr(n, c)).filter((c) => c.state === 'merged');
     const forge: any = { // eslint-disable-line @typescript-eslint/no-explicit-any
       deployments: async (env: string) => this.deployments.get(env) ?? [],
-      list: async () => { this.listed++; return mergedCrs(); },
+      list: async () => { this.listed++; return mergedCrs().filter((c) => !c.closes.some((id) => this.listMisses.includes(id))); },
     };
     if (this.searchByTicket) {
-      forge.closing = async (id: string) => { this.asked.push(id); return this.indexTrails ? [] : mergedCrs().filter((c) => c.closes.includes(id)); };
+      forge.closing = async (id: string) => { this.asked.push(id); if (this.searchFails.includes(id)) throw new Error('search is down'); return this.indexTrails ? [] : mergedCrs().filter((c) => c.closes.includes(id)); };
     } else if (this.indexTrails) forge.closing = async () => [];
     const d: Deps = { binding: this.binding as any, root, board, forge, vcs: {} as Deps['vcs'] }; // eslint-disable-line @typescript-eslint/no-explicit-any
     if (this.ancestry) { const a = this.ancestry; d.isAncestor = (x) => (a.known.has(x) ? a.known.get(x) : a.others); }

@@ -185,6 +185,149 @@ Feature: The router asks the CLI what to do next and has the cycle write the hea
         | step               | ticket | cr |
         | steward/production |        |    |
 
+  Rule: The prs task without a head branch gets every open CR and no ticket row
+
+    Background:
+      Given these tickets:
+        | id | status    | labels | priority | created              |
+        | 5  | Ready     |        | High     | 2026-11-01T00:00:00Z |
+        | 8  | In review |        |          | 2026-11-01T00:00:00Z |
+        | 9  | In review |        |          | 2026-11-01T00:00:00Z |
+      And the open CR "21" closes "8"
+      And the open CR "22" closes "9"
+
+    Scenario: Each open CR gets its action and the Ready ticket gets nothing
+      When the prs task asks what is next
+      Then the work is:
+        | step          | ticket | cr |
+        | review/review | 8      | 21 |
+        | review/review | 9      | 22 |
+
+  Rule: The event's CR lives in the product's repository, not in a fork
+
+    Background:
+      Given the binding sets "forge.options.repo" to "o/r"
+      And these tickets:
+        | id | status    |
+        | 8  | In review |
+        | 9  | In review |
+      And the open CR "21" closes "8"
+      And the open CR "22" closes "9"
+      And the CR "21" is from the branch "feature/same"
+      And the CR "22" is from the branch "feature/same"
+      And the CR "21" lives in the repo "fork/r"
+      And the CR "22" lives in the repo "o/r"
+
+    Scenario: A fork's branch of the same name is not the event's CR
+      When the prs task for the branch "feature/same" asks what is next
+      Then the work is:
+        | step          | ticket | cr |
+        | review/review | 9      | 22 |
+
+  Rule: A ticket's CR is the one the factory's bot opened
+
+    Scenario: A person's CR listed first does not hide the bot's CR
+      Given these tickets:
+        | id | status    |
+        | 8  | In review |
+      And the open CR "20" closes "8"
+      And the open CR "21" closes "8"
+      And the CR "20" was opened by "mallory"
+      When the cycle asks what is next
+      Then the work is:
+        | step               | ticket | cr |
+        | steward/production |        |    |
+        | steward/staging    |        |    |
+        | review/review      | 8      | 21 |
+
+  Rule: A ticket whose CRs keep closing unmerged goes to a person instead of another build
+
+    Scenario: Three closed CRs at the cap send a Ready ticket to escalate
+      Given these tickets:
+        | id | status | priority |
+        | 5  | Ready  | High     |
+      And the CR "31" closed unmerged and closes "5"
+      And the CR "32" closed unmerged and closes "5"
+      And the CR "33" closed unmerged and closes "5"
+      When the cycle asks what is next
+      Then the work of the ticket "5" is "escalate" with the trigger "Repeat"
+
+    Scenario: The closed CRs count against the cap of the open CR that needs rework
+      Given these tickets:
+        | id | status    |
+        | 5  | In review |
+      And the open CR "21" closes "5"
+      And the CR "21" has the required check "ci" red
+      And the CR "31" closed unmerged and closes "5"
+      And the CR "32" closed unmerged and closes "5"
+      And the CR "33" closed unmerged and closes "5"
+      When the cycle asks what is next
+      Then the work of the ticket "5" is "escalate" with the trigger "Repeat"
+
+    Scenario: Two closed CRs are still under the cap
+      Given these tickets:
+        | id | status | priority |
+        | 5  | Ready  | High     |
+      And the CR "31" closed unmerged and closes "5"
+      And the CR "32" closed unmerged and closes "5"
+      When the cycle asks what is next
+      Then the work of the ticket "5" is "build/build" with the trigger ""
+
+  Rule: Only pure CLI glue runs inline: every other step is dispatched and counts against parallel_agents
+
+    Scenario: The hand-off to In review is a dispatched step
+      Given these tickets:
+        | id | status | priority |
+        | 5  | Ready  | High     |
+        | 6  | Ready  | High     |
+      And the open CR "21" closes "5"
+      And the open CR "22" closes "6"
+      And parallel_agents is 2
+      When the cycle asks what is next
+      Then the work is:
+        | step               | ticket | cr |
+        | steward/production |        |    |
+        | steward/staging    |        |    |
+      And the later work is:
+        | step               | ticket | cr |
+        | build/open-pr      | 5      |    |
+        | build/open-pr      | 6      |    |
+
+  Rule: A steward looks only when its environment has something to do
+
+    Scenario: A deployment that succeeded with nothing left to ship leaves the cycle idle
+      Given the newest deployment of "staging" is "success"
+      And the newest deployment of "production" is "success"
+      When the cycle asks what is next
+      Then the cycle is idle
+
+    Scenario: A succeeded deployment with a Done ticket not yet shipped is looked at
+      Given the newest deployment of "staging" is "success"
+      And the newest deployment of "production" is "success"
+      And these tickets:
+        | id | status |
+        | 4  | Done   |
+      When the cycle asks what is next
+      Then the work is:
+        | step               | ticket | cr |
+        | steward/production |        |    |
+        | steward/staging    |        |    |
+
+    Scenario: A failed deployment with no Signal is looked at
+      Given the newest deployment of "staging" is "failure"
+      And the newest deployment of "production" is "success"
+      When the cycle asks what is next
+      Then the work is:
+        | step            | ticket | cr |
+        | steward/staging |        |    |
+
+    Scenario: The releases task looks whatever the deployment says
+      Given the newest deployment of "production" is "success"
+      When the releases task asks what is next
+      Then the work is:
+        | step               | ticket | cr |
+        | steward/production |        |    |
+
   Rule: The heartbeat ends the cycle's claim
 
     Scenario: ledger heartbeat fills the run rows, posts the heartbeat and then the done line of the claim
@@ -216,5 +359,4 @@ Feature: The router asks the CLI what to do next and has the cycle write the hea
       Examples:
         | args                           |
         | --scope nope                   |
-        | --scope prs                    |
         | --scope issues --idle-exit     |

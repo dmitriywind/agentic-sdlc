@@ -53,7 +53,7 @@ export function github(ctx: AdapterContext): Forge {
     try {
       const events: any[] = JSON.parse(await gh(['api', '--paginate', '--slurp', `${api}/issues/${n}/timeline?per_page=100`])).flat();
       const times = events.filter((e) => (e.event === 'committed' ? e.sha : e.event === 'head_ref_force_pushed' ? e.commit_id : undefined) === p.head.sha)
-        .map((e) => Date.parse(e.created_at ?? e.committer?.date ?? e.author?.date)).filter((t) => !Number.isNaN(t));
+        .map((e) => Date.parse(e.created_at)).filter((t) => !Number.isNaN(t)); // committer.date is the author's clock, never a push time
       if (times.length) pushedAt = new Date(Math.max(...times)).toISOString();
     } catch { /* no timeline readable: unknown, so an approval is never fresh */ }
     return {
@@ -68,6 +68,7 @@ export function github(ctx: AdapterContext): Forge {
         ...statuses.map((s: any) => ({ name: s.context, state: statusState(s) })),
       ],
       body: p.body ?? '', author: p.user?.login ?? '', labels: (p.labels ?? []).map((l: any) => l.name),
+      ...(p.head.repo?.full_name ? { headRepo: p.head.repo.full_name } : {}),
       ...(pushedAt ? { pushedAt } : {}),
     };
   };
@@ -78,6 +79,7 @@ export function github(ctx: AdapterContext): Forge {
     state: p.merged_at ? 'merged' : p.state === 'open' ? 'open' : 'closed',
     behind: false, mergeSha: p.merged_at ? p.merge_commit_sha : undefined, closes: parseCloses(p.body ?? ''),
     checks: [], body: p.body ?? '', author: p.user?.login ?? '', labels: (p.labels ?? []).map((l: any) => l.name),
+    ...(p.head.repo?.full_name ? { headRepo: p.head.repo.full_name } : {}),
   });
   return {
     async open(o) {

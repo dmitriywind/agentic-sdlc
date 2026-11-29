@@ -1,5 +1,5 @@
 import { ownersFor, type AdapterContext, type Forge, type PortCli } from '../ports.ts';
-import { matches, parseKind, parseWritableKind, selectComments, stampBody } from '../comments.ts';
+import { matches, parseKind, parseWritableKind, refusePlainMarker, selectComments, stampBody } from '../comments.ts';
 import { land, queue, verdict } from './flow.ts';
 import { UsageError, bodyFile, guard, parseStrict, type VerbSpec } from './util.ts';
 import { github } from './github.ts';
@@ -60,7 +60,7 @@ export const cli: PortCli = (argv, ctx) =>
       case 'close': return f.close(n());
       case 'comment': {
         if (a.has('ref') && !a.has('kind')) throw new UsageError('forge comment: --ref needs --kind');
-        const text = a.has('kind') ? stampBody(body(), parseWritableKind(a.get('kind')!), a.get('ref'), { specMarker: ctx.binding.spec_marker }) : body();
+        const text = a.has('kind') ? stampBody(body(), parseWritableKind(a.get('kind')!), a.get('ref'), { specMarker: ctx.binding.spec_marker }) : refusePlainMarker(body(), { specMarker: ctx.binding.spec_marker });
         return f.comment(n(), text);
       }
       case 'verdict': {
