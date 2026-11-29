@@ -9486,7 +9486,6 @@ __export(ledger_exports, {
   pickRescores: () => pickRescores,
   plan: () => plan,
   readLedger: () => readLedger,
-  readRuns: () => readRuns,
   scorersFor: () => scorersFor,
   scoresComment: () => scoresComment,
   stats: () => stats,
@@ -9622,9 +9621,6 @@ async function readLedger(board, ticket, authors, graders = []) {
     if (parseHeartbeat(c.body) || isScores(c)) return trusted.includes(by);
     return owners.includes(by) && c.body.includes(GRADE_MARKER);
   });
-}
-async function readRuns(board, ticket, authors, q = {}, graders = []) {
-  return flattenRuns(await readLedger(board, ticket, authors, graders), q);
 }
 function learningState(comments, everyCycles, enabled = false) {
   const beats = comments.map((c) => parseHeartbeat(c.body)).filter((hb) => hb && (hb.kind ?? "cycle") === "cycle");
@@ -12681,7 +12677,7 @@ __export(status_exports, {
 });
 import { existsSync as existsSync10, readFileSync as readFileSync13 } from "fs";
 import { join as join14 } from "path";
-function personSteps(b, trunkLines, warnings) {
+function personSteps(b, trunkLines) {
   const repo = String(b.forge?.options?.repo ?? b.board?.options?.repo ?? "<owner>/<repo>");
   const out = [
     { step: "Install the Claude GitHub App on the repo", where: `https://github.com/apps/claude/installations/new (pick ${repo} only)`, verified: null },
@@ -12778,7 +12774,7 @@ var init_status = __esm({
       const open = unresolved(b);
       const base = { installed: true, problems: problems.filter((p) => !/ is unresolved: /.test(p)), unresolved: open, missing: missingKeys2(ctx.root), warnings };
       if (problems.length) {
-        print({ ...base, ok: false, person: personSteps(b, [], warnings) });
+        print({ ...base, ok: false, person: personSteps(b, []) });
         return 1;
       }
       const c = { ...ctx, binding: b };
@@ -12800,7 +12796,7 @@ var init_status = __esm({
       const classOf = (cr) => approvalWho2(gd, cr);
       const live = await liveStatus({ b, root: ctx.root, board, forge, crs, classOf, head: () => headSha(c) });
       broken.push(...live.broken);
-      const person = personSteps(b, forge ? trunkProtection2(b, ctx) : [], warnings).filter((p) => p.verified !== true);
+      const person = personSteps(b, forge ? trunkProtection2(b, ctx) : []).filter((p) => p.verified !== true);
       print({ ...base, ok: !broken.length, waiting: live.waiting, cycle: live.cycle, heartbeat: live.heartbeat, broken, person });
       return broken.length ? 1 : 0;
     };

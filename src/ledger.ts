@@ -235,11 +235,6 @@ export async function readLedger(board: Board, ticket: string, authors: string[]
   });
 }
 
-/** Runs from the heartbeat ticket (see readLedger for whose comments count). */
-export async function readRuns(board: Board, ticket: string, authors: string[], q: { sinceDays?: number; skill?: string } = {}, graders: string[] = []): Promise<LedgerRun[]> {
-  return flattenRuns(await readLedger(board, ticket, authors, graders), q);
-}
-
 /**
  * The learning trigger, from the ledger alone: cyclesSince counts heartbeats newer than the one
  * holding the last learn/improve run (all of them when there is none); due at

@@ -16,7 +16,7 @@ npm test
 `npm run test:features`. Narrow a run with environment variables: `FEATURE=gates/approval` (path contains),
 `SCENARIO='Fast-lane'` (title matches), `TAGS=@gate:approval` (any tag). A scenario tagged `@only` runs alone.
 The `@dist` scenario runs the built CLI and fails when `dist/bin.js` is missing: run `npm run build`.
-Tests use fakes and no network. They run on Linux, macOS and Windows; the launcher scenarios run the POSIX launcher
+Tests use fakes and no network. CI runs them on Linux only; the launcher scenarios run the POSIX launcher
 with `/bin/sh`, or on Windows with the `sh` of Git for Windows. `.gitattributes` checks every file out with LF.
 
 ## Behaviour: executable features

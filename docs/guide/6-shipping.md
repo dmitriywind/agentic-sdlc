@@ -2,7 +2,7 @@
 <!-- group: Understand -->
 
 A merge makes the ticket Done and "Not shipped". Your deploy workflows then report each environment
-to the `shipped` check, which moves the ticket's **Shipped** field. Merge, deploy, and make a deploy
+with `agentic-sdlc gate shipped <env>`, which moves the ticket's **Shipped** field. Merge, deploy, and make a deploy
 fail below.
 
 <!-- viz: ship -->
@@ -19,7 +19,7 @@ deploy workflows named in `forge.deploy_workflows` and the CI workflow in `forge
 <div class="callout warn">
 
 The delivery workflow reports the first and the last deploy under the fixed names `first-env` and
-`last-env`, not the names in `product.environments`. Until it reads them, rename those two words in
+`last-env`, not the names in `product.environments`. Until it reads them, rename those two words, and the `Deploy staging` run name, in
 the installed workflow to your environment names.
 
 </div>

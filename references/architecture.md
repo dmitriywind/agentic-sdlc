@@ -38,12 +38,13 @@ templates/
   gates/hooks/pre-push
   bin/agentic-sdlc       the launcher init installs at .agents/bin/
   mcp/                   the .mcp.json entry `init --no-plugin` writes
-  runner/                scheduler templates, cycle and review prompts, setup.sh
+  board/index.html       the owner's board page `board page` fills
+  runner/                scheduler templates, cycle and review prompts, setup.sh (installed as runner-setup.sh)
 src/
   bin.ts cli.ts          entry and dispatch            exec.ts     the one process and HTTP helper (injectable)
   ports.ts               port types                    binding.ts  load and validate the binding
   install.ts             init, validate, doctor        status.ts   status (section 10)
-  board/                 github-issues.ts local.ts index.ts
+  board/                 github-issues.ts local.ts index.ts page.ts outbox.ts
   forge/                 github.ts flow.ts util.ts index.ts
   vcs/                   git.ts index.ts
   gates.ts               the gates                     comments.ts the comment kinds (section 11.1)

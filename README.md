@@ -1,6 +1,6 @@
 # agentic-sdlc
 
-> **0.1 (early).** Interfaces may change before 1.0, and no full cycle has run yet on a real
+> **0.2 (early).** Interfaces may change before 1.0, and no full cycle has run yet on a real
 > repository in a cloud routine. Try it on a sandbox repo first.
 
 agentic-sdlc delivers a product for you with Claude Code agents, using your GitHub issues as the

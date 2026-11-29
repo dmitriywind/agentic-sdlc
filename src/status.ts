@@ -20,7 +20,7 @@ type Person = { step: string; where: string; text?: string; verified: boolean | 
  * null when it cannot (a forge app, a scheduler or a connector outside the repo's API). One forge (GitHub), one runtime
  * (a Claude cloud routine): the mechanism knows both, the skills name neither.
  */
-export function personSteps(b: Binding, trunkLines: string[], warnings: string[]): Person[] {
+export function personSteps(b: Binding, trunkLines: string[]): Person[] {
   const repo = String(b.forge?.options?.repo ?? b.board?.options?.repo ?? '<owner>/<repo>');
   const out: Person[] = [
     { step: 'Install the Claude GitHub App on the repo', where: `https://github.com/apps/claude/installations/new (pick ${repo} only)`, verified: null },
@@ -96,7 +96,7 @@ export const cli: PortCli = async (argv, ctx) => {
   warnings.push(...bindingWarnings(b), ...pathWarnings(ctx.root, b));
   const open = unresolved(b);
   const base = { installed: true, problems: problems.filter((p) => !/ is unresolved: /.test(p)), unresolved: open, missing: missingKeys(ctx.root), warnings };
-  if (problems.length) { print({ ...base, ok: false, person: personSteps(b, [], warnings) }); return 1; }
+  if (problems.length) { print({ ...base, ok: false, person: personSteps(b, []) }); return 1; }
 
   const c = { ...ctx, binding: b };
   const broken: string[] = [];
@@ -116,7 +116,7 @@ export const cli: PortCli = async (argv, ctx) => {
 
   const live = await liveStatus({ b, root: ctx.root, board, forge, crs, classOf, head: () => headSha(c) });
   broken.push(...live.broken);
-  const person = personSteps(b, forge ? trunkProtection(b, ctx) : [], warnings).filter((p) => p.verified !== true);
+  const person = personSteps(b, forge ? trunkProtection(b, ctx) : []).filter((p) => p.verified !== true);
   print({ ...base, ok: !broken.length, waiting: live.waiting, cycle: live.cycle, heartbeat: live.heartbeat, broken, person });
   return broken.length ? 1 : 0;
 };

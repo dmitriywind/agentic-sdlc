@@ -256,7 +256,6 @@ export interface Binding {
     later_milestone?: string;
     /** The URL of the published board page (`board page`); status shows it. */
     page?: string;
-    views?: string[];
     signal_streams: string[];
     /** Many repos on one board: this repo's tickets carry `label`; `home` also takes items with no label of its prefix. Unset: one repo. */
     scope?: { label: string; home?: boolean; repos?: string[] };
@@ -326,7 +325,7 @@ export interface Binding {
     every_cycles: number;
     min_evidence_runs: number;
     bench_size: number;
-    auto_merge_classes: ('tuning' | 'guardrail')[];
+    auto_merge_classes: 'tuning'[];
     judge_tier: 'fast' | 'balanced' | 'deep';
     /** bench compare needs this many shared cases (default 20). */
     bench_min_cases?: number;

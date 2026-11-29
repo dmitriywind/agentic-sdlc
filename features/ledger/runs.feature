@@ -1,4 +1,4 @@
-# Source: src/ledger.ts "readLedger", "readRuns", "flattenRuns", "pickRescores"; references/architecture.md "6. The self-improvement loop"
+# Source: src/ledger.ts "readLedger", "flattenRuns", "pickRescores"; references/architecture.md "6. The self-improvement loop"
 @cli:ledger
 Feature: The runs of the ledger
   The runs of every cycle are rows in the heartbeat comments of the heartbeat ticket. `agentic-sdlc ledger runs` reads
