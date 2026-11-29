@@ -1,20 +1,19 @@
 // The MCP server, driven in-process one JSON-RPC message at a time against the scenario's project (a local board).
-// State on w.state: allow (the Set of guarded tools --allow named), replies (every reply of the scenario, null for no reply), tools (the last tools/list).
+// State on w.state: replies (every reply of the scenario, null for no reply), tools (the last tools/list).
 import assert from 'node:assert/strict';
-import { allowList, handle } from '../../src/mcp.ts';
+import { handle } from '../../src/mcp.ts';
 import { Given, When, Then, type DataTable } from '../support/steps.ts';
 import type { World } from '../support/world.ts';
 
 const M = 'io.modelcontextprotocol/';
 type Obj = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const allow = (w: World): Set<string> => (w.state.allow ??= new Set<string>());
 const replies = (w: World): Obj[] => (w.state.replies ??= []);
 const reply = (w: World): Obj => { const r = replies(w).at(-1); assert.notEqual(r, undefined, 'the client has sent nothing'); return r; };
 const meta = (version = '2026-07-28') => ({ _meta: { [`${M}protocolVersion`]: version, [`${M}clientCapabilities`]: {}, [`${M}clientInfo`]: { name: 't', version: '1' } } });
 
 async function send(w: World, msg: Obj) {
-  const r = await handle(msg, w.adapterContext(), allow(w));
+  const r = await handle(msg, w.adapterContext());
   replies(w).push(r);
   if (msg.method === 'tools/list' && r && (r as Obj).result?.tools) w.state.tools = (r as Obj).result.tools;
 }
@@ -23,8 +22,6 @@ const json = (text: string): Obj => JSON.parse(text);
 const text = (v: unknown) => (v === undefined ? undefined : Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v));
 const at = (root: Obj, path: string) => { let v = root; for (const k of path.split('.')) v = v?.[k]; return v; };
 
-// ---- Given: how the server is started ----
-Given('the server is started with --allow {string}', (w, arg: string) => { w.state.allow = allowList(arg); });
 
 // ---- When: the client speaks ----
 When('the client sends {string}', async (w, method: string) => send(w, rpc(method, undefined)));
@@ -46,7 +43,7 @@ Then('reply {int} is empty', (w, n: number) => assert.deepEqual(replies(w)[n - 1
 Then('reply {int} has no reply', (w, n: number) => assert.equal(replies(w)[n - 1], null));
 Then('the server carries its name in the _meta of the reply', (w) => assert.equal(reply(w).result._meta[`${M}serverInfo`].name, 'agentic-sdlc'));
 Then('the server answers with the same tool names as the legacy shape', async (w) => {
-  const legacy = (await handle(rpc('tools/list', undefined), w.adapterContext(), allow(w))) as Obj;
+  const legacy = (await handle(rpc('tools/list', undefined), w.adapterContext())) as Obj;
   assert.deepEqual(reply(w).result.tools.map((t: Obj) => t.name), legacy.result.tools.map((t: Obj) => t.name));
 });
 Then('every listed tool has an object input schema', (w) => { for (const t of reply(w).result.tools) assert.equal(t.inputSchema.type, 'object', t.name); });

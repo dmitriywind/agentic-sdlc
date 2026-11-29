@@ -1,7 +1,7 @@
-# Source: hooks/guard.mjs, hooks/hooks.json, templates/gates/hooks/pre-push
+# Source: hooks/guard.mjs, hooks/hooks.json
 @cli:guard
 Feature: Push guard
-  A hook runs before each tool call of an agent. It blocks pushes to the trunk and statuses by an agent,
+  A hook runs before each tool call of an agent. It blocks pushes to the trunk and the approval label by an agent,
   so that every change reaches the trunk through a CR and a review. The hook exits 2 to block a call and
   0 to allow it. The trunk named in the binding of the checkout decides what a push to the trunk is.
 
@@ -85,23 +85,11 @@ Feature: Push guard
         | git -c alias.p=push p origin main |
         | echo $(git push origin main)      |
 
-  Rule: Nobody posts a status, unless the runner opts in
+  Rule: The hook entry for MCP tools covers the label tools of the plugin and of a manual install
 
-    Scenario Outline: forge status and the MCP tool follow the opt-in
-      Given the environment sets "AGENTIC_SDLC_ALLOW_STATUS" to "<value>"
-      When the agent <call>
-      Then the command is <verdict>
-
-      Examples:
-        | value | call                                                  | verdict |
-        |       | runs "agentic-sdlc forge status abc --state success"  | blocked |
-        | 1     | runs "agentic-sdlc forge status abc --state success"  | allowed |
-        |       | calls the MCP tool "mcp__agentic-sdlc__forge_status"  | blocked |
-        | 1     | calls the MCP tool "mcp__agentic-sdlc__forge_status"  | allowed |
-
-    Scenario: The hook entry for MCP tools covers the forge tools of the plugin and of a manual install
-      Then the hook entry that matches MCP tools matches "mcp__plugin_agentic-sdlc_agentic-sdlc__forge_status"
-      And the hook entry that matches MCP tools matches "mcp__agentic-sdlc__forge_status"
+    Scenario: The label tools are guarded
+      Then the hook entry that matches MCP tools matches "mcp__plugin_agentic-sdlc_agentic-sdlc__forge_label"
+      And the hook entry that matches MCP tools matches "mcp__agentic-sdlc__forge_label"
       And the hook entry that matches MCP tools matches "mcp__agentic-sdlc__board_label"
 
   Rule: No agent writes the approval label
@@ -115,9 +103,14 @@ Feature: Push guard
       Examples:
         | call                                                                                            | verdict |
         | runs "agentic-sdlc board label 7 add approved"                                                  | blocked |
+        | runs "agentic-sdlc forge label 7 add approved"                                                  | blocked |
+        | runs "agentic-sdlc forge label 7 remove approved"                                               | allowed |
+        | runs "agentic-sdlc forge label 7 add rework"                                                    | allowed |
         | runs "gh pr edit 7 --add-label approved"                                                        | blocked |
         | runs "gh api repos/o/r/issues/7/labels -f labels[]=approved"                                    | blocked |
         | calls the MCP tool "mcp__agentic-sdlc__board_label" with '{"id":"7","op":"add","label":"Approved"}' | blocked |
+        | calls the MCP tool "mcp__agentic-sdlc__forge_label" with '{"n":"7","op":"add","label":"approved"}' | blocked |
+        | calls the MCP tool "mcp__agentic-sdlc__forge_label" with '{"n":"7","op":"add","label":"rework"}' | allowed |
         | calls the MCP tool "mcp__agentic-sdlc__board_label" with '{"id":"7","op":"add","label":"bug"}' | allowed |
 
     Scenario: The approval label is the one the binding names
@@ -147,7 +140,7 @@ Feature: Push guard
         | agentic-sdlc forge view 3 && npm test      | blocked |
         | x=agentic-sdlc; $x forge view 3            | blocked |
         | ../.agents/bin/agentic-sdlc forge view 3   | blocked |
-        | agentic-sdlc forge status abc --state success | blocked |
+        | agentic-sdlc forge label 3 add approved    | blocked |
 
   Rule: Other agents and ordinary commands are not restricted
 
@@ -167,27 +160,3 @@ Feature: Push guard
       When the hook receives the input "not json {"
       Then the command is allowed
       And every hook entry blocks the call when the hook fails
-
-  Rule: The pre-push hook checks the branch names being pushed
-
-    Background:
-      Given the checkout "work" has the binding file:
-        """
-        vcs:
-          trunk: main
-          change_pattern: "<ticket>-<name>"
-          factory_change_pattern: "factory/<name>"
-        """
-
-    Scenario Outline: A branch is pushed only if it follows a binding pattern
-      When git hands the pre-push hook of the checkout "work" these lines:
-        """
-        <line>
-        """
-      Then the exit code is <code>
-
-      Examples:
-        | line                                             | code |
-        | refs/heads/12-fix-x SHA refs/heads/12-fix-x ZERO | 0    |
-        | refs/heads/wip SHA refs/heads/wip ZERO           | 1    |
-        | (delete) ZERO refs/heads/wip SHA                 | 0    |

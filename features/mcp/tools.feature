@@ -40,8 +40,8 @@ Feature: Every port verb is an MCP tool
       And the binding sets "forge.options.repo" to "o/r"
       And GitHub holds the open CR 5 at the head "abc1234" for the server
 
-    Scenario: With one identity the report is posted and CI posts the status
+    Scenario: The report is posted as a comment
       When the client calls the tool "forge_verdict" with '{"n":"5","pass":true,"body":"report\n"}'
       Then the tool result is not an error
-      And the structured content "status" is "ci"
+      And the structured content "verdict" is "PASS"
       And a call includes "issues/5/comments"

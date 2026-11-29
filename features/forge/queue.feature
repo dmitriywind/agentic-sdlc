@@ -1,10 +1,10 @@
-# Source: src/forge/flow.ts "nextAction", "signalOfHead", "queue"; references/architecture.md section 3.2 "queue"
+# Source: src/forge/flow.ts "nextAction", "signalOfHead", "queue", "approved"; references/architecture.md section 3.2 "queue"
 @cli:forge
 Feature: forge queue gives every open CR its one next action
   `forge queue` owns the CR decisions the skills only obey. For each open CR it names the one action the process must
   take: escalate, rework, review, sync, land or wait. The first rule that matches wins, in that order. Only comments
-  by the binding's bots and owners count; a stranger's verdict or note is ignored. A check named by
-  forge.review_check_name or human-approval never counts as red, pending or missing here.
+  by the binding's bots and owners count; a stranger's verdict or note is ignored. The approval label is not weighed
+  by the action (`forge land` blocks on it); it only releases a held ticket, and only while it is fresh.
 
   Rule: escalate when rework has reached its cap or a required check is stuck
 
@@ -73,7 +73,6 @@ Feature: forge queue gives every open CR its one next action
       Examples:
         | rule                                            | cr                            | checks                                                      | comments                                                                           |
         | a pass for the head                             | ready                         |                                                             | bot: pass for h1, 1m ago                                                           |
-        | review and human-approval never stall           | ready, pushed 120 minutes ago | ci=success, human-approval=pending, review=pending          | bot: pass for h1, 1m ago                                                           |
         | at the cap, a pass for the head still lands     | ready                         |                                                             | bot: fail for a, 30m ago; bot: fail for b, 20m ago; bot: fail for c, 10m ago; bot: pass for h1, 1m ago |
 
   Rule: wait on anything else
@@ -101,36 +100,40 @@ Feature: forge queue gives every open CR its one next action
         | bot: note for h1, 9m ago saying Signal 5; bot: note for h1, 1m ago saying fixed in the diff | none | the newest note decides  |
         | mallory: note for h1, 1m ago saying Signal 5                                       | none    | a stranger                    |
 
-  Rule: A held ticket is released by an approval alone
+  Rule: A held ticket is released by a fresh approval alone
 
-    Scenario Outline: A held ticket whose CR waits only to land, with its human approval given, is released
+    Scenario Outline: A held ticket whose CR waits only to land, with the approval label applied after the push, is released
       Given the approval class of every CR is "product-full", owned by "po"
-      And the ticket "<held>" is held
+      And the ticket "12" is held
       And these CRs are open:
-        | n | cr    | checks                                | comments                 |
-        | 5 | ready | ci=success, human-approval=<approval> | bot: pass for h1, 1m ago |
+        | n | cr    | checks     | comments                 |
+        | 5 | ready | ci=success | bot: pass for h1, 1m ago |
+      And the approval label was applied <ago> minutes ago on the CR "5"
       When the queue is read
-      Then the queue row of the CR "5" is held "<is held>" and released "<released>"
+      Then the queue row of the CR "5" is held "true" and released "<released>"
 
       Examples:
-        | held | approval | is held | released | why                                |
-        | 12   | success  | true    | true     | the approval is given              |
+        | ago | released | why                                    |
+        | 2   | true     | the approval came after the head       |
+        | 10  | false    | a stale approval is absent             |
 
     Scenario: A held ticket is not released while its CR needs rework
       Given the approval class of every CR is "product-full", owned by "po"
       And the ticket "12" is held
       And these CRs are open:
-        | n | cr    | checks                             | comments                 |
-        | 5 | ready | ci=failure, human-approval=success | bot: pass for h1, 1m ago |
+        | n | cr    | checks     | comments                 |
+        | 5 | ready | ci=failure | bot: pass for h1, 1m ago |
+      And the approval label was applied 2 minutes ago on the CR "5"
       When the queue is read
       Then the queue row of the CR "5" is held "true" and released "false"
 
-    Scenario: A class that needs no human is never released by an approval
+    Scenario: A lane that needs no human is never released by an approval
       Given the approval class of every CR is "product-fast"
       And the ticket "12" is held
       And these CRs are open:
-        | n | cr    | checks                 | comments                 |
-        | 5 | ready | human-approval=success | bot: pass for h1, 1m ago |
+        | n | cr    | checks     | comments                 |
+        | 5 | ready | ci=success | bot: pass for h1, 1m ago |
+      And the approval label was applied 2 minutes ago on the CR "5"
       When the queue is read
       Then the queue row of the CR "5" is held "true" and released "false"
 
@@ -160,10 +163,10 @@ Feature: forge queue gives every open CR its one next action
         | 7 | 12     | product-full | wait   | 1       | 1 minutes ago    |
         | 8 | 12     | product-full | rework | 1       | 1 minutes ago    |
 
-    Scenario: A CR whose class cannot be decided is a guardrail
+    Scenario: A CR whose lane cannot be decided is the full lane
       Given these CRs are open:
         | n | cr    | checks | comments |
         | 5 | ready |        |          |
       And the approval class of a CR cannot be decided
       When the queue is read
-      Then the class of the first queue row is "guardrail"
+      Then the class of the first queue row is "product-full"
