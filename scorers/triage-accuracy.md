@@ -1,6 +1,6 @@
 ---
 name: triage-accuracy
-applies_to: [plan/triage]
+applies_to: [intake/triage]
 scale: pass-fail
 ---
 

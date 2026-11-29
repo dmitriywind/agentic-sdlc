@@ -1,21 +1,23 @@
 # Statuses and Shipped
 
-Follow the [contract](contract.md). The statuses are `board.statuses`.
+Follow the [contract](contract.md). The statuses are `board.statuses`. The status lives in the
+ticket's own state; GitHub's own events move a ticket in the end: a merged CR with `Closes <id>`
+closes the issue, which reads as Done.
 
 ## Statuses
 
 | Status | Meaning | Exit | Moved in by |
 |---|---|---|---|
-| Ideas | A concept or a snoozed signal, not committed. | A human accepts (Backlog) or rejects (Cancelled). | `plan/triage` places; humans move |
-| Signals | Raw input with one `signal:<stream>` label and a redacted evidence bundle. | One decision: Ideas, Backlog or Cancelled. | intake; the gate that files a Signal for a red trunk or release run, and gate `shipped`; `plan/triage` for an unboarded `signal:` ticket |
-| Backlog | Accepted; to be groomed and shaped. | Ready, once shaped. | `plan/triage`, `plan/groom`, `plan/shape` (children), any step that sends a ticket back, the Product owner |
-| Ready | The build queue: one deliverable within the size limit, criteria, lane and spec set. | `build` claims it. | `plan/shape` |
-| In progress | Built on one change line. | A draft CR closing it, fast check green. | `build` |
-| In review | An open CR closes it. | Merged to the trunk. | `build` |
-| Done | Merged to the trunk; where it runs is Shipped. | End. A later failure never moves it. | gate `merged`; gate `shipped` when a deploy reports first; `plan/groom` for an initiative |
-| Cancelled | Rejected, superseded, will not fix; closed as not planned. | End. | `plan/triage`, `plan/groom`, `plan/shape`, the Product owner |
+| Ideas | An improvement of the factory from `learn/propose`, with its evidence. | The owner labels it `approved` (Backlog) or closes it. | `learn/propose` |
+| Signals | A problem to triage: label `signal`, a `source`, a redacted evidence bundle. | One decision: Backlog, Ideas or Cancelled. | monitoring, a person, `gate signal`, the stewards, `build/feedback` |
+| Backlog | Accepted; to be groomed and shaped. A plain issue the owner opens starts here. | Ready, once shaped. | `intake/triage`, `plan/groom`, `plan/shape` (children), any step that sends a ticket back, the Product owner |
+| Ready | The build queue: one deliverable within the size limit, criteria, lane and spec set. | `build/build` claims it. | `plan/shape` |
+| In progress | Built on one change line. | A draft CR closing it, verified. | `build/build` |
+| In review | An open CR closes it. | Merged to the trunk. | `build/open-pr` |
+| Done | The CR merged and the issue closed as completed; where it runs is Shipped. | End. A later failure never moves it. | GitHub, on merge; `plan/groom` for an initiative |
+| Cancelled | Rejected, superseded, will not fix; closed as not planned. | End. | `intake/triage`, `plan/groom`, `plan/shape`, the Product owner |
 
-A failure never moves a Done ticket: a deploy or release failure opens a new Signal, and the fix is
+A failure never moves a Done ticket: a failed deploy opens a new Signal (`steward/*`), and the fix is
 a new ticket. Going back is the contract's Send back: to Backlog when the spec or scope is wrong, to
 In progress for rework.
 
@@ -27,12 +29,10 @@ steps only read it.
 
 ## Shipped
 
-- **Shipped** is where the product runs. Its options derive from `product.environments`: Not
-  shipped, `On <env>` per environment, and In release before the last one.
-- Gate `merged` writes Not shipped when the field is empty; gate `shipped` writes `On <env>` after a
-  green deploy (or publish); `ship` writes In release at the cut. `product.delivery: continuous` has
-  no In release.
-- A rollback reported to gate `shipped` steps the tickets not in the running revision back one
-  environment. A release failure returns its tickets to On <the environment before the last> (Not
-  shipped with one environment), clears the Release Version, and opens a held Signal when the last
-  environment failed. The Status never changes.
+- **Shipped** is where the product runs: Not shipped, `On <env>` per `product.environments`, and In
+  release before the last one.
+- `agentic-sdlc steward <env>` writes `On <env>` on the Done tickets merged at or before the newest
+  successful deployment of that environment; `ship/cut` writes In release at the cut. Shipped never
+  goes down.
+- A failed newest deployment files a Signal (`source: deploy`, `env: <env>`); the tickets keep their
+  Shipped value.
