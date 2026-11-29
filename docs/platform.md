@@ -16,7 +16,7 @@ required check is green. No rule can block that merge, so the review is the last
 warns.
 
 **Admin bypass.** The shipped trunk ruleset lets repo admins bypass in a pull request. The routine
-pushes and merges as you, the admin, so the ruleset limits what reaches the main branch only as far as
+pushes and merges as you, the admin, so the ruleset limits what reaches the trunk only as far as
 the agent stays inside its tools. That is also how you merge a factory change by hand when no other
 account can approve it.
 
@@ -37,12 +37,12 @@ JSON label list (for example `["self-hosted","code"]`). Unset, jobs run on `ubun
 - Register runners with `--ephemeral` where you can, so no job sees the previous one's workspace.
 
 **Release lines** (`product.delivery: release-line` only). Create the Environment `agentic-release`
-with yourself as required reviewer and deployment branches limited to the main branch, and store
+with yourself as required reviewer and deployment branches limited to the trunk, and store
 `AGENTIC_RELEASE_TOKEN` there: the release bot, a bypass actor of `.github/rulesets/release.json`. A
 required reviewer on a private repo needs GitHub Enterprise, so below it the go-ahead is not enforced.
 
 **A separate review account** (`profile: organization`). Create the Environment `agentic-review`
-(deployment branches: the main branch, `gh-readonly-queue/<trunk>/*` and the release line glob) and
+(deployment branches: the trunk, `gh-readonly-queue/<trunk>/*` and the release line glob) and
 store `AGENTIC_REVIEW_TOKEN` there only. Give the implementer a fine-grained `AGENTIC_FORGE_TOKEN` with
 "Commit statuses: no access" and no admin or bypass right; `doctor` warns on a classic token with
 `repo` or `repo:status`. Pin `review` and `human-approval` in the ruleset to the review app when it is

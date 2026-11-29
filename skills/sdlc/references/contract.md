@@ -87,7 +87,9 @@ Every wait in the process, with the binding key that bounds it. No step uses ano
   --only-from <found>`). When the move is refused, stop with the done line.
 - **Send back.** Moving a ticket back to Backlog or In progress is always: (1) `forge draft <n>`
   when an open CR closes it; (2) `board move <id> <Backlog|"In progress"> --only-from <found>`; (3)
-  the reason in the done line. Cancelled is the same, then `board close <id> --reason not_planned`.
+  the reason in the done line. Cancelled is the same, but only for plan/triage, plan/groom,
+  plan/shape and the Product owner, then `board close <id> --reason not_planned`; any other step
+  escalates.
 - **Held.** A held ticket keeps its Status. Skip it: never move, reorder or dispatch it. Only gate
   `merged` moves it (to Done; the label stays). `board release` is the only release; the navigator
   runs it once an owner replied.

@@ -5,7 +5,7 @@ Install at: claude.ai/code/routines, or `/schedule` in Claude Code. The task bel
 Usage: scheduled runs draw the same subscription usage as interactive work, and are rejected at the subscription usage limit unless usage credits are on. The shortest schedule interval is 1 hour; pick a minute off the hour (for example `7 */2 * * *`), since on-the-hour starts can be late.
 Silent stops: the task turns off after 72 h without a GitHub connection, and a run row that says "Succeeded" does not prove work was done. Neither writes a heartbeat, so install the dead-man workflow (`agentic-sdlc-dead-man.yml`, installed by `init`).
 Skills: a cloud session loads no repo plugin, only `.claude/skills/`. Install with
-the package's `init --harness claude --no-plugin` (`npx --yes --allow-git=root github:dmitriywind/agentic-sdlc#v<version> init ...`) and commit `.claude/skills/`, `.claude/agents/`, `.claude/settings.json` (the guard hook), `.agents/hooks/guard.mjs` and `.mcp.json`.
+the package's `init --no-plugin` (`npx --yes --allow-git=root github:dmitriywind/agentic-sdlc#v<version> init ...`); the setup skill's install PR commits `.claude/skills/`, `.claude/agents/`, `.claude/settings.json` (the guard hook), `.agents/hooks/guard.mjs` and `.mcp.json`.
 Board: the GitHub proxy refuses GraphQL and every `orgs/*` and `users/*` route; the `github-issues` board is reached
 through `repos/{owner}/{repo}/...` only, with the session's own GitHub auth.
 Verify: Docker is available in a cloud session. A foreground command waits 2 minutes by default, up to 10, then can continue in the
@@ -15,7 +15,7 @@ Toolchains: Node, Python, Java, Go, Rust, PostgreSQL and Redis are pre-installed
 Draft and merge: on a private repo on GitHub Free a draft CR is a PR with the `draft` label, and `forge automerge`
 merges directly once every `forge.required_checks` entry is green; no gate blocks that merge.
 Secrets: none for the model. The repo needs the Claude GitHub App or `/web-setup`; the session's `GH_TOKEN` is a placeholder the proxy replaces.
-Models: set the binding's `models` to Claude ids, for example Sonnet for `fast` and `balanced`, Opus for `deep`.
+Models: `models.fast` is the routine's model; the default is Sonnet.
 One identity (`forge.review_identity` empty, the default): one routine, one cloud environment. The routine acts as your
 GitHub account, and the cycle runs review/review itself.
 - environment: AGENTIC_SDLC_UNATTENDED=1. No forge or board token: the proxy is the GitHub login.
@@ -38,7 +38,7 @@ Two identities (`forge.review_identity` set): two routines, two cloud environmen
 
 ## Environment setup script
 The committed `.mcp.json` starts the MCP server through `.agents/bin/agentic-sdlc`, which installs the pinned CLI on first use.
-Save this as the environment's setup script, so that install is done before the session starts
+Save this as the environment's setup script (separate from `.agents/runner-setup.sh`; it installs the CLI pin only), so that install is done before the session starts
 (Settings > Environment > Setup script). It runs as root, from the directory that holds the repo checkouts, before the
 session starts, and cannot read the environment's secrets, so it installs only; `.agents/runner-setup.sh` also runs
 `doctor`, which needs the tokens, so a cloud setup script never runs it (every other runtime does). Replace `<repo>` with the checkout's directory name.
@@ -47,11 +47,10 @@ session starts, and cannot read the environment's secrets, so it installs only; 
 if [ -d <repo> ]; then
   cd <repo>
   .agents/bin/agentic-sdlc validate || true   # installs the CLI pinned in .agents/cli.json
+  # add your commands.install line here if fast_check needs project dependencies
 fi
 ```
 
 The setup script is cached only when it finishes in about 5 minutes; a longer one runs on every session.
 The pin is `.agents/cli.json` (`init` writes it). The install fetches the package from github.com through npm, so
 the environment's network must reach github.com and the npm registry.
-Unproved: this has not been run in a cloud session. Still open: confirm that the MCP server connects in the session
-after this script, and that the script's result is cached across sessions.

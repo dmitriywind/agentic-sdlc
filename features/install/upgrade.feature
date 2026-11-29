@@ -56,10 +56,11 @@ Feature: Init upgrades an install
     Scenario: A file with no lock entry at the hash of a released version, CRLF or not, follows the package
       Given I run the install command "init"
       And the install lock is emptied
+      And the package file "templates/runner/cycle-prompt.md" holds "new prompt\n"
       And the package lists "old prompt\n" as a released version of "templates/runner/cycle-prompt.md"
       And the project has the file ".agents/cycle-prompt.md" holding "old prompt\r\n"
       When I run the install command "init"
-      Then the installed file ".agents/cycle-prompt.md" holds "cycle-prompt.md"
+      Then the installed file ".agents/cycle-prompt.md" holds "new prompt\n"
       And the output has the line "updated .agents/cycle-prompt.md"
 
     Scenario: A checkout with CRLF line endings is not an edit

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fresh cloud runner setup: run from the repo root (or set it as the binding's commands.setup).
+# Fresh runner setup, installed as .agents/runner-setup.sh: run from the repo root.
 # Idempotent. Add project tooling installs at the bottom.
 set -eu
 # The harness runs on the Claude subscription login. ANTHROPIC_API_KEY outranks CLAUDE_CODE_OAUTH_TOKEN and bills

@@ -96,14 +96,10 @@ Feature: Doctor checks what the gates rely on
 
   Rule: The CLI pin must parse, and the launcher must exist and run
 
-    Scenario Outline: A pin that is not a JSON object or has no sha or tag ref fails doctor
-      Given the project has the file ".agents/cli.json" holding '<pin>'
+    Scenario: A pin whose ref is not a sha or tag fails doctor
+      Given the project has the file ".agents/cli.json" holding '{"package":"p","ref":"main"}'
       When doctor checks the CLI pin
-      Then doctor line 1 matches "<line>"
-
-      Examples:
-        | pin                           | line                                    |
-        | {"package":"p","ref":"main"}  | ^fail cli pin: ref 'main'               |
+      Then doctor line 1 matches "^fail cli pin: ref 'main'"
 
   Rule: A failed probe says why and shows no secret
 

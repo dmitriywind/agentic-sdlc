@@ -39,8 +39,8 @@ step 1 skips the ticket, and step 2 grades the CR's stated target, cause and pro
    with a pass (bugs, security or compliance) and a severity; the step 3 lines; the hunt; the checks
    read and the head. Important: a criterion NOT DONE or PARTIAL; DEVIATED unless the spec was
    updated to match (then DONE); any bug, security, privacy or compliance finding; any risk the
-   spec's risks and rollback do not list (it also promotes the Lane). Nit: everything else, at most
-   5, and every hunt line that is not a bug; a Nit never blocks a pass. Then `forge verdict <n>
+   spec's risks and rollback do not list (this also promotes the Lane). Nit: everything else, at most
+   5 (beyond five Nits, keep the five that matter most and drop the rest), and every hunt line that is not a bug; a Nit never blocks a pass. Then `forge verdict <n>
    --pass|--fail --body-file <f>`: pass when every criterion is DONE, no Important finding is open
    and step 4 was green. On exit 1 naming an Access problem, escalate (Access) and stop. Done when
    the output shows the verdict.

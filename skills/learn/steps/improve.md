@@ -1,11 +1,12 @@
 # Improve the factory
 
 Follow the [contract](../../sdlc/references/contract.md). It is the only step that proposes a new
-rule. Its output is one draft factory CR, or one heartbeat line saying why there is none.
+rule. Its output is one draft factory CR, or one heartbeat line saying why there is none. Every stop in steps 1, 4 and 7 still runs step 9: post
+the heartbeat with `learning: <reason>` and nothing else changed, then stop.
 
-1. **Due.** `ledger summary`. Done when `learning.due` is true or the Factory owner asked; otherwise
+1. **Due.** `ledger summary`. Done when summary `learning.due` is true or the Factory owner asked; otherwise
    write `learning: not due` and stop.
-2. **Last proposal.** Read `learning.lastProposal` from the last trusted heartbeat. While it is
+2. **Last proposal.** Read heartbeat `learning.lastProposal` from the last trusted heartbeat. While it is
    `open`, propose nothing new: read its CR (`forge view <n>`) and set it to `merged`, `rejected`
    (a fail verdict, or an owner declined) or `closed` (closed unmerged). Done when no proposal is
    open.
@@ -13,7 +14,7 @@ rule. Its output is one draft factory CR, or one heartbeat line saying why there
    by normalised error, each with its run count and tickets), the stats per step, model, executor
    and scorer, and the time and quality trends. `unscorable` runs are in no cluster and no count; a
    scorer unscorable on most of its runs is itself a finding.
-4. **Target.** The cluster with the most runs, at least `learning.min_evidence_runs`, with the same
+4. **Target.** The cluster with the most runs, at least binding `learning.min_evidence_runs`, with the same
    mistake on at least two tickets: "`<scorer>` failed N times across M tickets in `<step>`", or
    "`<error>` N times across M tickets". A cost target counts too: a step whose cheaper tier or
    another executor may hold its pass rate; for a `models` target read `bench report --suite <s>`

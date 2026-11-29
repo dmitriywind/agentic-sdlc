@@ -55,17 +55,13 @@ Feature: Init installs the factory
       And the installed file ".agents/binding.yml" sets "forge.options.review_token_env" to "AGENTIC_REVIEW_TOKEN"
       And the installed file ".github/rulesets/trunk.json" sets "rules.type=pull_request.parameters.required_approving_review_count" to "1"
 
-    Scenario Outline: The individual profiles start with one identity, no approving review, and every check pinned to Actions
-      When I run the install command "init --profile <profile>"
+    Scenario: The individual profile starts with one identity, no approving review, and every check pinned to Actions
+      When I run the install command "init --profile individual"
       Then the exit code is 0
-      And the installed file ".agents/binding.yml" sets "profile" to "<profile>"
+      And the installed file ".agents/binding.yml" sets "profile" to "individual"
       And the installed file ".agents/binding.yml" sets no "forge.review_identity"
       And the installed file ".github/rulesets/trunk.json" sets "rules.type=pull_request.parameters.required_approving_review_count" to "0"
       And every value at "rules.type=required_status_checks.parameters.required_status_checks.*.integration_id" in the installed file ".github/rulesets/trunk.json" is "15368"
-
-      Examples:
-        | profile        |
-        | individual     |
 
   Rule: Init for Claude Code writes tier subagents and one import of AGENTS.md
 
