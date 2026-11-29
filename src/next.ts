@@ -16,7 +16,7 @@ type Cond = { [k: string]: unknown; not?: Cond };
 type Row = Cond & { step?: string; group?: string };
 type Action = { step?: string; group?: string; no_ticket?: boolean; by_person?: string };
 type Sort = string | { label: string };
-type Group = { name: string; step?: string; from?: 'learning-due' | 'every-run'; scope?: string[]; sort?: Sort[]; cap?: unknown; fill?: { status: string; to: unknown } };
+type Group = { name: string; step?: string; from?: 'learning-due' | 'every-run'; min_envs?: number; scope?: string[]; sort?: Sort[]; cap?: unknown; fill?: { status: string; to: unknown } };
 type Guard = { step: string; trigger: string; no_ticket?: string };
 export interface Routes { tickets: Row[]; crs: Record<string, Action>; groups: Group[]; navigator: string[]; guards?: { over_budget?: Guard; repeat?: Guard } }
 
@@ -199,6 +199,7 @@ export async function next(d: NextDeps): Promise<NextResult> {
   const ordered: Work[] = [];
   for (const g of routes.groups) {
     if (g.scope && !g.scope.includes(scope ?? 'cycle')) continue; // the group's work belongs to other tasks
+    if (g.min_envs && (b.product?.environments?.length ?? 0) < g.min_envs) continue; // staging is for the first of two or more environments
     let list: Work[] = g.from === 'learning-due' ? (learning.due ? [{ step: g.step!, reason: 'learning.due' }] : [])
       : g.from === 'every-run' ? [{ step: g.step!, reason: 'every run' }]
         : [...(groups.get(g.name) ?? [])];

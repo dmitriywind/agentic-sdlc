@@ -11,6 +11,8 @@ import { ghRetry } from '../exec.ts';
 
 const LOGICAL: LogicalField[] = ['size', 'priority', 'lane', 'shipped', 'release_version', 'kind', 'source', 'env'];
 const PAGE = 100;
+/** The 0.2 label prefixes and the state-line field each moved to. */
+const OLD: Record<string, string> = { status: 'status', size: 'size', priority: 'priority', lane: 'lane', shipped: 'shipped', release_version: 'release_version', signal: 'source', env: 'env' };
 export const HEARTBEAT = { title: 'agentic-sdlc heartbeat', body: 'agentic-sdlc heartbeat comments. Not a ticket.' };
 
 const STATE = /\n*<!-- agentic-sdlc:state (\{.*?\}) -->[ \t]*/g;
@@ -91,14 +93,39 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
     const i = await issue(id);
     const cur = statusOf(i);
     if (onlyFrom && cur !== onlyFrom) throw new MovedError(id, onlyFrom, cur);
+    // A done status closes the issue (Cancelled: not planned), a closed issue moved to an open status reopens it.
+    const closes = done.includes(status) ? { state: 'closed', state_reason: status === 'Cancelled' ? 'not_planned' : 'completed' } : i.state === 'closed' ? { state: 'open' } : {};
     // GitHub has no compare-and-swap: a writer between this read and the write is not detected.
-    await store(i, { status, since: new Date().toISOString() }, extra);
+    await store(i, { status, since: new Date().toISOString() }, { ...closes, ...extra });
     return get(id);
   };
   const milestone = async (title: string) => {
     const m = (await all('milestones?state=all')).find((x) => x.title === title);
     if (!m) throw new Error(`${repo} has no milestone '${title}'`);
     return m.number as number;
+  };
+
+  /** 0.2 kept status and fields in labels. Moves them into the state line (never over a value it already holds) and drops them, for every issue; the ids it changed. */
+  const migrate = async (): Promise<string[]> => {
+    const ids: string[] = [];
+    for (const i of (await all('issues?state=all')).filter((x) => !x.pull_request)) {
+      const patch: Record<string, string> = {}, st = parseState(i.body) ?? {}, keep: string[] = [];
+      let changed = false, signal = false;
+      for (const l of names(i)) {
+        const [k, ...v] = l.split(':'), val = v.join(':'), key = k.toLowerCase();
+        const to = Object.hasOwn(OLD, key) ? OLD[key] : undefined;
+        if (v.length && val && to && !(to === 'status' && i.state === 'closed')) { if (st[to] === undefined) patch[to] = val; if (key === 'signal') signal = true; changed = true; }
+        else if (v.length && val && to) changed = true; // a closed issue's status label: its close reason already says it
+        else if (!v.length && ['bug', 'feature'].includes(key)) { if (st.kind === undefined) patch.kind = key; changed = true; }
+        else keep.push(l);
+      }
+      if (!changed) continue;
+      if (st.since === undefined) patch.since = new Date().toISOString();
+      if (signal && !keep.some((l) => l.toLowerCase() === signalLabel)) keep.push(lab?.signal ?? 'signal');
+      await store(i, patch, { labels: keep });
+      ids.push(String(i.number));
+    }
+    return ids;
   };
 
   const toMilestone = (m: any): Milestone => ({
@@ -177,13 +204,15 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
     async labels() { return (await all('labels')).map((l) => String(l.name)); },
     async bootstrap(ls, hb) {
       known = new Set((await all('labels')).map((l) => String(l.name).toLowerCase()));
-      const created = [...new Set(ls)].filter((l) => !known!.has(l.toLowerCase()));
+      const uniq = [...new Set(ls)];
+      const created = uniq.filter((l) => !known!.has(l.toLowerCase())), existing = uniq.filter((l) => known!.has(l.toLowerCase()));
       await ensureLabels(created);
-      if (!hb) return { created };
+      const migrated = await migrate();
+      if (!hb) return { created, existing, migrated };
       // The heartbeat is off the board by its title, so a second run finds it again.
       const had = (await all('issues?state=open')).find((i) => !i.pull_request && i.title === hb.title);
-      if (had) return { created, heartbeat: { id: String(had.number), created: false } };
-      return { created, heartbeat: { id: String((await api('POST', 'issues', { title: hb.title, body: hb.body, labels: [] })).number), created: true } };
+      if (had) return { created, existing, migrated, heartbeat: { id: String(had.number), created: false } };
+      return { created, existing, migrated, heartbeat: { id: String((await api('POST', 'issues', { title: hb.title, body: hb.body, labels: [] })).number), created: true } };
     },
   };
 }

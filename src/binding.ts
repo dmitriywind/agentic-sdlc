@@ -70,13 +70,6 @@ export function validateBinding(b: Binding): string[] {
   for (const k of ['product', 'operator', 'security', 'compliance']) if (x.owners?.[k] !== undefined) role(k);
   if (Array.isArray(x.owners?.bots) && !x.owners.bots.every(who)) p.push('owners.bots entries must be names, or { board, forge }');
   if (!Array.isArray(x.owners?.bots) || !x.owners.bots.length) p.push('owners.bots must list the accounts the factory runs as');
-  // A bot that is also a product owner would approve its own work: the approval label counts only from a person.
-  if (x.owners && Array.isArray(x.owners.bots)) {
-    for (const side of ['forge', 'board'] as const) {
-      const r = ownersFor(x.owners, side);
-      for (const l of r.bots) if (r.product.some((q) => q.toLowerCase() === l.toLowerCase())) p.push(`owners.bots lists '${l}' (${side}), which is also a product owner: the owner's approval must come from a person, not a bot`);
-    }
-  }
   for (const k of REQUIRED) if (x[k] === undefined || x[k] === null) p.push(`missing key: ${k}`);
   for (const port of ['board', 'forge', 'vcs'] as const) {
     const a = x[port]?.adapter;
@@ -173,6 +166,11 @@ export function bindingWarnings(b: Binding): string[] {
   if (Array.isArray(x?.forge?.required_checks) && !x.forge.required_checks.length) w.push('forge.required_checks is empty: forge land merges nothing until it names the checks the trunk ruleset requires');
   if (x?.product?.kind !== undefined) w.push('product.kind is unused; remove it');
   if (x?.board?.milestone !== undefined) w.push('board.milestone is unused; remove it');
+  // A Claude cloud task acts as the owner's own account: the normal solo setup, so a warning.
+  if (x?.owners && Array.isArray(x.owners.bots)) for (const side of ['forge', 'board'] as const) {
+    const r = ownersFor(x.owners, side);
+    for (const l of r.bots) if (r.product.some((q) => q.toLowerCase() === l.toLowerCase())) w.push(`owners.bots lists '${l}' (${side}), which is also a product owner: solo identity: an approval label cannot be told from the agent's; the guard hook is the only check`);
+  }
   const hb = String(x?.heartbeat?.ticket ?? '');
   if (['github-issues', 'local'].includes(x?.board?.adapter) && hb && !/^\d+$/.test(hb) && hintOf(hb) === undefined) w.push(`heartbeat.ticket '${hb}' is not an issue number; the ${x.board.adapter} board addresses tickets by number`);
   for (const [k, v] of REMOVED) if (v(x) !== undefined) w.push(`${k} was removed; delete it`);

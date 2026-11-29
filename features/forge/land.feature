@@ -75,6 +75,18 @@ Feature: forge land merges only when the agent-side safety holds on the head
         | bot     | blocked | a bot's label is not it     |
         | mallory | blocked | a stranger's label is not it |
 
+    Scenario: A solo owner whose login is also in owners.bots approves
+      Given the binding sets "owners.bots" to the list "bot, po"
+      And the approval label was applied 2 minutes ago on the CR "5"
+      When the CR "5" is landed
+      Then the land state is "merged"
+
+    Scenario: A GitHub App account never approves, even under an owner's login
+      Given the binding sets "owners.bots" to the list "bot, po"
+      And the label "approved" was applied by the app "po" 2 minutes ago on the CR "5"
+      When the CR "5" is landed
+      Then the land state is "blocked"
+
     Scenario: An approval from before the head was pushed is stale, so it is absent
       Given the approval label was applied 10 minutes ago on the CR "5"
       When the CR "5" is landed

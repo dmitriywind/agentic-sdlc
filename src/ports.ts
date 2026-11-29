@@ -55,7 +55,7 @@ export interface Board {
    * field labels) and, when `heartbeat` is given, the heartbeat ticket kept off every route (found again by its title).
    * Optional: a board without it needs nothing created.
    */
-  bootstrap?(labels: string[], heartbeat?: { title: string; body: string }): Promise<{ created: string[]; heartbeat?: { id: string; created: boolean } }>;
+  bootstrap?(labels: string[], heartbeat?: { title: string; body: string }): Promise<{ created: string[]; existing?: string[]; migrated?: string[]; heartbeat?: { id: string; created: boolean } }>;
 }
 
 export interface Check { name: string; state: 'pending' | 'success' | 'failure' | 'missing' }
@@ -301,7 +301,6 @@ export interface Binding {
     min_evidence_runs: number;
     bench_size: number;
     auto_merge_classes: 'tuning'[];
-    judge_tier: 'fast' | 'balanced' | 'deep';
     /** bench compare needs this many shared cases (default 20). */
     bench_min_cases?: number;
     /** bench run trials per case, and the trials compare needs (default 3). */

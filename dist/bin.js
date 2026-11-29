@@ -7443,12 +7443,6 @@ function validateBinding(b) {
   for (const k of ["product", "operator", "security", "compliance"]) if (x.owners?.[k] !== void 0) role(k);
   if (Array.isArray(x.owners?.bots) && !x.owners.bots.every(who)) p.push("owners.bots entries must be names, or { board, forge }");
   if (!Array.isArray(x.owners?.bots) || !x.owners.bots.length) p.push("owners.bots must list the accounts the factory runs as");
-  if (x.owners && Array.isArray(x.owners.bots)) {
-    for (const side of ["forge", "board"]) {
-      const r = ownersFor(x.owners, side);
-      for (const l of r.bots) if (r.product.some((q) => q.toLowerCase() === l.toLowerCase())) p.push(`owners.bots lists '${l}' (${side}), which is also a product owner: the owner's approval must come from a person, not a bot`);
-    }
-  }
   for (const k of REQUIRED) if (x[k] === void 0 || x[k] === null) p.push(`missing key: ${k}`);
   for (const port of ["board", "forge", "vcs"]) {
     const a = x[port]?.adapter;
@@ -7533,6 +7527,10 @@ function bindingWarnings(b) {
   if (Array.isArray(x?.forge?.required_checks) && !x.forge.required_checks.length) w.push("forge.required_checks is empty: forge land merges nothing until it names the checks the trunk ruleset requires");
   if (x?.product?.kind !== void 0) w.push("product.kind is unused; remove it");
   if (x?.board?.milestone !== void 0) w.push("board.milestone is unused; remove it");
+  if (x?.owners && Array.isArray(x.owners.bots)) for (const side of ["forge", "board"]) {
+    const r = ownersFor(x.owners, side);
+    for (const l of r.bots) if (r.product.some((q) => q.toLowerCase() === l.toLowerCase())) w.push(`owners.bots lists '${l}' (${side}), which is also a product owner: solo identity: an approval label cannot be told from the agent's; the guard hook is the only check`);
+  }
   const hb = String(x?.heartbeat?.ticket ?? "");
   if (["github-issues", "local"].includes(x?.board?.adapter) && hb && !/^\d+$/.test(hb) && hintOf(hb) === void 0) w.push(`heartbeat.ticket '${hb}' is not an issue number; the ${x.board.adapter} board addresses tickets by number`);
   for (const [k, v] of REMOVED) if (v(x) !== void 0) w.push(`${k} was removed; delete it`);
@@ -7995,13 +7993,40 @@ function createGithubIssuesBoard(ctx) {
     const i = await issue(id);
     const cur = statusOf(i);
     if (onlyFrom && cur !== onlyFrom) throw new MovedError(id, onlyFrom, cur);
-    await store(i, { status, since: (/* @__PURE__ */ new Date()).toISOString() }, extra);
+    const closes = done.includes(status) ? { state: "closed", state_reason: status === "Cancelled" ? "not_planned" : "completed" } : i.state === "closed" ? { state: "open" } : {};
+    await store(i, { status, since: (/* @__PURE__ */ new Date()).toISOString() }, { ...closes, ...extra });
     return get(id);
   };
   const milestone = async (title) => {
     const m = (await all("milestones?state=all")).find((x) => x.title === title);
     if (!m) throw new Error(`${repo} has no milestone '${title}'`);
     return m.number;
+  };
+  const migrate = async () => {
+    const ids = [];
+    for (const i of (await all("issues?state=all")).filter((x) => !x.pull_request)) {
+      const patch = {}, st = parseState(i.body) ?? {}, keep = [];
+      let changed = false, signal2 = false;
+      for (const l of names(i)) {
+        const [k, ...v] = l.split(":"), val = v.join(":"), key = k.toLowerCase();
+        const to = Object.hasOwn(OLD, key) ? OLD[key] : void 0;
+        if (v.length && val && to && !(to === "status" && i.state === "closed")) {
+          if (st[to] === void 0) patch[to] = val;
+          if (key === "signal") signal2 = true;
+          changed = true;
+        } else if (v.length && val && to) changed = true;
+        else if (!v.length && ["bug", "feature"].includes(key)) {
+          if (st.kind === void 0) patch.kind = key;
+          changed = true;
+        } else keep.push(l);
+      }
+      if (!changed) continue;
+      if (st.since === void 0) patch.since = (/* @__PURE__ */ new Date()).toISOString();
+      if (signal2 && !keep.some((l) => l.toLowerCase() === signalLabel)) keep.push(lab?.signal ?? "signal");
+      await store(i, patch, { labels: keep });
+      ids.push(String(i.number));
+    }
+    return ids;
   };
   const toMilestone = (m) => ({
     title: m.title,
@@ -8080,16 +8105,18 @@ ${stripState(i.body)}`.toLowerCase().includes(w))).map((i) => toItem(i, false)).
     },
     async bootstrap(ls, hb) {
       known = new Set((await all("labels")).map((l) => String(l.name).toLowerCase()));
-      const created = [...new Set(ls)].filter((l) => !known.has(l.toLowerCase()));
+      const uniq = [...new Set(ls)];
+      const created = uniq.filter((l) => !known.has(l.toLowerCase())), existing = uniq.filter((l) => known.has(l.toLowerCase()));
       await ensureLabels(created);
-      if (!hb) return { created };
+      const migrated = await migrate();
+      if (!hb) return { created, existing, migrated };
       const had = (await all("issues?state=open")).find((i) => !i.pull_request && i.title === hb.title);
-      if (had) return { created, heartbeat: { id: String(had.number), created: false } };
-      return { created, heartbeat: { id: String((await api("POST", "issues", { title: hb.title, body: hb.body, labels: [] })).number), created: true } };
+      if (had) return { created, existing, migrated, heartbeat: { id: String(had.number), created: false } };
+      return { created, existing, migrated, heartbeat: { id: String((await api("POST", "issues", { title: hb.title, body: hb.body, labels: [] })).number), created: true } };
     }
   };
 }
-var LOGICAL, PAGE, HEARTBEAT, STATE, parseState, stripState, withState;
+var LOGICAL, PAGE, OLD, HEARTBEAT, STATE, parseState, stripState, withState;
 var init_github_issues = __esm({
   "src/board/github-issues.ts"() {
     "use strict";
@@ -8097,6 +8124,7 @@ var init_github_issues = __esm({
     init_exec();
     LOGICAL = ["size", "priority", "lane", "shipped", "release_version", "kind", "source", "env"];
     PAGE = 100;
+    OLD = { status: "status", size: "size", priority: "priority", lane: "lane", shipped: "shipped", release_version: "release_version", signal: "source", env: "env" };
     HEARTBEAT = { title: "agentic-sdlc heartbeat", body: "agentic-sdlc heartbeat comments. Not a ticket." };
     STATE = /\n*<!-- agentic-sdlc:state (\{.*?\}) -->[ \t]*/g;
     parseState = (body) => {
@@ -9421,7 +9449,7 @@ async function ownerLabel(f, b, cr, name) {
   const o = ownersFor(b.owners, "forge"), low = (x) => x.toLowerCase();
   const ev = (await f.labelEvents(cr.n)).filter((e) => low(e.label) === low(name)).at(-1);
   const who = low(ev?.actor ?? "");
-  if (ev?.action !== "labeled" || ev.bot || !o.product.map(low).includes(who) || o.bots.map(low).includes(who)) return void 0;
+  if (ev?.action !== "labeled" || ev.bot || !o.product.map(low).includes(who)) return void 0;
   return { at: Date.parse(ev.at) };
 }
 async function approved(f, b, cr) {
@@ -10694,7 +10722,7 @@ async function bootstrap(board, b) {
   const hb = String(b.heartbeat?.ticket ?? "").trim();
   const known = hb && !hb.startsWith(UNRESOLVED) ? hb : void 0;
   const r = board.bootstrap ? await board.bootstrap(labels, known ? void 0 : HEARTBEAT) : { created: [] };
-  return { labels: { created: r.created }, heartbeat: known ? { id: known, created: false } : r.heartbeat ?? null };
+  return { labels: { created: r.created, existing: r.existing ?? [] }, migrated: r.migrated ?? [], heartbeat: known ? { id: known, created: false } : r.heartbeat ?? null };
 }
 var Usage, asked, byTime, VERBS2, USAGE3, cli7;
 var init_board = __esm({
@@ -11048,6 +11076,15 @@ function uninstall(root) {
     if (doc.hooks && !Object.keys(doc.hooks).length) delete doc.hooks;
     return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + "\n" : "";
   });
+  rewrite(".mcp.json", (t) => {
+    const doc = JSON.parse(t || "{}");
+    if (doc.mcpServers) {
+      delete doc.mcpServers["agentic-sdlc"];
+      if (!Object.keys(doc.mcpServers).length) delete doc.mcpServers;
+    }
+    return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + "\n" : "";
+  });
+  rewrite(".agents/.gitignore", (t) => t.split(/\r?\n/).filter((l) => ![".cli/", "work/", "!bin/"].includes(l.trim())).join("\n").replace(/\s+$/, "\n"));
   if (existsSync7(lockFile)) {
     rmSync3(lockFile);
     pruneEmpty(root, INSTALL_LOCK);
@@ -11411,6 +11448,7 @@ async function next(d) {
   const ordered = [];
   for (const g of routes.groups) {
     if (g.scope && !g.scope.includes(scope ?? "cycle")) continue;
+    if (g.min_envs && (b.product?.environments?.length ?? 0) < g.min_envs) continue;
     let list = g.from === "learning-due" ? learning.due ? [{ step: g.step, reason: "learning.due" }] : [] : g.from === "every-run" ? [{ step: g.step, reason: "every run" }] : [...groups.get(g.name) ?? []];
     if (g.sort) {
       const keys = g.sort;

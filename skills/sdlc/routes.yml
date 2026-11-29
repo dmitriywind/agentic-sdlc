@@ -46,7 +46,7 @@ groups:
   - { name: triage, scope: [issues, cycle], sort: [oldest] }
   - { name: release, scope: [issues, cycle] }
   - { name: steward-production, scope: [releases, cycle], step: steward/production, from: every-run }
-  - { name: steward-staging, scope: [cycle], step: steward/staging, from: every-run }
+  - { name: steward-staging, scope: [cycle], step: steward/staging, from: every-run, min_envs: 2 }
   - { name: steward-pr, scope: [cycle] }
   - { name: handoff, scope: [cycle] }
   - { name: in-review, scope: [prs, cycle] }

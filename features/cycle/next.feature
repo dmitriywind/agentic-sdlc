@@ -24,6 +24,15 @@ Feature: The router asks the CLI what to do next and has the cycle write the hea
         | steward/production |        |    |
         | steward/staging    |        |    |
 
+  Rule: The staging steward is listed only with two or more environments
+
+    Scenario: One environment is production, so only the production steward looks
+      Given the binding sets "product.environments" to the list "production"
+      When the cycle asks what is next
+      Then the work is:
+        | step               | ticket | cr |
+        | steward/production |        |    |
+
   Rule: A ticket routes by the first row its status and fields match
 
     Scenario: A Signal goes to triage, oldest first, and one Ready ticket to build under cycle.max_implementations

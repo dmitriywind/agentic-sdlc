@@ -1,6 +1,6 @@
 {
   "name": "agentic-sdlc",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Software factory / agentic SDLC: GitHub Issues, trunk-based Git, Claude cloud routines; ships as a Claude Code plugin",
   "type": "module",

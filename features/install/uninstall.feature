@@ -48,6 +48,25 @@ Feature: Uninstall removes what an earlier init installed and keeps the binding
     And the installed file ".claude/settings.json" sets no "hooks.PreToolUse"
     And the uninstall report lists ".claude/settings.json" under "edited"
 
+  Scenario: The launcher's MCP entry goes, another server stays, and a file left empty is deleted
+    Given the project has the file ".mcp.json" holding '{"mcpServers":{"agentic-sdlc":{"type":"stdio","command":".agents/bin/agentic-sdlc","args":["mcp"]},"other":{"command":"x"}}}'
+    When I run the install command "uninstall"
+    Then the installed file ".mcp.json" sets "mcpServers.other.command" to "x"
+    And the installed file ".mcp.json" sets no "mcpServers.agentic-sdlc"
+    And the uninstall report lists ".mcp.json" under "edited"
+    Given the project has the file ".mcp.json" holding '{"mcpServers":{"agentic-sdlc":{"command":"c"}}}'
+    When I run the install command "uninstall"
+    Then the installed file ".mcp.json" is absent
+
+  Scenario: The ignore lines init added go, the adopter's lines stay, and an empty file is deleted
+    Given the project has the file ".agents/.gitignore" holding ".cli/\nwork/\n!bin/\nmine/\n"
+    When I run the install command "uninstall"
+    Then the installed file ".agents/.gitignore" holds "mine/\n"
+    Given the project has the file ".agents/.gitignore" holding ".cli/\nwork/\n!bin/\n"
+    When I run the install command "uninstall"
+    Then the installed file ".agents/.gitignore" is absent
+    And the installed file ".agents/binding.yml" exists
+
   Scenario: A project with nothing installed reports nothing
     When I run the install command "uninstall"
     Then the exit code is 0

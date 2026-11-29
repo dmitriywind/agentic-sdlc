@@ -95,6 +95,24 @@ Feature: The github-issues board
       And the issue 7 has the state "status=Ready"
       And the issue 7 has the labels "signal"
 
+  Rule: A move to a done status closes the issue, and a move of a closed issue to an open status reopens it
+
+    Scenario: Done closes as completed, Cancelled as not planned, and a later move reopens
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | state line     | since                |
+        | 7      | status=Backlog | 2026-11-01T00:00:00Z |
+        | 8      | status=Ready   | 2026-11-01T00:00:00Z |
+      When the factory moves the ticket "7" to "Done"
+      Then the returned ticket has the status "Done"
+      And the issue 7 is closed with the reason "completed"
+      When the factory moves the ticket "8" to "Cancelled"
+      Then the returned ticket has the status "Cancelled"
+      And the issue 8 is closed with the reason "not_planned"
+      When the factory moves the ticket "7" to "Ready"
+      Then the returned ticket has the status "Ready"
+      And the issue 7 is open
+
   Rule: Create, set and close write the state line
 
     Scenario: Create writes the state line, the labels it was given and the milestone

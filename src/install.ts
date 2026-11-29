@@ -138,6 +138,13 @@ export function uninstall(root: string) {
     if (doc.hooks && !Object.keys(doc.hooks).length) delete doc.hooks;
     return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + '\n' : '';
   });
+  // The launcher's MCP entry an older init registered, and the lines it added to .agents/.gitignore.
+  rewrite('.mcp.json', (t) => {
+    const doc = JSON.parse(t || '{}');
+    if (doc.mcpServers) { delete doc.mcpServers['agentic-sdlc']; if (!Object.keys(doc.mcpServers).length) delete doc.mcpServers; }
+    return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + '\n' : '';
+  });
+  rewrite('.agents/.gitignore', (t) => t.split(/\r?\n/).filter((l) => !['.cli/', 'work/', '!bin/'].includes(l.trim())).join('\n').replace(/\s+$/, '\n'));
   if (existsSync(lockFile)) { rmSync(lockFile); pruneEmpty(root, INSTALL_LOCK); }
   return { removed, kept, edited };
 }
