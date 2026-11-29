@@ -32,10 +32,14 @@ One first call decides the job: `agentic-sdlc status` (compact JSON). Follow
    unresolved, the heartbeat ticket; put the `heartbeat.id` it prints into `heartbeat.ticket`. A second
    run creates nothing. Done when it prints no new heartbeat.
 6. **Board page.** Only with a `github-issues` board and a tool that publishes a page on claude.ai:
-   `agentic-sdlc board page --out <a scratch folder>`, then publish its `page` with its `data` file beside it as
-   `board.json`, under the `title` and with the `capabilities` it prints. `board.page` set: publish to that URL.
-   Not set: put the new URL into `board.page`. Never commit the two files. Without such a tool, skip the
-   step and say so in the report. Done when `board.page` opens the page.
+   - When a tool reads the page's store, write each document of its `outbox` collection to a scratch folder as
+     `<id>.json`, and run `agentic-sdlc board page --apply <that folder> --out <a scratch folder>`. Delete from
+     the store each document the `applied` list marks `ok: true`; on each other set `state: "failed"` and `note`.
+   - Without the outbox: `agentic-sdlc board page --out <a scratch folder>`.
+   - Publish its `page` with its `data` file beside it as `board.json`, under the `title` and with the
+     `capabilities` it prints. `board.page` set: publish to that URL. Not set: put the new URL into `board.page`.
+   Never commit the two files. Without a publishing tool, skip the step and say so in the report.
+   Done when `board.page` opens the page and no document marked `ok: true` is left in the outbox.
 7. **Check until clean.** Loop `agentic-sdlc validate --json`, then `agentic-sdlc doctor`: fix what a
    binding value or a rerun of step 4 or 5 fixes; stop after three rounds without progress. Done when
    both exit 0, or each remaining line is on the person's list.

@@ -6,6 +6,7 @@ import { Given, When, Then, type DataTable } from '../support/steps.ts';
 import type { World } from '../support/world.ts';
 import { bootstrap, createBoard } from '../../src/board/index.ts';
 import { boardPage, type BoardPage } from '../../src/board/page.ts';
+import { applyOutbox } from '../../src/board/outbox.ts';
 import type { AdapterContext, Board, Forge, Item, LogicalField, Run } from '../../src/ports.ts';
 
 const run = (w: World, line: string) => {
@@ -89,7 +90,12 @@ const issuesExec = (w: World) => (cmd: string, args: string[], o?: { input?: str
   if (path === 'issues' && method === 'GET') return pageOf(new URLSearchParams(qs).get('state') === 'all' ? issues : issues.filter((i) => i.state !== 'closed'));
   if (path === 'issues') { const i = { number: 100 + issues.length, id: 9000, ...input, labels: names(input.labels) }; issues.push(i); return JSON.stringify(i); }
   if (path === 'labels') { if (method === 'POST') labels.push(input.name); return method === 'GET' ? pageOf(names(labels)) : '{}'; }
-  if (path === 'milestones') return pageOf(s.milestones ?? []);
+  if (path === 'milestones') {
+    const ms: Any[] = (s.milestones ??= []);
+    if (method === 'POST') { const m = { number: 50 + ms.length, state: 'open', open_issues: 0, closed_issues: 0, title: input.title, due_on: input.due_on }; ms.push(m); return JSON.stringify(m); }
+    return pageOf(new URLSearchParams(qs).get('state') === 'open' ? ms.filter((m) => (m.state ?? 'open') === 'open') : ms);
+  }
+  if (/^milestones\/\d+$/.test(path) && method === 'DELETE') { s.milestones = (s.milestones ?? []).filter((m: Any) => m.number !== Number(path.split('/')[1])); return ''; }
   if (/^issues\/\d+$/.test(path)) {
     if (method === 'PATCH') Object.assign(it, input, input.labels ? { labels: names(input.labels) } : {});
     return JSON.stringify(it);
@@ -117,7 +123,8 @@ const boardOf = (w: World): Board => {
   const ctx: AdapterContext = w.adapterContext(s.options);
   ctx.exec = issuesExec(w) as AdapterContext['exec'];
   ctx.env = w.env;
-  return (s.board = createBoard(ctx));
+  const b = createBoard(ctx);
+  return (s.board = s.noMilestones ? { ...b, milestones: undefined } : b);
 };
 
 /** Runs one board verb; its result or its error is what the next Then reads. */
@@ -158,6 +165,10 @@ Given('the board maps the issue fields {string}', (w, map: string) => {
 });
 Given('the repo has the labels {string}', (w, labels: string) => { (w.state.repoLabels ??= []).push(...csv(labels)); });
 Given('the repo has the milestone {string} as number {int}', (w, title: string, number: number) => { (w.state.milestones ??= []).push({ number, title }); });
+Given('the repo has these milestones:', (w, t: DataTable) => {
+  (w.state.milestones ??= []).push(...t.hashes().map((r) => ({ number: Number(r.number), title: r.title, state: r.state || 'open', open_issues: Number(r.open), closed_issues: Number(r.closed), due_on: r.due ? `${r.due}T08:00:00Z` : null })));
+});
+Given('the board has no milestone support', (w) => { w.state.noMilestones = true; });
 Given('the issue {int} has {int} comments saying {string}', (w, n: number, count: number, text: string) => {
   w.state.issues.find((i: Any) => i.number === n).comments = Array.from({ length: count }, (_, k) => ({ id: k, user: { login: 'bot' }, created_at: String(k), body: text, html_url: '' }));
 });
@@ -180,6 +191,11 @@ When('the factory closes the ticket {string} as {string}', (w, id: string, reaso
 When('the factory creates a ticket at {string} with the labels {string}, the milestone {string} and the parent {string}', (w, status: string, labels: string, milestone: string, parent: string) =>
   attempt(w, (b) => b.create({ title: 'n', body: 'b', status, labels: csv(labels), milestone, parent })));
 
+When('the factory lists the milestones', (w) => attempt(w, (b) => b.milestones!()));
+When('the factory creates the milestone {string}', (w, title: string) => attempt(w, (b) => b.milestoneCreate!(title)));
+When('the factory creates the milestone {string} due {string}', (w, title: string, due: string) => attempt(w, (b) => b.milestoneCreate!(title, due)));
+When('the factory deletes the milestone {string}', (w, title: string) => attempt(w, (b) => b.milestoneDelete!(title)));
+
 // ---- Then: what the verb returned, what it called ----
 const items = (w: World) => w.state.result as Item[];
 Then('the verb fails matching {string}', (w, re: string) => assert.match(failed(w).message, new RegExp(re)));
@@ -195,6 +211,14 @@ Then('the listed ticket {string} has the labels {string}', (w, id: string, label
 Then('the comment ids are {string}', (w, ids: string) => assert.equal((w.state.result as { id: string }[]).map((c) => c.id).sort().join(', '), ids));
 Then('the returned ticket has the status {string}', (w, status: string) => assert.equal((w.state.result as Item).status, status));
 Then('the returned ticket has the fields {string}', (w, fields: string) => assert.equal(Object.entries((w.state.result as Item).fields).map(([k, v]) => `${k}=${v}`).join(', '), fields));
+
+const milestoneOf = (w: World, title: string) => (w.state.result as Any[]).find((m) => m.title === title);
+Then('the listed milestone {string} is number {int}, due {string}, with {int} open and {int} closed issues, state {string}', (w, title: string, number: number, due: string, open: number, closed: number, state: string) =>
+  assert.deepEqual(milestoneOf(w, title), { title, number, ...(due ? { due } : {}), open, closed, state }));
+Then('the returned milestone is {string}, number {int}', (w, title: string, number: number) => assert.deepEqual([w.state.result.title, w.state.result.number], [title, number]));
+Then('the repo has the milestones exactly {string}', (w, titles: string) => assert.equal((w.state.milestones ?? []).map((m: Any) => m.title).join(', '), titles));
+Then('the repo milestone {string} is due {string}', (w, title: string, due: string) => assert.equal(w.state.milestones.find((m: Any) => m.title === title).due_on, due));
+Then('the issue {int} has no milestone', (w, n: number) => assert.equal(issueOf(w, n).milestone, null));
 
 // github-issues: the REST calls and the repo they left
 const rest = (w: World): Rest[] => w.state.rest ?? [];
@@ -281,6 +305,17 @@ Then('the board data lists the open tickets {string}', (w, ids: string) => asser
 Then('the board data lists the done tickets {string}', (w, ids: string) => assert.equal(pageOf(w).data.done.map((i: Any) => i.n).join(', '), ids));
 Then('the board data has the milestone {string} with {int} open and {int} closed', (w, t: string, open: number, closed: number) =>
   assert.deepEqual(pageOf(w).data.milestones.find((m: Any) => m.t === t), { t, open, closed }));
+Then('the board data lists the milestones {string}', (w, titles: string) => assert.equal(pageOf(w).data.milestones.map((m: Any) => m.t).join(', '), titles));
+Then('the board data has the milestone {string} as number {int}, due {string}, with {int} open and {int} closed', (w, t: string, n: number, due: string, open: number, closed: number) =>
+  assert.deepEqual(pageOf(w).data.milestones.find((m: Any) => m.t === t), { t, n, ...(due ? { due } : {}), open, closed }));
+Then('the page tells the connector to create a ticket with the label {string}', (w, label: string) => assert.equal(cfgOf(w).feature, label));
+Then('the page may cancel tickets: {string}', (w, v: string) => assert.equal(String(cfgOf(w).cancelled), v));
+
+// ---- board page --apply: the outbox documents the page stored, one file each ----
+Given('the outbox holds the document {string}:', (w, id: string, doc: string) => w.write(`outbox/${id}.json`, doc));
+When('the factory applies the outbox', async (w) => attempt(w, (b) => applyOutbox(b, w.path('outbox'))));
+Then('the outbox result is {string}', (w, want: string) => assert.equal((w.state.result as Any[]).map((r) => `${r.id}:${r.ok ? 'ok' : 'failed'}`).join(', '), want));
+Then('the outbox note of {string} matches {string}', (w, id: string, re: string) => assert.match((w.state.result as Any[]).find((r) => r.id === id).note, new RegExp(re)));
 Then('the board data says the last deploy of {string} failed and it runs {string}', (w, env: string, sha: string) => {
   const e = pageOf(w).data.envs.find((x: Any) => x.name === env);
   assert.equal(e.last.ok, false); assert.equal(e.good.sha, sha);
@@ -291,3 +326,4 @@ Then('the page names the repo {string} and the environments {string}', (w, repo:
 });
 Then('the page maps the shipped value {string} to the environment {string}', (w, value: string, env: string) => { const c = cfgOf(w); assert.equal(c.envs[c.ship[value]], env); });
 Then('the page holds no {string}', (w, text: string) => assert.ok(!pageOf(w).html.includes(text)));
+Then('the issue {int} has the milestone {string}', (w, n: number, title: string) => assert.equal(issueOf(w, n).milestone?.title, title));

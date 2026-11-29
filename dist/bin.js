@@ -8053,12 +8053,33 @@ function createGithubIssuesBoard(ctx) {
     await store(i, "status", status, extra);
     return get(id);
   };
-  const milestone = async (title) => {
-    const m = (await all("milestones?state=all")).find((x) => x.title === title);
-    if (!m) throw new Error(`${repo} has no milestone '${title}'`);
+  const milestone = async (title2) => {
+    const m = (await all("milestones?state=all")).find((x) => x.title === title2);
+    if (!m) throw new Error(`${repo} has no milestone '${title2}'`);
     return m.number;
   };
+  const toMilestone = (m) => ({
+    title: m.title,
+    number: m.number,
+    ...m.due_on ? { due: String(m.due_on).slice(0, 10) } : {},
+    open: m.open_issues ?? 0,
+    closed: m.closed_issues ?? 0,
+    state: m.state === "closed" ? "closed" : "open"
+  });
   return {
+    async milestones() {
+      return (await all("milestones?state=all")).map(toMilestone);
+    },
+    async milestoneCreate(title2, due2) {
+      const had = (await all("milestones?state=open")).find((x) => x.title === title2);
+      return toMilestone(had ?? await api("POST", "milestones", { title: title2, ...due2 ? { due_on: `${due2}T00:00:00Z` } : {} }));
+    },
+    async milestoneDelete(title2) {
+      const m = (await all("milestones?state=all")).find((x) => x.title === title2);
+      if (!m) throw new Error(`${repo} has no milestone '${title2}'`);
+      await api("DELETE", `milestones/${m.number}`);
+      return toMilestone(m);
+    },
     async list(q = {}) {
       const words2 = (q.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       return (await all(`issues?state=${q.state === "all" ? "all" : "open"}`)).filter(boarded).filter((i) => words2.every((w) => `${i.title}
@@ -8303,7 +8324,8 @@ async function boardPage(d) {
     ms.set(i.milestone, m);
   }
   const later = bb.later_milestone;
-  const milestones = [...ms.values()].sort((x, y) => Number(x.t === later) - Number(y.t === later) || x.t.localeCompare(y.t));
+  const real = d.board.milestones ? (await d.board.milestones()).filter((m) => m.state === "open") : void 0;
+  const milestones = real ? real.sort((x, y) => Number(x.title === later) - Number(y.title === later) || (x.due ?? "9").localeCompare(y.due ?? "9") || x.title.localeCompare(y.title)).map((m) => ({ t: m.title, n: m.number, ...m.due ? { due: m.due } : {}, open: m.open, closed: m.closed })) : [...ms.values()].sort((x, y) => Number(x.t === later) - Number(y.t === later) || x.t.localeCompare(y.t));
   const wf = b.forge?.deploy_workflows ?? [];
   const envRows = [];
   for (const [k, name] of envs.entries()) {
@@ -8334,17 +8356,19 @@ async function boardPage(d) {
     lanes: ["Fast", "Full"],
     human,
     bug,
+    feature: bb.labels?.feature ?? "feature",
+    cancelled: [...doneAt, ...bb.statuses ?? []].includes("Cancelled"),
     envs,
     ship,
     f: { status: "status", ...f }
   };
-  const title = `${repo} board`;
+  const title2 = `${repo} board`;
   const json = JSON.stringify(cfg).replaceAll("<", "\\u003c");
   if (!d.template.includes("/*CFG*/{}/*END*/")) throw new Error("board page: the template has no CFG marker");
-  const html2 = d.template.replace("/*CFG*/{}/*END*/", () => json).replace("__TITLE__", () => title.replace(/[<>&]/g, ""));
+  const html2 = d.template.replace("/*CFG*/{}/*END*/", () => json).replace("__TITLE__", () => title2.replace(/[<>&]/g, ""));
   return {
     html: html2,
-    title,
+    title: title2,
     data: { at: (d.now ?? /* @__PURE__ */ new Date()).toISOString(), repo: `${owner}/${repo}`, milestones, envs: envRows, items, done },
     capabilities: { mcp: { servers: [{ server, tools: ["list_issues", "issue_read", "issue_write", "add_issue_comment"] }] }, db: {} }
   };
@@ -8355,6 +8379,62 @@ var init_page = __esm({
     "use strict";
     init_binding();
     DAYS = 14;
+  }
+});
+
+// src/board/outbox.ts
+import { readdirSync, readFileSync as readFileSync4 } from "fs";
+import { join as join3 } from "path";
+async function apply(board, d) {
+  if (d.kind === "milestone-clear") {
+    if (typeof d.n !== "number" || !Number.isInteger(d.n) || d.n < 1) throw new Error("n must be a positive integer");
+    await board.milestone(String(d.n), null);
+  } else if (d.kind === "milestone-create") {
+    if (!board.milestoneCreate) throw new Error("this board has no milestones");
+    await board.milestoneCreate(title(d.title), due(d.due));
+  } else if (d.kind === "milestone-delete") {
+    if (!board.milestoneDelete) throw new Error("this board has no milestones");
+    await board.milestoneDelete(title(d.title));
+  } else throw new Error("unknown kind");
+}
+async function applyOutbox(board, dir) {
+  const docs = [];
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".json")).sort()) {
+    const id = f.slice(0, -5);
+    try {
+      const raw = JSON.parse(readFileSync4(join3(dir, f), "utf8"));
+      const doc = raw && typeof raw.data === "object" && raw.data ? raw.data : raw;
+      if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("not an object");
+      if (doc.state === "waiting") docs.push({ id, at: Number.isFinite(doc.at) ? doc.at : 0, doc });
+    } catch (e) {
+      docs.push({ id, at: 0, err: `not a document: ${e.message}` });
+    }
+  }
+  const out = [];
+  for (const d of docs.sort((x, y) => x.at - y.at || x.id.localeCompare(y.id))) {
+    try {
+      if (d.err) throw new Error(d.err);
+      await apply(board, d.doc);
+      out.push({ id: d.id, ok: true });
+    } catch (e) {
+      out.push({ id: d.id, ok: false, note: e.message.slice(0, 200) });
+    }
+  }
+  return out;
+}
+var title, due;
+var init_outbox = __esm({
+  "src/board/outbox.ts"() {
+    "use strict";
+    title = (v) => {
+      if (typeof v !== "string" || !v.trim() || v.length > 200 || /[\u0000-\u001f\u007f]/.test(v)) throw new Error("title must be 1 to 200 characters with no control character");
+      return v;
+    };
+    due = (v) => {
+      if (v === void 0) return void 0;
+      if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || (/* @__PURE__ */ new Date(v + "T00:00:00Z")).toISOString().slice(0, 10) !== v) throw new Error("due must be a date YYYY-MM-DD");
+      return v;
+    };
   }
 });
 
@@ -8769,8 +8849,8 @@ var init_github = __esm({
 
 // src/skills.ts
 import { createHash } from "crypto";
-import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync4 } from "fs";
-import { join as join3, relative } from "path";
+import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync5 } from "fs";
+import { join as join4, relative } from "path";
 function frontmatter(text) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);
   if (!m) return void 0;
@@ -8783,8 +8863,8 @@ function frontmatter(text) {
 }
 function hashSkill(dir) {
   const h = createHash("sha256");
-  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => join3(d.parentPath, d.name)).map((p) => [relative(dir, p).replaceAll("\\", "/"), p]).sort(([a], [b]) => a < b ? -1 : 1);
-  for (const [rel, p] of files) h.update(`${rel}\0${readFileSync4(p, "utf8").replace(/\r\n/g, "\n")}\0`);
+  const files = readdirSync2(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => join4(d.parentPath, d.name)).map((p) => [relative(dir, p).replaceAll("\\", "/"), p]).sort(([a], [b]) => a < b ? -1 : 1);
+  for (const [rel, p] of files) h.update(`${rel}\0${readFileSync5(p, "utf8").replace(/\r\n/g, "\n")}\0`);
   return h.digest("hex").slice(0, 12);
 }
 function readSkills(dir) {
@@ -8794,13 +8874,13 @@ function readSkills(dir) {
     return pack;
   }
   const { errors, warnings } = pack;
-  for (const e of readdirSync(dir, { withFileTypes: true }).filter((x) => x.isDirectory()).sort((a, b) => a.name < b.name ? -1 : 1)) {
-    const d = join3(dir, e.name), file = join3(d, "SKILL.md");
+  for (const e of readdirSync2(dir, { withFileTypes: true }).filter((x) => x.isDirectory()).sort((a, b) => a.name < b.name ? -1 : 1)) {
+    const d = join4(dir, e.name), file = join4(d, "SKILL.md");
     if (!existsSync2(file)) {
       errors.push(`${e.name}: SKILL.md missing`);
       continue;
     }
-    const fm = frontmatter(readFileSync4(file, "utf8"))?.fm;
+    const fm = frontmatter(readFileSync5(file, "utf8"))?.fm;
     if (!fm) {
       errors.push(`${e.name}: no frontmatter`);
       continue;
@@ -8832,14 +8912,14 @@ function readSkills(dir) {
             errors.push(`${e.name}: step name '${step}' is not lower-case words with hyphens`);
             continue;
           }
-          const stepFile2 = join3(d, "steps", `${step}.md`);
+          const stepFile2 = join4(d, "steps", `${step}.md`);
           if (!existsSync2(stepFile2)) errors.push(`${e.name}: step ${step} has no file steps/${step}.md`);
           if (!tierOk(`metadata.steps.${step}.tier`, def?.tier) || !existsSync2(stepFile2)) continue;
           steps.push({ skill, step, id: `${skill}/${step}`, tier: def.tier, file: stepFile2, dir: d, hash });
         }
-        const sdir = join3(d, "steps");
+        const sdir = join4(d, "steps");
         if (existsSync2(sdir)) {
-          for (const n of readdirSync(sdir).filter((x) => x.endsWith(".md")))
+          for (const n of readdirSync2(sdir).filter((x) => x.endsWith(".md")))
             if (!Object.hasOwn(decl ?? {}, n.slice(0, -3))) errors.push(`${e.name}: steps/${n} is not in metadata.steps`);
         }
       }
@@ -8915,7 +8995,7 @@ __export(dispatch_exports, {
 import { spawn } from "child_process";
 import { chmodSync, closeSync, lstatSync, mkdirSync as mkdirSync2, mkdtempSync, openSync, writeFileSync as writeFileSync2 } from "fs";
 import { tmpdir } from "os";
-import { join as join4, relative as relative2 } from "path";
+import { join as join5, relative as relative2 } from "path";
 function judgeTier(b, runModel) {
   if (!runModel) return { skip: true, reason: "the judged run reported no model, so independence cannot be shown" };
   const want = b.learning?.judge_tier ?? "fast";
@@ -9015,7 +9095,7 @@ var init_dispatch = __esm({
           console.error(usage);
           return 2;
         }
-        const pack = readSkills(join4(ctx.root, ".agents", "skills"));
+        const pack = readSkills(join5(ctx.root, ".agents", "skills"));
         const step = findStep(pack, arg);
         if (!step) {
           console.error(`unknown step '${arg}'; ${pack.steps.length ? `valid ids: ${pack.steps.map((x) => x.id).join(", ")}` : ".agents/skills holds no steps: run agentic-sdlc init"}
@@ -9122,21 +9202,21 @@ agentic-sdlc: ${skill} did not start`);
           return await done("harness", null, { instruction: `load ${file} in a subagent at tier ${judge?.tier ?? skillTier}${hasLimits ? `; ${limitsText(limits).trim()}` : ""}${doneLine ? `; the subagent puts the line ${doneLine} in its closing comment` : ""}; its dispatch key is ${key}${run ? `; its run id is ${run}` : ""}`, tier: judge?.tier ?? skillTier, ...info, secrets: stage.secrets });
         }
         if (ex.kind === "command") {
-          const dir = mkdtempSync(join4(tmpdir(), "agentic-sdlc-"));
-          const promptFile = join4(dir, "prompt.md");
+          const dir = mkdtempSync(join5(tmpdir(), "agentic-sdlc-"));
+          const promptFile = join5(dir, "prompt.md");
           writeFileSync2(promptFile, `${taskText({ skill, ticket, cr, file, done: doneLine, run, limits })}
 `);
-          const mcpsFile = join4(dir, "mcps.json");
+          const mcpsFile = join5(dir, "mcps.json");
           writeFileSync2(mcpsFile, JSON.stringify(stage.mcps, null, 2));
           const vars = { skill, ticket, cr, workdir, prompt_file: promptFile, mcps_file: mcpsFile, max_turns: String(limits.max_turns ?? ""), max_tokens: String(limits.max_tokens ?? ""), max_minutes: String(limits.max_minutes ?? ""), ...stage.model ? { model: stage.model } : {} };
           const line = fill(ex.run, vars);
           const env = { ...fire ? passEnv(ctx.env) : childEnv(ctx.env, stage.secrets), ...limits.max_turns ? { AGENTIC_SDLC_MAX_TURNS: String(limits.max_turns) } : {}, ...limits.max_tokens ? { AGENTIC_SDLC_MAX_TOKENS: String(limits.max_tokens) } : {}, ...limits.max_minutes ? { AGENTIC_SDLC_MAX_MINUTES: String(limits.max_minutes) } : {} };
-          const logDir = join4(tmpdir(), "agentic-sdlc-runs");
+          const logDir = join5(tmpdir(), "agentic-sdlc-runs");
           mkdirSync2(logDir, { recursive: true, mode: 448 });
           const st = lstatSync(logDir);
           if (!st.isDirectory() || st.isSymbolicLink() || process.getuid && st.uid !== process.getuid()) throw new Error(`${logDir} is not a folder of yours; remove it and retry`);
           if (process.platform !== "win32") chmodSync(logDir, 448);
-          const log = join4(logDir, `${startedAt}-${skill}-${ticket || `cr${cr}`}`.replace(/[^\w.-]/g, "_") + ".log");
+          const log = join5(logDir, `${startedAt}-${skill}-${ticket || `cr${cr}`}`.replace(/[^\w.-]/g, "_") + ".log");
           const fd = openSync(log, "a", 384);
           try {
             const [cmd, args, childVars] = process.platform === "win32" ? ["cmd", ["/d", "/v:off", "/c", "%AGENTIC_SDLC_CMD%"], { ...env, AGENTIC_SDLC_CMD: line }] : ["sh", ["-c", line], env];
@@ -9164,7 +9244,7 @@ agentic-sdlc: ${skill} did not start`);
 // src/vcs/git.ts
 import { existsSync as existsSync3, mkdtempSync as mkdtempSync2, rmSync } from "fs";
 import { tmpdir as tmpdir2 } from "os";
-import { join as join5 } from "path";
+import { join as join6 } from "path";
 function git(ctx) {
   const { trunk, release_prefix } = ctx.binding.vcs;
   const g = (...a) => ctx.exec("git", a, { cwd: ctx.root }).trim();
@@ -9184,7 +9264,7 @@ function git(ctx) {
       safeName(name);
       if (!isChangeLine(ctx.binding, name)) throw new Error(`vcs start: name not allowed: ${name} fits neither vcs.change_pattern (${ctx.binding.vcs.change_pattern}) nor vcs.factory_change_pattern (${ctx.binding.vcs.factory_change_pattern}): pass the full name`);
       g("fetch", "origin", trunk);
-      const workdir = join5(ctx.root, ".agents", "work", name);
+      const workdir = join6(ctx.root, ".agents", "work", name);
       const fetchBranch = () => {
         try {
           g("fetch", "origin", name);
@@ -9262,7 +9342,7 @@ function git(ctx) {
     },
     async drop(name) {
       safeName(name);
-      g("worktree", "remove", "--force", join5(ctx.root, ".agents", "work", name));
+      g("worktree", "remove", "--force", join6(ctx.root, ".agents", "work", name));
       try {
         g("branch", "-D", name);
       } catch {
@@ -9276,7 +9356,7 @@ function git(ctx) {
     },
     async snapshot(rev) {
       plain("revision", rev);
-      const workdir = mkdtempSync2(join5(tmpdir2(), "agentic-bench-"));
+      const workdir = mkdtempSync2(join6(tmpdir2(), "agentic-bench-"));
       g("worktree", "add", "--detach", workdir, rev);
       const w = (...a) => ctx.exec("git", a, { cwd: workdir });
       return {
@@ -9414,8 +9494,8 @@ __export(ledger_exports, {
   ticketUse: () => ticketUse,
   writeHeartbeat: () => writeHeartbeat
 });
-import { existsSync as existsSync4, readdirSync as readdirSync2, readFileSync as readFileSync5 } from "fs";
-import { join as join6, relative as relative3, resolve } from "path";
+import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync6 } from "fs";
+import { join as join7, relative as relative3, resolve } from "path";
 import { parseArgs as parseArgs2 } from "util";
 function parseHeartbeat(body) {
   const lines = body.trimStart().split(/\r?\n/);
@@ -9555,12 +9635,12 @@ function learningState(comments, everyCycles, enabled = false) {
 }
 function scorersFor(root, id) {
   const ids = [id, skillOf(id)];
-  const dir = join6(root, ".agents", "scorers");
+  const dir = join7(root, ".agents", "scorers");
   const out = [];
-  for (const f of existsSync4(dir) ? readdirSync2(dir).filter((n) => n.endsWith(".md")) : []) {
+  for (const f of existsSync4(dir) ? readdirSync3(dir).filter((n) => n.endsWith(".md")) : []) {
     let fm;
     try {
-      fm = (0, import_yaml3.parse)(/^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync5(join6(dir, f), "utf8"))?.[1] ?? "");
+      fm = (0, import_yaml3.parse)(/^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync6(join7(dir, f), "utf8"))?.[1] ?? "");
     } catch {
       continue;
     }
@@ -9579,7 +9659,7 @@ function hardFacts(run, cr, required = []) {
   return { score: Math.min(...facts.map(([s]) => s)), facts: facts.map(([, f]) => f) };
 }
 function stepFile(root, id) {
-  const step = findStep(readSkills(join6(root, ".agents", "skills")), id);
+  const step = findStep(readSkills(join7(root, ".agents", "skills")), id);
   return step ? relative3(root, step.file).replaceAll("\\", "/") : `.agents/skills/${id}`;
 }
 async function plan(run, o) {
@@ -9652,7 +9732,7 @@ function errorBudget(items, b, now) {
 async function writeHeartbeat(o) {
   const { b } = o;
   const ticket = b.heartbeat.ticket;
-  const pack = readSkills(join6(o.root, ".agents", "skills"));
+  const pack = readSkills(join7(o.root, ".agents", "skills"));
   const runs = (o.report?.runs ?? []).map((r) => {
     const step = r.skill ? findStep(pack, r.skill) : void 0;
     const tier = r.tier || step?.tier;
@@ -9819,7 +9899,7 @@ var init_ledger = __esm({
           }
         };
         if (verb === "heartbeat") {
-          const json = (f) => f ? JSON.parse(readFileSync5(resolve(ctx.root, f), "utf8")) : void 0;
+          const json = (f) => f ? JSON.parse(readFileSync6(resolve(ctx.root, f), "utf8")) : void 0;
           const out = await writeHeartbeat({ board, b, root: ctx.root, comments, factory: await headSha(ctx), report: json(a.values.file), next: json(a.values.next), key: a.values.key });
           console.log(JSON.stringify(out, null, 2));
           return 0;
@@ -9836,7 +9916,7 @@ var init_ledger = __esm({
           if (!run) throw new Error(`run ${a.values.run} is not in the ledger`);
           const p = await plan(run, { root: ctx.root, binding: b, forge: await forge() });
           if (verb === "plan") return console.log(JSON.stringify(p, null, 2)), 0;
-          const body = scoresComment(p, JSON.parse(readFileSync5(resolve(ctx.root, a.values.file), "utf8")));
+          const body = scoresComment(p, JSON.parse(readFileSync6(resolve(ctx.root, a.values.file), "utf8")));
           const c = await board.comment(b.heartbeat.ticket, body);
           console.log(JSON.stringify({ run: run.id, comment: c.id, ...JSON.parse(body.split("\n")[2]) }));
           return 0;
@@ -9884,9 +9964,9 @@ __export(bench_exports, {
   suiteFile: () => suiteFile,
   wilsonLower: () => wilsonLower
 });
-import { cpSync, existsSync as existsSync5, mkdirSync as mkdirSync3, mkdtempSync as mkdtempSync3, readdirSync as readdirSync3, readFileSync as readFileSync6, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "fs";
+import { cpSync, existsSync as existsSync5, mkdirSync as mkdirSync3, mkdtempSync as mkdtempSync3, readdirSync as readdirSync4, readFileSync as readFileSync7, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "fs";
 import { tmpdir as tmpdir3 } from "os";
-import { dirname as dirname2, join as join7, relative as relative4, resolve as resolve2 } from "path";
+import { dirname as dirname2, join as join8, relative as relative4, resolve as resolve2 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 function resolveExecutor(arg, binding) {
   if (arg.trim().startsWith("{")) return JSON.parse(arg);
@@ -9979,7 +10059,7 @@ function prompt(c, skillPath, workdir, fastCheck) {
   ].join("\n");
 }
 function carry(from, to, p) {
-  const src = join7(from, p), dst = join7(to, p);
+  const src = join8(from, p), dst = join8(to, p);
   if (!existsSync5(src)) return rmSync2(dst, { recursive: true, force: true });
   mkdirSync3(dirname2(dst), { recursive: true });
   cpSync(src, dst, { recursive: true });
@@ -9987,7 +10067,7 @@ function carry(from, to, p) {
 async function runBench(cases, o, deps) {
   const executor = o.executor ?? { kind: "harness" };
   const now = deps.now ?? Date.now;
-  const promptFile = (scratch, c) => join7(scratch, `${c.id}.md`);
+  const promptFile = (scratch, c) => join8(scratch, `${c.id}.md`);
   const command = (b, c, scratch, workdir) => agentCommand(executor, b, { model: o.model, ticket: c.ticket, prompt_file: promptFile(scratch, c), workdir });
   if (o.dryRun) return { dryRun: cases.map((c) => ({ id: c.id, command: command(o.binding, c, "<scratch>", "<workdir>") })) };
   const budget = o.binding.learning?.bench_budget ?? {};
@@ -10005,7 +10085,7 @@ async function runBench(cases, o, deps) {
     const skillPath = benchStepFile(factory?.workdir ?? o.root);
     const isProof = rule(binding, "proof_pattern", PROOF_FILE);
     const isConfig = rule(binding, "verify_config_pattern", VERIFY_CONFIG);
-    const scratch = mkdtempSync3(join7(tmpdir3(), "agentic-bench-prompts-"));
+    const scratch = mkdtempSync3(join8(tmpdir3(), "agentic-bench-prompts-"));
     const began = now();
     const spent = () => !!budget.max_minutes && (now() - began) / 6e4 >= budget.max_minutes;
     for (const c of cases) for (let trial = 1; trial <= trials; trial++) {
@@ -10029,7 +10109,7 @@ async function runBench(cases, o, deps) {
         const touched = await agent.changed();
         const verify = await snap(c.baseSha);
         trees.push(verify);
-        const scorerInput = o.scorerDir ? writeScorerInput(o.scorerDir, o.root, c, trials > 1 ? trial : 0, readFileSync6(promptFile(scratch, c), "utf8"), touched, verify.workdir, agent.workdir) : void 0;
+        const scorerInput = o.scorerDir ? writeScorerInput(o.scorerDir, o.root, c, trials > 1 ? trial : 0, readFileSync7(promptFile(scratch, c), "utf8"), touched, verify.workdir, agent.workdir) : void 0;
         const oracle = await snap(c.headSha);
         trees.push(oracle);
         for (const p of touched) {
@@ -10068,14 +10148,14 @@ async function runBench(cases, o, deps) {
 }
 function writeScorerInput(dir, root, c, trial, promptText, touched, base, after) {
   const read = (d, p) => {
-    if (!existsSync5(join7(d, p))) return "(absent)";
-    const t = readFileSync6(join7(d, p), "utf8");
+    if (!existsSync5(join8(d, p))) return "(absent)";
+    const t = readFileSync7(join8(d, p), "utf8");
     return t.length > MAX_FILE_CHARS ? `${t.slice(0, MAX_FILE_CHARS)}
 \u2026 cut` : t;
   };
   const fence = "````";
   const parts = [promptText, "## Changed files", ...touched.flatMap((p) => [`### ${p}`, "Before:", fence, read(base, p), fence, "After:", fence, read(after, p), fence])];
-  const file = join7(dir, `${c.id.replace(/[^\w.-]/g, "_")}${trial ? `-t${trial}` : ""}.md`);
+  const file = join8(dir, `${c.id.replace(/[^\w.-]/g, "_")}${trial ? `-t${trial}` : ""}.md`);
   mkdirSync3(dir, { recursive: true });
   writeFileSync3(file, parts.join("\n\n") + "\n");
   return relative4(root, file).replaceAll("\\", "/");
@@ -10151,7 +10231,7 @@ var init_bench = __esm({
     init_ports();
     init_skills();
     BENCH_STEP = "build";
-    benchStepFile = (root) => findStep(readSkills(join7(root, ".agents", "skills")), BENCH_STEP)?.file ?? join7(root, ".agents/skills/sdlc-build/SKILL.md");
+    benchStepFile = (root) => findStep(readSkills(join8(root, ".agents", "skills")), BENCH_STEP)?.file ?? join8(root, ".agents/skills/sdlc-build/SKILL.md");
     CASES_FILE = ".agents/bench/cases.json";
     SUITES_DIR = ".agents/bench/suites";
     RESULTS_DIR = ".agents/bench/results";
@@ -10183,7 +10263,7 @@ var init_bench = __esm({
       "       bench report --suite <s> [results.json\u2026]",
       "       bench compare <a.json> <b.json>"
     ].join("\n");
-    readJson = (p) => JSON.parse(readFileSync6(p, "utf8"));
+    readJson = (p) => JSON.parse(readFileSync7(p, "utf8"));
     OPTIONS3 = {
       limit: { type: "string" },
       model: { type: "string" },
@@ -10222,7 +10302,7 @@ var init_bench = __esm({
         const suite = a.values.suite;
         const mergedLimit = a.values["merged-limit"] ? Number(a.values["merged-limit"]) : void 0;
         if (mergedLimit !== void 0 && !(mergedLimit > 0) || a.values.since !== void 0 && Number.isNaN(Date.parse(a.values.since))) return console.error(USAGE2), 2;
-        const suiteCases = (s) => readJson(join7(root, suiteFile(s))).cases;
+        const suiteCases = (s) => readJson(join8(root, suiteFile(s))).cases;
         const allCases = async (limit, o) => {
           const { createBoard: createBoard2 } = await Promise.resolve().then(() => (init_board(), board_exports));
           const { createForge: createForge2 } = await Promise.resolve().then(() => (init_forge(), forge_exports));
@@ -10230,8 +10310,8 @@ var init_bench = __esm({
         };
         if (verb === "report") {
           if (!suite) return console.error(USAGE2), 2;
-          const dir = join7(root, RESULTS_DIR);
-          const files = a.positionals.length ? a.positionals.map((p) => resolve2(root, p)) : existsSync5(dir) ? readdirSync3(dir).filter((f) => f.endsWith(".json")).map((f) => join7(dir, f)) : [];
+          const dir = join8(root, RESULTS_DIR);
+          const files = a.positionals.length ? a.positionals.map((p) => resolve2(root, p)) : existsSync5(dir) ? readdirSync4(dir).filter((f) => f.endsWith(".json")).map((f) => join8(dir, f)) : [];
           const results = files.map((f) => readJson(f)).filter((r) => r.suite === suite);
           console.log(JSON.stringify({ suite, results: results.length, rows: report(results) }, null, 2));
           return 0;
@@ -10240,8 +10320,8 @@ var init_bench = __esm({
           if (!suite) return console.error(USAGE2), 2;
           const n = a.values.n ? Number(a.values.n) : binding.learning.bench_size;
           if (!(n > 0)) return console.error(USAGE2), 2;
-          const sdir = join7(root, SUITES_DIR);
-          const used = new Set((existsSync5(sdir) ? readdirSync3(sdir).filter((f) => f.endsWith(".json")) : []).flatMap((f) => readJson(join7(sdir, f)).cases.map((c) => c.id)));
+          const sdir = join8(root, SUITES_DIR);
+          const used = new Set((existsSync5(sdir) ? readdirSync4(sdir).filter((f) => f.endsWith(".json")) : []).flatMap((f) => readJson(join8(sdir, f)).cases.map((c) => c.id)));
           const fresh = (await allCases(Infinity, { perSize: Infinity })).filter((c) => !used.has(c.id));
           console.log(JSON.stringify({ suite, cases: diverse(fresh, n) }, null, 2));
           return 0;
@@ -10252,7 +10332,7 @@ var init_bench = __esm({
           if (!(limit > 0) || perSize !== void 0 && !(perSize > 0)) return console.error(USAGE2), 2;
           const cases = await allCases(limit, { paths: a.values.paths, perSize });
           const rel = suite ? suiteFile(suite) : CASES_FILE;
-          const file = join7(root, rel);
+          const file = join8(root, rel);
           mkdirSync3(dirname2(file), { recursive: true });
           writeFileSync3(file, JSON.stringify(suite ? { name: suite, cases } : cases, null, 2) + "\n");
           console.log(JSON.stringify({ file: rel, cases: cases.length }));
@@ -10266,18 +10346,18 @@ var init_bench = __esm({
           const executorName = a.values.executor ? a.values.executor.trim().startsWith("{") ? "inline" : a.values.executor : void 0;
           const label = a.values.model ?? executorName;
           const want = a.values.cases?.split(",").map((s) => s.trim());
-          const cases = (suite ? suiteCases(suite) : readJson(join7(root, CASES_FILE))).filter((c) => !want || want.includes(c.id));
+          const cases = (suite ? suiteCases(suite) : readJson(join8(root, CASES_FILE))).filter((c) => !want || want.includes(c.id));
           const stem = `${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${label.replace(/[^\w.-]/g, "_")}`;
           const { createVcs: createVcs2 } = await Promise.resolve().then(() => (init_vcs(), vcs_exports));
           const r = await runBench(
             cases,
-            { model, executor, executorName, factory: a.values.factory, suite, root, binding, dryRun: a.values["dry-run"], scorerDir: join7(root, RESULTS_DIR, stem), trials, allowOverBudget: a.values["allow-over-budget"] },
+            { model, executor, executorName, factory: a.values.factory, suite, root, binding, dryRun: a.values["dry-run"], scorerDir: join8(root, RESULTS_DIR, stem), trials, allowOverBudget: a.values["allow-over-budget"] },
             { exec: ctx.exec, vcs: await createVcs2(with_(binding.vcs.options)) }
           );
           if ("cases" in r) {
             const file = `${RESULTS_DIR}/${stem}.json`;
-            mkdirSync3(join7(root, RESULTS_DIR), { recursive: true });
-            writeFileSync3(join7(root, file), JSON.stringify(r, null, 2) + "\n");
+            mkdirSync3(join8(root, RESULTS_DIR), { recursive: true });
+            writeFileSync3(join8(root, file), JSON.stringify(r, null, 2) + "\n");
             const skipped = r.cases.filter((c) => c.skipped).length;
             console.log(JSON.stringify({ file, passRate: r.passRate, minutes: r.minutes, ...skipped ? { skipped, incomplete: true } : {} }));
           } else console.log(JSON.stringify(r, null, 2));
@@ -10327,8 +10407,8 @@ __export(gates_exports, {
   skillRegression: () => skillRegression,
   trailers: () => trailers
 });
-import { existsSync as existsSync6, readFileSync as readFileSync7, readdirSync as readdirSync4 } from "fs";
-import { dirname as dirname3, join as join8, relative as relative5, resolve as resolve3 } from "path";
+import { existsSync as existsSync6, readFileSync as readFileSync8, readdirSync as readdirSync5 } from "fs";
+import { dirname as dirname3, join as join9, relative as relative5, resolve as resolve3 } from "path";
 import { isDeepStrictEqual } from "util";
 function globToRegExp(glob) {
   let re = "";
@@ -10361,12 +10441,12 @@ function diffPaths(diff) {
   return out;
 }
 function benchedSkills(root) {
-  const dir = join8(root, ".agents", "bench", "suites");
+  const dir = join9(root, ".agents", "bench", "suites");
   const out = /* @__PURE__ */ new Set();
   if (!existsSync6(dir)) return out;
-  for (const f of readdirSync4(dir).filter((n) => n.endsWith(".json"))) {
+  for (const f of readdirSync5(dir).filter((n) => n.endsWith(".json"))) {
     try {
-      const suite = JSON.parse(readFileSync7(join8(dir, f), "utf8"));
+      const suite = JSON.parse(readFileSync8(join9(dir, f), "utf8"));
       if (Array.isArray(suite?.cases) && suite.cases.length) out.add(skillOf(typeof suite.skill === "string" ? suite.skill : BENCH_STEP));
     } catch {
     }
@@ -10660,11 +10740,11 @@ async function shipped(d, env, sha2, result, version3) {
   const done = (await d.board.list({ status: ["Done", "In review"], state: "all" })).filter((x) => x.status === "Done" || x.status === "In review");
   const changed = [];
   const signal2 = async (held) => {
-    const title = `Deploy to ${env} failed at ${sha2.slice(0, 12)}`;
-    if ((await d.board.list({ label: "signal:deploy" })).some((x) => x.title === title && !d.binding.board.done_statuses.includes(x.status))) return false;
+    const title2 = `Deploy to ${env} failed at ${sha2.slice(0, 12)}`;
+    if ((await d.board.list({ label: "signal:deploy" })).some((x) => x.title === title2 && !d.binding.board.done_statuses.includes(x.status))) return false;
     const envLabel = (d.binding.board.env_labels ?? []).find((l) => l === `env:${env}`);
     await d.board.create({
-      title,
+      title: title2,
       body: `Deploy to ${env} failed.
 sha: ${sha2}
 environment: ${env}`,
@@ -10762,14 +10842,14 @@ async function signalOnRed(d, id) {
   if (run.state !== "failure") return { created: false, reason: `run ${redact(id, 40)} did not fail (${redact(run.state, 20)})` };
   const v = d.binding.vcs;
   if (run.ref !== v.trunk && !(v.release_prefix && run.ref.startsWith(v.release_prefix))) return { created: false, reason: `ref ${redact(run.ref, 100)} is not trunk or a release line` };
-  const title = redact(`CI red: ${run.name} @ ${run.ref}`, 1e3).replace(/[^A-Za-z0-9 ._/:@()-]/g, "").slice(0, 100);
-  return signal(d, "ci", title, `run: ${redact(run.id, 40)}
+  const title2 = redact(`CI red: ${run.name} @ ${run.ref}`, 1e3).replace(/[^A-Za-z0-9 ._/:@()-]/g, "").slice(0, 100);
+  return signal(d, "ci", title2, `run: ${redact(run.id, 40)}
 sha: ${redact(run.sha, 40)}
 url: ${cleanUrl(run.url)}`);
 }
-async function signal(d, source, title, body = "") {
+async function signal(d, source, title2, body = "") {
   if (!/^[a-z][a-z0-9-]*$/.test(source)) throw new UsageError("signal: --source is a lower-case word (a-z, 0-9, -)");
-  const t = redact(title, 200).trim();
+  const t = redact(title2, 200).trim();
   if (!t) throw new UsageError("signal: --title is empty");
   const text = String(body ?? "").split("\n").map((l) => redact(l, 500)).join("\n").slice(0, 4e3);
   const key = (s) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -10810,8 +10890,8 @@ function skillPackCheck(dir, rel) {
   const verbs = cliVerbs();
   const ids = new Set(pack.steps.map((x) => x.id));
   for (const sk of pack.skills) for (const f of mdFiles(sk.dir)) {
-    const file = join8(sk.dir, f), name = `${sk.name}/${f}`;
-    const text = readFileSync7(file, "utf8");
+    const file = join9(sk.dir, f), name = `${sk.name}/${f}`;
+    const text = readFileSync8(file, "utf8");
     const at = (line) => `${relative5(rel, file).replaceAll("\\", "/")}:${line}`;
     for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
       const link = m[1].split("#")[0];
@@ -10836,12 +10916,12 @@ function skillPackCheck(dir, rel) {
   return { errors, warnings, pack };
 }
 function skillRegression(root) {
-  const dir = join8(root, ".agents", "skills");
+  const dir = join9(root, ".agents", "skills");
   if (!existsSync6(dir)) return { errors: [`${dir} does not exist`], warnings: [] };
   const { errors, warnings, pack } = skillPackCheck(dir, root);
-  const sdir = join8(root, ".agents", "scorers");
+  const sdir = join9(root, ".agents", "scorers");
   const targets = scorerTargets(pack);
-  if (existsSync6(sdir)) for (const f of readdirSync4(sdir).filter((n) => n.endsWith(".md"))) errors.push(...scorerErrors(f, readFileSync7(join8(sdir, f), "utf8"), targets));
+  if (existsSync6(sdir)) for (const f of readdirSync5(sdir).filter((n) => n.endsWith(".md"))) errors.push(...scorerErrors(f, readFileSync8(join9(sdir, f), "utf8"), targets));
   return { errors, warnings };
 }
 function scorerErrors(f, text, targets) {
@@ -10936,7 +11016,7 @@ var init_gates = __esm({
     FORGE_WEB = /* @__PURE__ */ new Set(["web-flow"]);
     redact = (s, max = 120) => String(s ?? "").replace(/[\x00-\x1f]/g, " ").replace(/\b[A-Za-z0-9_+/=-]{32,}\b/g, "[redacted]").slice(0, max);
     cleanUrl = (u) => redact(String(u ?? "").replace(/^(\w+:\/\/)[^/@]*@/, "$1").replace(/[?#].*$/, ""), 200);
-    mdFiles = (dir) => readdirSync4(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? mdFiles(join8(dir, e.name)).map((f) => `${e.name}/${f}`) : e.name.endsWith(".md") ? [e.name] : []);
+    mdFiles = (dir) => readdirSync5(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? mdFiles(join9(dir, e.name)).map((f) => `${e.name}/${f}`) : e.name.endsWith(".md") ? [e.name] : []);
     cli5 = (argv, base) => guard(async () => {
       const [gate, ...rest] = argv;
       const a = parseArgs(rest, ["stdin-prepush", "pushed"]);
@@ -10949,7 +11029,7 @@ var init_gates = __esm({
         case "branch-names": {
           let names;
           if (a.has("stdin-prepush")) {
-            names = readFileSync7(0, "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((p) => p.length >= 4 && !/^0+$/.test(p[1]) && p[2].startsWith("refs/heads/")).map((p) => p[2].slice("refs/heads/".length));
+            names = readFileSync8(0, "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((p) => p.length >= 4 && !/^0+$/.test(p[1]) && p[2].startsWith("refs/heads/")).map((p) => p[2].slice("refs/heads/".length));
           } else names = [a.get("ref") ?? (await deps().vcs.head()).ref];
           const bad = branchNames(base.binding, names);
           if (bad.length) throw new Error(`branch name not allowed: ${bad.join(", ")}`);
@@ -11159,8 +11239,8 @@ __export(board_exports, {
   hold: () => hold,
   holds: () => holds
 });
-import { mkdirSync as mkdirSync4, readFileSync as readFileSync8, writeFileSync as writeFileSync4 } from "fs";
-import { join as join9, resolve as resolve4 } from "path";
+import { mkdirSync as mkdirSync4, readFileSync as readFileSync9, writeFileSync as writeFileSync4 } from "fs";
+import { join as join10, resolve as resolve4 } from "path";
 function createBoard(ctx) {
   const make = { "github-issues": createGithubIssuesBoard, local: createLocalBoard }[ctx.binding.board.adapter];
   if (!make) throw new Error(`unknown board adapter '${ctx.binding.board.adapter}'`);
@@ -11260,6 +11340,7 @@ var init_board = __esm({
     init_github_issues();
     init_local();
     init_page();
+    init_outbox();
     init_forge();
     init_install();
     Usage = UsageError;
@@ -11283,7 +11364,10 @@ var init_board = __esm({
       close: { value: ["reason"] },
       child: {},
       bootstrap: {},
-      page: { value: ["out", "connector"] }
+      milestones: {},
+      "milestone-create": { value: ["due"] },
+      "milestone-delete": {},
+      page: { value: ["out", "connector", "apply"] }
     };
     USAGE3 = `usage: agentic-sdlc board <verb>
   list [--status <s>]... [--label <l>] [--search <text>] [--state all]    get <id>
@@ -11295,8 +11379,9 @@ var init_board = __esm({
   comments <id> [--last <n>] [--kind <kind> [--ref <value>] | --marker <text>] [--author <a>]... [--trusted]
   hold <id> --kind <trigger> --body-file <f>    holds    release <id>
   close <id> --reason completed|not_planned    child <parent> <child>
+  milestones   milestone-create <title> [--due <YYYY-MM-DD>]   milestone-delete <title>   (github-issues)
   bootstrap   (the labels and the heartbeat ticket the binding needs; idempotent)
-  page --out <dir> [--connector <name>]   (the owner's board page and its data file, to publish on claude.ai)`;
+  page [--out <dir>] [--apply <dir>] [--connector <name>]   (the owner's board page and its data file, to publish on claude.ai; --apply: do what the page's outbox holds)`;
     cli7 = async (argv, base) => {
       const [verb, ...rest] = argv;
       try {
@@ -11411,18 +11496,34 @@ var init_board = __esm({
           case "bootstrap":
             out = await bootstrap(board, base.binding);
             break;
+          case "milestones":
+          case "milestone-create":
+          case "milestone-delete": {
+            const m = { milestones: board.milestones, "milestone-create": board.milestoneCreate, "milestone-delete": board.milestoneDelete }[verb];
+            if (!m) throw new Error(`board ${verb}: this board has no milestones`);
+            if (verb !== "milestones") need2(1);
+            if (a.has("due") && !/^d{4}-d{2}-d{2}$/.test(a.get("due"))) throw new Usage("board milestone-create: --due is YYYY-MM-DD");
+            out = verb === "milestones" ? await board.milestones() : verb === "milestone-create" ? await board.milestoneCreate(id, a.get("due")) : await board.milestoneDelete(id);
+            break;
+          }
           case "page": {
+            if (!a.has("out") && !a.has("apply")) throw new Usage("board page: --out <dir> or --apply <dir>");
+            const applied = a.has("apply") ? await applyOutbox(board, resolve4(base.root, a.get("apply"))) : void 0;
+            if (!a.has("out")) {
+              out = applied;
+              break;
+            }
             const dir = resolve4(base.root, req("out"));
             let forge;
             try {
               forge = createForge({ ...base, options: base.binding.forge.options });
             } catch {
             }
-            const p = await boardPage({ board, forge, binding: base.binding, connector: a.get("connector"), template: readFileSync8(join9(packageRoot(), "templates/board/index.html"), "utf8") });
+            const p = await boardPage({ board, forge, binding: base.binding, connector: a.get("connector"), template: readFileSync9(join10(packageRoot(), "templates/board/index.html"), "utf8") });
             mkdirSync4(dir, { recursive: true });
-            writeFileSync4(join9(dir, "index.html"), p.html);
-            writeFileSync4(join9(dir, "board.json"), JSON.stringify(p.data));
-            out = { page: join9(dir, "index.html"), data: join9(dir, "board.json"), title: p.title, capabilities: p.capabilities };
+            writeFileSync4(join10(dir, "index.html"), p.html);
+            writeFileSync4(join10(dir, "board.json"), JSON.stringify(p.data));
+            out = { page: join10(dir, "index.html"), data: join10(dir, "board.json"), title: p.title, capabilities: p.capabilities, ...applied ? { applied } : {} };
             break;
           }
           default:
@@ -11440,9 +11541,9 @@ var init_board = __esm({
 
 // src/pristine.ts
 import { createHash as createHash2 } from "crypto";
-import { existsSync as existsSync7, readdirSync as readdirSync5, readFileSync as readFileSync9 } from "fs";
+import { existsSync as existsSync7, readdirSync as readdirSync6, readFileSync as readFileSync10 } from "fs";
 import { posix } from "path";
-import { join as join10 } from "path";
+import { join as join11 } from "path";
 function bindWorkflow(name, text, v) {
   if (name === "agentic-sdlc-delivery.yml")
     return text.replace(/^(\s+TRUNK: )\S+(?=\s+# set:)/m, `$1${v.trunk}`).replace(/^(\s+RELEASE_PREFIX: )\S+(?=\s+# set:)/m, `$1${v.releasePrefix}`).replace(/^(\s+DELIVERY: )\S+(?=\s+# set:)/m, `$1${v.delivery}`).replace(/(# set: your vcs\.trunk\n\s+branches: )\[[^\]]*\]/, `$1[${v.trunk}]`).replace(/(# set: your staging deploy workflow name[^\n]*\n\s+workflows: )\[[^\]]*\]/, (_, a) => a + JSON.stringify([v.deployFirst, v.deployLast, v.ci]).replaceAll('","', '", "')).replace(/(# set: the deploy\/publish workflow for the first environment[^\n]*\n\s+if \[ "\$RUN_NAME" = )"[^"]*"/, (_, a) => a + JSON.stringify(v.deployFirst)).replace(/(# set: the deploy\/publish workflow for the last environment[^\n]*\n[^\n]*\n\s+if \[ "\$RUN_NAME" = )"[^"]*"/, (_, a) => a + JSON.stringify(v.deployLast)).replace(/(# set: your trunk CI workflow name\n\s+if: >-\n[^\n]*?github\.event\.workflow_run\.name == )'[^']*'/, (_, a) => `${a}'${v.ci.replaceAll("'", "''")}'`);
@@ -11483,8 +11584,8 @@ function oneIdentityRuleset(text) {
   return JSON.stringify(rs, null, 2) + "\n";
 }
 function knownHashes(pkg) {
-  const f = join10(pkg, "templates", "known-hashes.json");
-  return new Set(existsSync7(f) ? JSON.parse(readFileSync9(f, "utf8")) : []);
+  const f = join11(pkg, "templates", "known-hashes.json");
+  return new Set(existsSync7(f) ? JSON.parse(readFileSync10(f, "utf8")) : []);
 }
 var sha, lfSha, DEFAULTS, yamlScalar, COPY_PREFIX, skillNames, SKILL_ROOT;
 var init_pristine = __esm({
@@ -11495,7 +11596,7 @@ var init_pristine = __esm({
     DEFAULTS = { trunk: "main", releasePrefix: "release/", delivery: "release-line", install: "npm ci", verify: "npm test", ci: "CI", deployFirst: "Deploy staging", deployLast: "Deploy production" };
     yamlScalar = (v) => /^[\w./ -]+$/.test(v) ? v : JSON.stringify(v);
     COPY_PREFIX = "sdlc-";
-    skillNames = (skillsDir) => new Set(existsSync7(skillsDir) ? readdirSync5(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []);
+    skillNames = (skillsDir) => new Set(existsSync7(skillsDir) ? readdirSync6(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []);
     SKILL_ROOT = /^(\.agents\/skills|\.claude\/skills)\/(.+)$/;
   }
 });
@@ -11520,13 +11621,13 @@ __export(install_exports, {
   validate: () => validate
 });
 import { execFileSync as execFileSync2 } from "child_process";
-import { chmodSync as chmodSync2, existsSync as existsSync8, mkdirSync as mkdirSync5, readFileSync as readFileSync10, readdirSync as readdirSync6, rmSync as rmSync3, rmdirSync, statSync, writeFileSync as writeFileSync5 } from "fs";
-import { basename, dirname as dirname4, join as join11, resolve as resolve5 } from "path";
+import { chmodSync as chmodSync2, existsSync as existsSync8, mkdirSync as mkdirSync5, readFileSync as readFileSync11, readdirSync as readdirSync7, rmSync as rmSync3, rmdirSync, statSync, writeFileSync as writeFileSync5 } from "fs";
+import { basename, dirname as dirname4, join as join12, resolve as resolve5 } from "path";
 import { fileURLToPath } from "url";
 function packageRoot(env = process.env) {
   if (env.AGENTIC_SDLC_PACKAGE) return resolve5(env.AGENTIC_SDLC_PACKAGE);
   let d = dirname4(fileURLToPath(import.meta.url));
-  while (!existsSync8(join11(d, "package.json"))) {
+  while (!existsSync8(join12(d, "package.json"))) {
     const up = dirname4(d);
     if (up === d) throw new Error("cannot find the agentic-sdlc package root");
     d = up;
@@ -11549,16 +11650,16 @@ function missingBindingKeys(template2, binding) {
 }
 function missingKeys(root) {
   try {
-    return missingBindingKeys(readFileSync10(join11(packageRoot(), "templates/binding.yml"), "utf8"), readFileSync10(join11(root, BINDING_PATH), "utf8"));
+    return missingBindingKeys(readFileSync11(join12(packageRoot(), "templates/binding.yml"), "utf8"), readFileSync11(join12(root, BINDING_PATH), "utf8"));
   } catch {
     return [];
   }
 }
 function registerMcp(pkg, root, force, log, upgrade) {
-  const want = JSON.parse(readFileSync10(need(pkg, "templates/mcp/claude.json"), "utf8"));
+  const want = JSON.parse(readFileSync11(need(pkg, "templates/mcp/claude.json"), "utf8"));
   const rel = ".mcp.json";
-  const file = join11(root, rel);
-  const cur = existsSync8(file) ? readFileSync10(file, "utf8") : "";
+  const file = join12(root, rel);
+  const cur = existsSync8(file) ? readFileSync11(file, "utf8") : "";
   const doc = cur.trim() ? parseJson(cur, rel) : {};
   const had = doc.mcpServers?.["agentic-sdlc"];
   const old = had?.command === "npx" && Array.isArray(had.args) && had.args.includes("agentic-sdlc");
@@ -11577,11 +11678,11 @@ function registerMcp(pkg, root, force, log, upgrade) {
   log.push(`wrote ${rel}`);
 }
 function pinCli(inst, version3, ref, force) {
-  const file = join11(inst.root, CLI_PIN);
+  const file = join12(inst.root, CLI_PIN);
   inst.offered.add(CLI_PIN);
   let pkgName = CLI_PACKAGE, want = ref ?? `v${version3}`;
   if (existsSync8(file)) {
-    const raw = readFileSync10(file);
+    const raw = readFileSync11(file);
     const cur = parseJson(raw.toString("utf8"), CLI_PIN);
     if (typeof cur.package === "string" && cur.package) pkgName = cur.package;
     if (!ref && !force && isSha(cur.ref)) {
@@ -11592,7 +11693,7 @@ function pinCli(inst, version3, ref, force) {
   }
   const data = JSON.stringify({ package: pkgName, ref: want }, null, 2) + "\n";
   const had = existsSync8(file);
-  if (had && sha(readFileSync10(file)) === sha(data)) {
+  if (had && sha(readFileSync11(file)) === sha(data)) {
     inst.lock[CLI_PIN] = sha(data);
     return;
   }
@@ -11604,8 +11705,8 @@ function pinCli(inst, version3, ref, force) {
   inst.log.push(`${had ? "updated" : "wrote"} ${CLI_PIN} (ref ${want})`);
 }
 function ignoreCliCache(root, log) {
-  const file = join11(root, ".agents", ".gitignore");
-  let text = existsSync8(file) ? readFileSync10(file, "utf8") : "";
+  const file = join12(root, ".agents", ".gitignore");
+  let text = existsSync8(file) ? readFileSync11(file, "utf8") : "";
   const add = IGNORED.filter((e) => !new RegExp(`^/?${e.slice(0, -1).replace(/\./g, "\\.")}/?\\s*$`, "m").test(text));
   if (!add.length) return;
   text += (text && !text.endsWith("\n") ? "\n" : "") + add.map((e) => e + "\n").join("");
@@ -11615,7 +11716,7 @@ function ignoreCliCache(root, log) {
 }
 function oldPinHint(root, log) {
   try {
-    const doc = JSON.parse(readFileSync10(join11(root, "package.json"), "utf8"));
+    const doc = JSON.parse(readFileSync11(join12(root, "package.json"), "utf8"));
     if (doc?.devDependencies?.["agentic-sdlc"] !== void 0)
       log.push(`package.json pins agentic-sdlc as a devDependency: remove it with npm rm agentic-sdlc (the pin is ${CLI_PIN})`);
   } catch {
@@ -11624,7 +11725,7 @@ function oldPinHint(root, log) {
 function claudeSetup(root, inst, log, noPlugin, upgrade) {
   let models = {};
   try {
-    models = (0, import_yaml5.parse)(readFileSync10(join11(root, BINDING_PATH), "utf8"))?.models ?? {};
+    models = (0, import_yaml5.parse)(readFileSync11(join12(root, BINDING_PATH), "utf8"))?.models ?? {};
   } catch {
   }
   for (const tier of TIERS4) {
@@ -11642,8 +11743,8 @@ its last Done when, and report the result and the evidence. Call the CLI as \`ag
 Do not start subagents.
 `, void 0, false, (t) => t.includes("npx --no agentic-sdlc"));
   }
-  const file = join11(root, "CLAUDE.md");
-  const cur = existsSync8(file) ? readFileSync10(file, "utf8") : "";
+  const file = join12(root, "CLAUDE.md");
+  const cur = existsSync8(file) ? readFileSync11(file, "utf8") : "";
   if (/^@AGENTS\.md\s*$/m.test(cur)) log.push("kept CLAUDE.md (imports @AGENTS.md)");
   else if (upgrade) log.push("kept CLAUDE.md: it does not import @AGENTS.md; add the line in a product change");
   else {
@@ -11658,14 +11759,14 @@ Do not start subagents.
   log.push("headless runs load it from the pinned package: claude -p ... --plugin-dir .agents/.cli/<ref>/node_modules/agentic-sdlc (the ref in .agents/cli.json)");
 }
 function reviewSandbox(root, inst, log) {
-  const agent = readFileSync10(need(inst.pkg, "agents/sdlc-reviewer.md"), "utf8").replaceAll("mcp__plugin_agentic-sdlc_agentic-sdlc__", "mcp__agentic-sdlc__").replaceAll("agentic-sdlc:review", `${COPY_PREFIX}review`).replace(/\b([Tt]he) plugin's /g, "$1 ");
+  const agent = readFileSync11(need(inst.pkg, "agents/sdlc-reviewer.md"), "utf8").replaceAll("mcp__plugin_agentic-sdlc_agentic-sdlc__", "mcp__agentic-sdlc__").replaceAll("agentic-sdlc:review", `${COPY_PREFIX}review`).replace(/\b([Tt]he) plugin's /g, "$1 ");
   inst.put(".claude/agents/sdlc-reviewer.md", agent, "agents/sdlc-reviewer.md");
-  const hooksJson = readFileSync10(need(inst.pkg, "hooks/hooks.json"), "utf8");
+  const hooksJson = readFileSync11(need(inst.pkg, "hooks/hooks.json"), "utf8");
   for (const n of new Set([...hooksJson.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/([\w.-]+\.mjs)/g)].map((m) => m[1]))) inst.copy(`hooks/${n}`, `.agents/hooks/${n}`);
   const want = JSON.parse(hooksJson.replaceAll("${CLAUDE_PLUGIN_ROOT}/hooks/", "${CLAUDE_PROJECT_DIR}/.agents/hooks/"));
-  const rel = ".claude/settings.json", file = join11(root, rel);
+  const rel = ".claude/settings.json", file = join12(root, rel);
   const had = existsSync8(file);
-  const doc = had ? parseJson(readFileSync10(file, "utf8") || "{}", rel) : {};
+  const doc = had ? parseJson(readFileSync11(file, "utf8") || "{}", rel) : {};
   let added = 0;
   for (const [event, entries] of Object.entries(want.hooks)) {
     const cur = (doc.hooks ??= {})[event] ??= [];
@@ -11710,31 +11811,31 @@ async function init(root, argv, log) {
   if (!FORGES.includes(forge)) throw new Error(`--forge must be one of ${FORGES.join("|")}, got '${forge}'`);
   if (harness !== "claude") throw new Error(`--harness must be claude, got '${harness}'`);
   const pkg = packageRoot();
-  const pkgJson = join11(pkg, "package.json");
+  const pkgJson = join12(pkg, "package.json");
   const version3 = existsSync8(pkgJson) ? readJson2(pkgJson).version : "next";
   if (f.ref !== void 0 && !isSha(f.ref) && !isTag(f.ref)) throw new Error(`--ref must be a 40-hex commit sha or a version tag like v${version3}, got '${f.ref}'`);
   const skills = need(pkg, "skills");
   const inst = new Installer(root, pkg, force, log);
   inst.skills("skills", ".agents/skills", true);
-  const noPlugin = f["no-plugin"] === "true" || f.upgrade === "true" && existsSync8(join11(root, ".claude/skills"));
+  const noPlugin = f["no-plugin"] === "true" || f.upgrade === "true" && existsSync8(join12(root, ".claude/skills"));
   if (noPlugin) inst.skills("skills", ".claude/skills", true);
-  else for (const n of filesUnder(skills)) inst.skip(join11(".claude/skills", inst.installedName(n)));
+  else for (const n of filesUnder(skills)) inst.skip(join12(".claude/skills", inst.installedName(n)));
   pinCli(inst, version3, f.ref, force);
-  if (inst.copy("templates/bin/agentic-sdlc", LAUNCHER)) chmodSync2(join11(root, LAUNCHER), 493);
+  if (inst.copy("templates/bin/agentic-sdlc", LAUNCHER)) chmodSync2(join12(root, LAUNCHER), 493);
   ignoreCliCache(root, log);
-  const upgrade = existsSync8(join11(root, BINDING_PATH));
+  const upgrade = existsSync8(join12(root, BINDING_PATH));
   oldPinHint(root, log);
   if (noPlugin) registerMcp(pkg, root, force, log, upgrade);
   else log.push("MCP server: provided by the agentic-sdlc Claude Code plugin (use --no-plugin to write .mcp.json instead)");
-  const scorers = join11(pkg, "scorers");
+  const scorers = join12(pkg, "scorers");
   if (existsSync8(scorers)) {
-    for (const n of filesUnder(scorers)) inst.copy(join11("scorers", n), join11(".agents", "scorers", n));
+    for (const n of filesUnder(scorers)) inst.copy(join12("scorers", n), join12(".agents", "scorers", n));
   }
-  const bindingFile = join11(root, BINDING_PATH);
+  const bindingFile = join12(root, BINDING_PATH);
   const hadBinding = existsSync8(bindingFile);
   if (hadBinding) log.push(`kept ${BINDING_PATH}`);
   else {
-    const doc = (0, import_yaml5.parseDocument)(readFileSync10(need(pkg, "templates/binding.yml"), "utf8"));
+    const doc = (0, import_yaml5.parseDocument)(readFileSync11(need(pkg, "templates/binding.yml"), "utf8"));
     doc.setIn(["board", "adapter"], board);
     doc.setIn(["forge", "adapter"], forge);
     doc.setIn(["vcs", "adapter"], vcs);
@@ -11763,7 +11864,7 @@ async function init(root, argv, log) {
     for (const it of [...paths?.items ?? []]) {
       const k = String(it.key?.value ?? it.key), v = it.value?.toJSON?.() ?? it.value?.value;
       if (["factory", "lane_areas", "no_proof", "importance_doc"].includes(k)) continue;
-      const kept = [v].flat().filter((f2) => typeof f2 === "string" && existsSync8(join11(root, f2)));
+      const kept = [v].flat().filter((f2) => typeof f2 === "string" && existsSync8(join12(root, f2)));
       if (!kept.length) paths.delete(k);
       else if (Array.isArray(v) && kept.length < v.length) paths.set(k, kept);
     }
@@ -11771,9 +11872,9 @@ async function init(root, argv, log) {
     writeFileSync5(bindingFile, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
     log.push(`wrote ${BINDING_PATH}`);
   }
-  const gates = join11(pkg, "templates", "gates");
+  const gates = join12(pkg, "templates", "gates");
   const dir = need(pkg, `templates/gates/${forge}`);
-  const bound = (0, import_yaml5.parse)(readFileSync10(bindingFile, "utf8"));
+  const bound = (0, import_yaml5.parse)(readFileSync11(bindingFile, "utf8"));
   const continuous = bound?.product?.delivery === "continuous";
   const oneIdentity = !bound?.forge?.review_identity;
   const real = (v, d) => typeof v === "string" && v && !v.startsWith(UNRESOLVED) ? v : d;
@@ -11789,14 +11890,14 @@ async function init(root, argv, log) {
   };
   {
     const tdir = `templates/gates/${forge}`;
-    for (const n of readdirSync6(dir).filter((n2) => n2.endsWith(".yml"))) {
-      if (continuous && n === "agentic-sdlc-release.yml") inst.skip(join11(".github", "workflows", n));
-      else inst.copy(`${tdir}/${n}`, join11(".github", "workflows", n));
+    for (const n of readdirSync7(dir).filter((n2) => n2.endsWith(".yml"))) {
+      if (continuous && n === "agentic-sdlc-release.yml") inst.skip(join12(".github", "workflows", n));
+      else inst.copy(`${tdir}/${n}`, join12(".github", "workflows", n));
     }
-    if (existsSync8(join11(dir, "ISSUE_TEMPLATE", "signal.yml"))) inst.copy(`${tdir}/ISSUE_TEMPLATE/signal.yml`, ".github/ISSUE_TEMPLATE/signal.yml");
-    if (existsSync8(join11(dir, "pull_request_template.md"))) inst.copy(`${tdir}/pull_request_template.md`, ".github/pull_request_template.md");
-    if (existsSync8(join11(dir, "ruleset.trunk.json"))) {
-      let text = readFileSync10(join11(dir, "ruleset.trunk.json"), "utf8");
+    if (existsSync8(join12(dir, "ISSUE_TEMPLATE", "signal.yml"))) inst.copy(`${tdir}/ISSUE_TEMPLATE/signal.yml`, ".github/ISSUE_TEMPLATE/signal.yml");
+    if (existsSync8(join12(dir, "pull_request_template.md"))) inst.copy(`${tdir}/pull_request_template.md`, ".github/pull_request_template.md");
+    if (existsSync8(join12(dir, "ruleset.trunk.json"))) {
+      let text = readFileSync11(join12(dir, "ruleset.trunk.json"), "utf8");
       if (oneIdentity) {
         parseJson(text, "ruleset.trunk.json");
         text = oneIdentityRuleset(text);
@@ -11805,24 +11906,24 @@ async function init(root, argv, log) {
       log.push("import .github/rulesets/trunk.json in the repo settings (Rules > Rulesets) to protect the trunk");
       log.push(oneIdentity ? "one identity: the ruleset needs no approving review and pins every required check to GitHub Actions (integration_id 15368); a Full-lane CR waits on human-approval until a collaborator approves its head or you apply forge.approval_label to it" : "its CI checks are pinned to GitHub Actions (integration_id 15368); review and human-approval are posted with the review token: pin them to your review GitHub App's id if it is an App (a PAT cannot be pinned)");
     }
-    if (continuous && existsSync8(join11(dir, "ruleset.release.json"))) inst.skip(".github/rulesets/release.json");
-    if (!continuous && existsSync8(join11(dir, "ruleset.release.json"))) {
+    if (continuous && existsSync8(join12(dir, "ruleset.release.json"))) inst.skip(".github/rulesets/release.json");
+    if (!continuous && existsSync8(join12(dir, "ruleset.release.json"))) {
       inst.copy(`${tdir}/ruleset.release.json`, ".github/rulesets/release.json");
       log.push("import .github/rulesets/release.json (Rules > Rulesets) and add the release bot (app or role) as a bypass actor; set its include to your vcs.release_prefix");
     }
   }
-  if (existsSync8(join11(gates, "hooks", "pre-push"))) {
-    if (inst.copy("templates/gates/hooks/pre-push", ".agents/hooks/pre-push")) chmodSync2(join11(root, ".agents", "hooks", "pre-push"), 493);
+  if (existsSync8(join12(gates, "hooks", "pre-push"))) {
+    if (inst.copy("templates/gates/hooks/pre-push", ".agents/hooks/pre-push")) chmodSync2(join12(root, ".agents", "hooks", "pre-push"), 493);
     log.push("enable the hook with: git config core.hooksPath .agents/hooks");
   }
-  const setup = join11(pkg, "templates", "runner", "setup.sh");
+  const setup = join12(pkg, "templates", "runner", "setup.sh");
   if (existsSync8(setup)) inst.copy("templates/runner/setup.sh", ".agents/runner-setup.sh");
   for (const n of ["cycle-prompt.md", "review-prompt.md"]) {
-    const prompt2 = join11(pkg, "templates", "runner", n);
-    if (existsSync8(prompt2)) inst.copy(`templates/runner/${n}`, join11(".agents", n));
+    const prompt2 = join12(pkg, "templates", "runner", n);
+    if (existsSync8(prompt2)) inst.copy(`templates/runner/${n}`, join12(".agents", n));
   }
-  const agents = join11(root, "AGENTS.md");
-  const cur = existsSync8(agents) ? readFileSync10(agents, "utf8") : "";
+  const agents = join12(root, "AGENTS.md");
+  const cur = existsSync8(agents) ? readFileSync11(agents, "utf8") : "";
   const s = cur.indexOf(START), e = cur.indexOf(END);
   const next2 = s >= 0 && e > s ? cur.slice(0, s) + POINTER + cur.slice(e + END.length) : (cur ? cur.replace(/\n*$/, "\n\n") : "") + POINTER + "\n";
   const agentsChanged = next2 !== cur && !upgrade;
@@ -11832,9 +11933,9 @@ async function init(root, argv, log) {
   } else if (next2 !== cur) log.push("kept AGENTS.md: its agentic-sdlc block differs from this release; update it in a product change");
   claudeSetup(root, inst, log, noPlugin, upgrade);
   inst.finish();
-  const missing = missingKeysLine(missingBindingKeys(readFileSync10(need(pkg, "templates/binding.yml"), "utf8"), readFileSync10(bindingFile, "utf8")));
+  const missing = missingKeysLine(missingBindingKeys(readFileSync11(need(pkg, "templates/binding.yml"), "utf8"), readFileSync11(bindingFile, "utf8")));
   if (missing) log.push(missing);
-  const open = unresolved((0, import_yaml5.parse)(readFileSync10(bindingFile, "utf8")));
+  const open = unresolved((0, import_yaml5.parse)(readFileSync11(bindingFile, "utf8")));
   if (open.length) log.push(`next: ${open.length} binding value${open.length === 1 ? " is" : "s are"} unresolved (${open.map((u) => u.key).join(", ")}); run the setup skill, or read agentic-sdlc validate --json`);
   const c = inst.counts;
   log.push(`install: ${c.wrote} new, ${c.updated} updated, ${c.kept} kept (differ from every released version), ${c.stale} stale${c.removed ? `, ${c.removed} removed` : ""}`);
@@ -11851,7 +11952,7 @@ function validate(root, warnings = []) {
   } catch (e) {
     problems.push(e.message);
   }
-  const dir = join11(root, ".agents", "skills");
+  const dir = join12(root, ".agents", "skills");
   if (!existsSync8(dir)) return [...problems, ".agents/skills is missing"];
   const pack = readSkills(dir);
   problems.push(...pack.errors.map((m) => `skill ${m}`));
@@ -11947,9 +12048,9 @@ function issueFields(b, ctx) {
   return [`fail board field_ids: ${bad.join("; ")}; by name the org has field_ids: { ${Object.entries(want).map(([k, v]) => `${k}: ${v}`).join(", ")} }`];
 }
 function deliveryWorkflow(b, root) {
-  const f = join11(root, ".github", "workflows", "agentic-sdlc-delivery.yml");
+  const f = join12(root, ".github", "workflows", "agentic-sdlc-delivery.yml");
   if (!existsSync8(f)) return void 0;
-  const wf = (0, import_yaml5.parse)(readFileSync10(f, "utf8"));
+  const wf = (0, import_yaml5.parse)(readFileSync11(f, "utf8"));
   const br = wf?.on?.push?.branches ?? [];
   if (!br.includes(b.vcs.trunk))
     return `fail delivery workflow: push branches ${br.join(", ")} do not name trunk ${b.vcs.trunk}; edit its 'set:' lines`;
@@ -11961,19 +12062,19 @@ function deliveryWorkflow(b, root) {
   return `ok   delivery workflow: names trunk ${b.vcs.trunk}`;
 }
 function unpinnedActions(root) {
-  const dir = join11(root, ".github", "workflows");
+  const dir = join12(root, ".github", "workflows");
   if (!existsSync8(dir)) return void 0;
-  const bad = readdirSync6(dir).filter((n) => /^agentic-sdlc-.*\.ya?ml$/.test(n)).flatMap((n) => [...readFileSync10(join11(dir, n), "utf8").matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((m) => m[1]).filter((u) => !u.startsWith("./") && !/@[0-9a-f]{40}$/.test(u)).map((u) => `${n}: ${u}`));
+  const bad = readdirSync7(dir).filter((n) => /^agentic-sdlc-.*\.ya?ml$/.test(n)).flatMap((n) => [...readFileSync11(join12(dir, n), "utf8").matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((m) => m[1]).filter((u) => !u.startsWith("./") && !/@[0-9a-f]{40}$/.test(u)).map((u) => `${n}: ${u}`));
   return bad.length ? `warn workflow actions: not pinned to a commit SHA (${[...new Set(bad)].join(", ")}); a tag can move, so let Dependabot's github-actions ecosystem pin them` : void 0;
 }
 function cliPin(root) {
   const out = [];
-  const file = join11(root, CLI_PIN);
+  const file = join12(root, CLI_PIN);
   if (!existsSync8(file)) out.push(`fail cli pin: ${CLI_PIN} is missing; run agentic-sdlc init`);
   else {
     let pin;
     try {
-      pin = JSON.parse(readFileSync10(file, "utf8"));
+      pin = JSON.parse(readFileSync11(file, "utf8"));
     } catch (e) {
       out.push(`fail cli pin: ${CLI_PIN} is not valid JSON (${e.message})`);
     }
@@ -11985,14 +12086,14 @@ function cliPin(root) {
       else out.push(`fail cli pin: ref '${pin.ref ?? ""}' in ${CLI_PIN} is neither a 40-hex commit sha nor a version tag like v1.2.3`);
     }
   }
-  const launcher = join11(root, LAUNCHER);
+  const launcher = join12(root, LAUNCHER);
   if (!existsSync8(launcher)) out.push(`fail cli pin: ${LAUNCHER} is missing; run agentic-sdlc init`);
   else if (process.platform !== "win32" && !(statSync(launcher).mode & 73)) out.push(`fail cli pin: ${LAUNCHER} is not executable; chmod +x ${LAUNCHER}`);
   return out;
 }
 function pathWarnings(root, b) {
   const paths = b?.paths ?? {};
-  return Object.entries(paths).filter(([k, v]) => !["factory", "lane_areas", "no_proof"].includes(k) && typeof v === "string" && v && !existsSync8(join11(root, v))).map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
+  return Object.entries(paths).filter(([k, v]) => !["factory", "lane_areas", "no_proof"].includes(k) && typeof v === "string" && v && !existsSync8(join12(root, v))).map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
 }
 var import_yaml5, START, END, POINTER, INSTALL_LOCK, LEGACY_LOCK, TIERS4, FORGES, INIT_FLAGS, flagsOf, need, parseJson, readJson2, filesUnder, posix2, Installer, missingKeysLine, CLI_PIN, CLI_PACKAGE, LAUNCHER, IGNORED, isSha, isTag, GUARD, envNames, redact2, firstLines, probeFailure, cli8;
 var init_install = __esm({
@@ -12030,7 +12131,7 @@ ${END}`;
       return f;
     };
     need = (pkg, rel) => {
-      const p = join11(pkg, rel);
+      const p = join12(pkg, rel);
       if (!existsSync8(p)) throw new Error(`package is missing ${rel} (looked in ${pkg})`);
       return p;
     };
@@ -12041,8 +12142,8 @@ ${END}`;
         throw new Error(`${p} is not valid JSON (${e.message}); fix it and run init again`);
       }
     };
-    readJson2 = (p) => parseJson(readFileSync10(p, "utf8"), basename(p));
-    filesUnder = (dir) => readdirSync6(dir).flatMap((n) => statSync(join11(dir, n)).isDirectory() ? filesUnder(join11(dir, n)).map((f) => join11(n, f)) : [n]);
+    readJson2 = (p) => parseJson(readFileSync11(p, "utf8"), basename(p));
+    filesUnder = (dir) => readdirSync7(dir).flatMap((n) => statSync(join12(dir, n)).isDirectory() ? filesUnder(join12(dir, n)).map((f) => join12(n, f)) : [n]);
     posix2 = (p) => p.replaceAll("\\", "/");
     Installer = class {
       lock = {};
@@ -12062,7 +12163,7 @@ ${END}`;
         this.log = log;
         this.known = knownHashes(pkg);
         for (const f of [LEGACY_LOCK, INSTALL_LOCK]) {
-          const file = join11(root, f);
+          const file = join12(root, f);
           if (existsSync8(file)) Object.assign(this.lock, readJson2(file));
         }
       }
@@ -12070,10 +12171,10 @@ ${END}`;
       put(rel, data, src, quiet = false, legacy) {
         rel = posix2(rel);
         this.offered.add(rel);
-        const to = join11(this.root, rel), want = lfSha(Buffer.from(data));
+        const to = join12(this.root, rel), want = lfSha(Buffer.from(data));
         let how = "wrote";
         if (existsSync8(to)) {
-          const bytes = readFileSync10(to), have = lfSha(bytes);
+          const bytes = readFileSync11(to), have = lfSha(bytes);
           if (have === want) {
             this.lock[rel] = want;
             return true;
@@ -12082,7 +12183,7 @@ ${END}`;
           else if (this.force) how = "overwrote";
           else {
             this.counts.kept++;
-            this.log.push(`kept ${rel} (differs from every released version; ${src ? `--force overwrites, see ${join11(this.pkg, src)}` : "--force regenerates it"})`);
+            this.log.push(`kept ${rel} (differs from every released version; ${src ? `--force overwrites, see ${join12(this.pkg, src)}` : "--force regenerates it"})`);
             return false;
           }
         }
@@ -12096,7 +12197,7 @@ ${END}`;
       }
       /** Install the package file `src` (relative to the package) at `rel`. */
       copy(src, rel, quiet = false) {
-        const data = readFileSync10(join11(this.pkg, src));
+        const data = readFileSync11(join12(this.pkg, src));
         return this.put(rel, posix2(rel).startsWith(".github/workflows/") ? bindWorkflow(basename(rel), data.toString("utf8"), this.bound) : data, src, quiet);
       }
       /** Name a file this run does not install (by choice of binding or harness) so it is not reported as stale. */
@@ -12110,17 +12211,17 @@ ${END}`;
        */
       skills(src, dest, copied = false) {
         const before = this.counts.wrote + this.counts.updated;
-        const names = skillNames(join11(this.pkg, src));
-        for (const f of filesUnder(join11(this.pkg, src))) {
-          const from = join11(src, f);
+        const names = skillNames(join12(this.pkg, src));
+        for (const f of filesUnder(join12(this.pkg, src))) {
+          const from = join12(src, f);
           if (!copied) {
-            this.copy(from, join11(dest, f), true);
+            this.copy(from, join12(dest, f), true);
             continue;
           }
           const seg = posix2(f).split("/");
           const folder = names.has(seg[0]) && seg[0] !== "sdlc" ? COPY_PREFIX + seg[0] : seg[0];
-          const rel = join11(dest, folder, ...seg.slice(1));
-          const data = readFileSync10(join11(this.pkg, from));
+          const rel = join12(dest, folder, ...seg.slice(1));
+          const data = readFileSync11(join12(this.pkg, from));
           this.put(rel, f.endsWith(".md") ? renameSkill(posix2(f), data.toString("utf8"), "to", names) : data, from, true);
         }
         const n = this.counts.wrote + this.counts.updated - before;
@@ -12129,11 +12230,11 @@ ${END}`;
       /** A package skill file's path inside a copied install's skills folder. */
       installedName(f) {
         const seg = posix2(f).split("/");
-        return join11(seg[0] !== "sdlc" ? COPY_PREFIX + seg[0] : seg[0], ...seg.slice(1));
+        return join12(seg[0] !== "sdlc" ? COPY_PREFIX + seg[0] : seg[0], ...seg.slice(1));
       }
       /** Is the installed file `rel` an unedited copy of some released version (its lock hash, or a known hash)? */
       pristine(rel) {
-        const bytes = readFileSync10(join11(this.root, rel));
+        const bytes = readFileSync11(join12(this.root, rel));
         return lfSha(bytes) === this.lock[rel] || this.known.has(releasedHash(basename(rel), bytes, rel));
       }
       /**
@@ -12143,18 +12244,18 @@ ${END}`;
        * Then save the lock.
        */
       finish() {
-        const skillFiles = [".agents/skills", ".claude/skills"].flatMap((d) => existsSync8(join11(this.root, d)) ? filesUnder(join11(this.root, d)).map((f) => posix2(join11(d, f))) : []);
+        const skillFiles = [".agents/skills", ".claude/skills"].flatMap((d) => existsSync8(join12(this.root, d)) ? filesUnder(join12(this.root, d)).map((f) => posix2(join12(d, f))) : []);
         for (const rel of [.../* @__PURE__ */ new Set([...Object.keys(this.lock), ...skillFiles])].sort()) {
           if (this.offered.has(rel)) continue;
-          if (!existsSync8(join11(this.root, rel))) {
+          if (!existsSync8(join12(this.root, rel))) {
             delete this.lock[rel];
             continue;
           }
           if (this.pristine(rel)) {
-            rmSync3(join11(this.root, rel));
+            rmSync3(join12(this.root, rel));
             delete this.lock[rel];
-            for (let d = dirname4(join11(this.root, rel)); /[\\/]\.(?:agents|claude)[\\/]skills[\\/]./.test(d.slice(this.root.length)); d = dirname4(d)) {
-              if (readdirSync6(d).length) break;
+            for (let d = dirname4(join12(this.root, rel)); /[\\/]\.(?:agents|claude)[\\/]skills[\\/]./.test(d.slice(this.root.length)); d = dirname4(d)) {
+              if (readdirSync7(d).length) break;
               rmdirSync(d);
             }
             this.counts.removed++;
@@ -12164,10 +12265,10 @@ ${END}`;
             this.log.push(`stale ${rel}: no longer part of the package`);
           }
         }
-        const file = join11(this.root, INSTALL_LOCK);
+        const file = join12(this.root, INSTALL_LOCK);
         mkdirSync5(dirname4(file), { recursive: true });
         writeFileSync5(file, JSON.stringify(Object.fromEntries(Object.entries(this.lock).sort(([a], [b]) => a < b ? -1 : 1)), null, 2) + "\n");
-        const legacy = join11(this.root, LEGACY_LOCK);
+        const legacy = join12(this.root, LEGACY_LOCK);
         if (existsSync8(legacy)) {
           rmSync3(legacy);
           this.log.push(`removed ${LEGACY_LOCK}: merged into ${INSTALL_LOCK}`);
@@ -12301,13 +12402,13 @@ __export(next_exports, {
   readRoutes: () => readRoutes,
   template: () => template
 });
-import { existsSync as existsSync9, readFileSync as readFileSync11 } from "fs";
-import { join as join12 } from "path";
+import { existsSync as existsSync9, readFileSync as readFileSync12 } from "fs";
+import { join as join13 } from "path";
 import { parseArgs as parseArgs4 } from "util";
 function readRoutes(root) {
-  const installed = join12(root, ".agents", "skills", "sdlc", "routes.yml");
+  const installed = join13(root, ".agents", "skills", "sdlc", "routes.yml");
   const file = existsSync9(installed) ? installed : new URL("../skills/sdlc/routes.yml", import.meta.url);
-  return (0, import_yaml6.parse)(readFileSync11(file, "utf8"));
+  return (0, import_yaml6.parse)(readFileSync12(file, "utf8"));
 }
 function template(s, b, id = "") {
   if (s === void 0 || s === null) return void 0;
@@ -12341,8 +12442,8 @@ function holdsFor(c, t, s) {
         return v === "none" ? !crs.length : v === "open" ? crs.length > 0 : v === "by-person" ? crs.some((x) => byPerson(s, x)) : false;
       }
       case "no_open_title": {
-        const title = template(v, s.b, t.id);
-        return title !== void 0 && !s.items.some((i) => i.title === title);
+        const title2 = template(v, s.b, t.id);
+        return title2 !== void 0 && !s.items.some((i) => i.title === title2);
       }
       case "not":
         return !holdsFor(v, t, s);
@@ -12578,8 +12679,8 @@ __export(status_exports, {
   liveStatus: () => liveStatus,
   personSteps: () => personSteps
 });
-import { existsSync as existsSync10, readFileSync as readFileSync12 } from "fs";
-import { join as join13 } from "path";
+import { existsSync as existsSync10, readFileSync as readFileSync13 } from "fs";
+import { join as join14 } from "path";
 function personSteps(b, trunkLines, warnings) {
   const repo = String(b.forge?.options?.repo ?? b.board?.options?.repo ?? "<owner>/<repo>");
   const out = [
@@ -12659,7 +12760,7 @@ var init_status = __esm({
         return 2;
       }
       const print = (o) => console.log(JSON.stringify(o, null, 2));
-      if (!existsSync10(join13(ctx.root, BINDING_PATH))) {
+      if (!existsSync10(join14(ctx.root, BINDING_PATH))) {
         print({ installed: false, install: "agentic-sdlc init --no-plugin" });
         return 0;
       }
@@ -12668,7 +12769,7 @@ var init_status = __esm({
       const problems = validate2(ctx.root, warnings);
       let b;
       try {
-        b = (0, import_yaml7.parse)(readFileSync12(join13(ctx.root, BINDING_PATH), "utf8"));
+        b = (0, import_yaml7.parse)(readFileSync13(join14(ctx.root, BINDING_PATH), "utf8"));
       } catch (e) {
         print({ installed: true, ok: false, problems: [e.message] });
         return 1;
@@ -12716,9 +12817,9 @@ __export(mcp_exports, {
   cli: () => cli11,
   handle: () => handle
 });
-import { mkdtempSync as mkdtempSync4, readFileSync as readFileSync13, rmSync as rmSync4, writeFileSync as writeFileSync6 } from "fs";
+import { mkdtempSync as mkdtempSync4, readFileSync as readFileSync14, rmSync as rmSync4, writeFileSync as writeFileSync6 } from "fs";
 import { tmpdir as tmpdir4 } from "os";
-import { join as join14 } from "path";
+import { join as join15 } from "path";
 import { createInterface } from "readline";
 function allowList(arg) {
   const out = /* @__PURE__ */ new Set();
@@ -12782,9 +12883,9 @@ async function callTool(name, args, ctx, allow) {
   }
   let dir;
   if (s.body) {
-    dir = mkdtempSync4(join14(tmpdir4(), "agentic-sdlc-mcp-"));
-    writeFileSync6(join14(dir, "body.md"), String(args.body));
-    argv.push("--body-file", join14(dir, "body.md"));
+    dir = mkdtempSync4(join15(tmpdir4(), "agentic-sdlc-mcp-"));
+    writeFileSync6(join15(dir, "body.md"), String(args.body));
+    argv.push("--body-file", join15(dir, "body.md"));
   }
   try {
     const { cli: cli12 } = await MODULES[s.group]();
@@ -12986,7 +13087,7 @@ var init_mcp = __esm({
     wire = (k) => "--" + k.replace(/_/g, "-");
     queue2 = Promise.resolve();
     realWrite = process.stdout.write.bind(process.stdout);
-    version = () => JSON.parse(readFileSync13(new URL("../package.json", import.meta.url), "utf8")).version;
+    version = () => JSON.parse(readFileSync14(new URL("../package.json", import.meta.url), "utf8")).version;
     isModern = (msg) => {
       const m = msg.params?._meta;
       return m !== null && typeof m === "object" && (`${META}protocolVersion` in m || `${META}clientCapabilities` in m);
@@ -13031,7 +13132,7 @@ var init_mcp = __esm({
 });
 
 // src/cli.ts
-import { readFileSync as readFileSync14 } from "fs";
+import { readFileSync as readFileSync15 } from "fs";
 async function main(argv, env = process.env) {
   let root = process.cwd();
   const args = [...argv];
@@ -13099,7 +13200,7 @@ var init_cli = __esm({
       validate: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "[--json]: check the binding and skills; --json also lists the unresolved binding values"],
       doctor: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "validate, then probe board, forge and vcs"],
       status: [() => Promise.resolve().then(() => (init_status(), status_exports)), false, "what waits on you (holds, approvals), what the next cycle does, what is broken, the steps only you can take"],
-      board: [() => Promise.resolve().then(() => (init_board(), board_exports)), true, "list get create move set label assign milestone comment comments hold holds release close child bootstrap page"],
+      board: [() => Promise.resolve().then(() => (init_board(), board_exports)), true, "list get create move set label assign milestone comment comments hold holds release close child bootstrap page milestones milestone-create milestone-delete"],
       forge: [() => Promise.resolve().then(() => (init_forge(), forge_exports)), true, "open view diff list ready draft sync automerge cut approve approvals comment comments verdict land queue status runs run whoami"],
       vcs: [() => Promise.resolve().then(() => (init_vcs(), vcs_exports)), true, "start head changed base push cut tag tags drop checkout-tests"],
       dispatch: [() => Promise.resolve().then(() => (init_dispatch(), dispatch_exports)), true, "dispatch <skill>[/<step>] --ticket <id> | --cr <n> [--run <id>] [--run-model <m>] [--workdir <d>] [--unattended]: start the step on its executor"],
@@ -13112,7 +13213,7 @@ var init_cli = __esm({
     INIT_FLAGS2 = "[--profile individual|organization] [--harness claude] [--board github-issues|local] [--forge github] [--vcs git] [--no-plugin] [--upgrade] [--force]";
     version2 = () => {
       try {
-        return JSON.parse(readFileSync14(new URL("../package.json", import.meta.url), "utf8")).version;
+        return JSON.parse(readFileSync15(new URL("../package.json", import.meta.url), "utf8")).version;
       } catch {
         return "unknown";
       }

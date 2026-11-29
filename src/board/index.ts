@@ -6,6 +6,7 @@ import { UsageError, bodyFile, parseStrict, type VerbSpec } from '../forge/util.
 import { createGithubIssuesBoard } from './github-issues.ts';
 import { createLocalBoard } from './local.ts';
 import { boardPage } from './page.ts';
+import { applyOutbox } from './outbox.ts';
 import { createForge } from '../forge/index.ts';
 import { packageRoot } from '../install.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -128,7 +129,10 @@ export const VERBS: Record<string, VerbSpec> = {
   close: { value: ['reason'] },
   child: {},
   bootstrap: {},
-  page: { value: ['out', 'connector'] },
+  milestones: {},
+  'milestone-create': { value: ['due'] },
+  'milestone-delete': {},
+  page: { value: ['out', 'connector', 'apply'] },
 };
 
 const USAGE = `usage: agentic-sdlc board <verb>
@@ -141,8 +145,9 @@ const USAGE = `usage: agentic-sdlc board <verb>
   comments <id> [--last <n>] [--kind <kind> [--ref <value>] | --marker <text>] [--author <a>]... [--trusted]
   hold <id> --kind <trigger> --body-file <f>    holds    release <id>
   close <id> --reason completed|not_planned    child <parent> <child>
+  milestones   milestone-create <title> [--due <YYYY-MM-DD>]   milestone-delete <title>   (github-issues)
   bootstrap   (the labels and the heartbeat ticket the binding needs; idempotent)
-  page --out <dir> [--connector <name>]   (the owner's board page and its data file, to publish on claude.ai)`;
+  page [--out <dir>] [--apply <dir>] [--connector <name>]   (the owner's board page and its data file, to publish on claude.ai; --apply: do what the page's outbox holds)`;
 
 export const cli: PortCli = async (argv, base) => {
   const [verb, ...rest] = argv;
@@ -218,14 +223,25 @@ export const cli: PortCli = async (argv, base) => {
         break;
       case 'child': need(2); out = await board.child(id, a.pos[1]); break;
       case 'bootstrap': out = await bootstrap(board, base.binding); break;
+      case 'milestones': case 'milestone-create': case 'milestone-delete': {
+        const m = { milestones: board.milestones, 'milestone-create': board.milestoneCreate, 'milestone-delete': board.milestoneDelete }[verb];
+        if (!m) throw new Error(`board ${verb}: this board has no milestones`);
+        if (verb !== 'milestones') need(1);
+        if (a.has('due') && !/^d{4}-d{2}-d{2}$/.test(a.get('due')!)) throw new Usage('board milestone-create: --due is YYYY-MM-DD');
+        out = verb === 'milestones' ? await board.milestones!() : verb === 'milestone-create' ? await board.milestoneCreate!(id, a.get('due')) : await board.milestoneDelete!(id);
+        break;
+      }
       case 'page': {
+        if (!a.has('out') && !a.has('apply')) throw new Usage('board page: --out <dir> or --apply <dir>');
+        const applied = a.has('apply') ? await applyOutbox(board, resolve(base.root, a.get('apply')!)) : undefined;
+        if (!a.has('out')) { out = applied; break; }
         const dir = resolve(base.root, req('out'));
         let forge; try { forge = createForge({ ...base, options: base.binding.forge.options }); } catch { /* no forge: the page shows no deploy */ }
         const p = await boardPage({ board, forge, binding: base.binding, connector: a.get('connector'), template: readFileSync(join(packageRoot(), 'templates/board/index.html'), 'utf8') });
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, 'index.html'), p.html);
         writeFileSync(join(dir, 'board.json'), JSON.stringify(p.data));
-        out = { page: join(dir, 'index.html'), data: join(dir, 'board.json'), title: p.title, capabilities: p.capabilities };
+        out = { page: join(dir, 'index.html'), data: join(dir, 'board.json'), title: p.title, capabilities: p.capabilities, ...(applied ? { applied } : {}) };
         break;
       }
       default: throw new Usage(`unknown board verb '${verb}'`);

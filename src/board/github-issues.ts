@@ -3,7 +3,7 @@
 // lower-cased board.fields name (`size:S`, `release version:1.2`). An issue without a status label is off the board.
 // With board.options.field_ids, the status and each field it maps are org issue fields instead (GA 2026-07, typed fields
 // on the issue, reached through `repos/*` too); a field it does not map stays a label.
-import type { AdapterContext, Board, Comment, Item, LogicalField } from '../ports.ts';
+import type { AdapterContext, Board, Comment, Item, LogicalField, Milestone } from '../ports.ts';
 import { MovedError } from '../ports.ts';
 import { ghRetry } from '../exec.ts';
 
@@ -106,7 +106,22 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
     return m.number as number;
   };
 
+  const toMilestone = (m: any): Milestone => ({
+    title: m.title, number: m.number, ...(m.due_on ? { due: String(m.due_on).slice(0, 10) } : {}), open: m.open_issues ?? 0, closed: m.closed_issues ?? 0, state: m.state === 'closed' ? 'closed' : 'open',
+  });
+
   return {
+    async milestones() { return (await all('milestones?state=all')).map(toMilestone); },
+    async milestoneCreate(title, due) {
+      const had = (await all('milestones?state=open')).find((x) => x.title === title);
+      return toMilestone(had ?? await api('POST', 'milestones', { title, ...(due ? { due_on: `${due}T00:00:00Z` } : {}) }));
+    },
+    async milestoneDelete(title) {
+      const m = (await all('milestones?state=all')).find((x) => x.title === title);
+      if (!m) throw new Error(`${repo} has no milestone '${title}'`);
+      await api('DELETE', `milestones/${m.number}`);
+      return toMilestone(m);
+    },
     async list(q = {}) {
       const words = (q.search ?? '').toLowerCase().split(/\s+/).filter(Boolean);
       // Open issues only, with no body: the list is read every cycle. state 'all' adds the closed ones (Done, Cancelled).

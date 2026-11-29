@@ -72,9 +72,12 @@ without them those asks come to you.
 - **The whole board on one page.** The `setup` skill publishes a board page on claude.ai and puts its link into
   `board.page`. The page shows what waits for you, each status from Ideas to In review, what is done, and what
   runs in each environment; each milestone shows the same split. With the GitHub connector on claude.ai you
-  drag a ticket, change its fields and comment there, and each action writes to the issue
-  ([the board page feature](../../features/board/page.feature)). Checked on a desktop browser; a comment and a
-  drag from the page are not yet tried.
+  drag a ticket, change its fields and comment there, and each action writes to the issue. You can also create a
+  ticket, cancel one (the issue is closed as not planned) and give a ticket a milestone at once. The connector cannot
+  take a ticket out of a milestone or create or delete a milestone: the page queues those, shows them as
+  "waiting", lets you remove a mistake, and the `setup` skill applies them at the next board update
+  ([the board page feature](../../features/board/page.feature), [the outbox feature](../../features/board/outbox.feature)).
+  Checked on a desktop browser; a comment, a drag and the new controls are not yet tried against GitHub.
 - **Silence.** If no cycle ran in time, the dead-man check files a Signal, and GitHub notifies you.
 
 </div>

@@ -160,3 +160,44 @@ Feature: The github-issues board
       Then the issue 7 has the issue field "release_version" set to "2.0"
       When the factory clears the field "size" of the ticket "7"
       Then the issue 7 has no value for the issue field "size"
+
+  Rule: Milestones are listed, created and deleted through the REST milestones of the repo
+
+    Scenario: The milestones come with their counts and due date
+      Given the github-issues board adapter
+      And the repo has these milestones:
+        | number | title | due        | open | closed | state  |
+        | 1      | M1    | 2026-12-01 | 3    | 4      | open   |
+        | 2      | Later |            | 0    | 0      | open   |
+        | 3      | Old   | 2026-01-01 | 0    | 9      | closed |
+      When the factory lists the milestones
+      Then the listed milestone "M1" is number 1, due "2026-12-01", with 3 open and 4 closed issues, state "open"
+      And the listed milestone "Later" is number 2, due "", with 0 open and 0 closed issues, state "open"
+      And the listed milestone "Old" is number 3, due "2026-01-01", with 0 open and 9 closed issues, state "closed"
+      And every call is a gh api call under the repo, never GraphQL, gh issue or gh project
+
+    Scenario: Creating a milestone that is open already returns it
+      Given the github-issues board adapter
+      And the repo has these milestones:
+        | number | title | due | open | closed | state |
+        | 1      | M1    |     | 2    | 0      | open  |
+      When the factory creates the milestone "M1"
+      Then the returned milestone is "M1", number 1
+      And the repo has the milestones exactly "M1"
+
+    Scenario: A new milestone has its due date
+      Given the github-issues board adapter
+      When the factory creates the milestone "M2" due "2026-12-31"
+      Then the repo milestone "M2" is due "2026-12-31T00:00:00Z"
+      And every call is a gh api call under the repo, never GraphQL, gh issue or gh project
+
+    Scenario: Deleting a milestone removes it, and one that does not exist fails
+      Given the github-issues board adapter
+      And the repo has these milestones:
+        | number | title | due | open | closed | state |
+        | 1      | M1    |     | 2    | 0      | open  |
+        | 2      | M2    |     | 0    | 0      | open  |
+      When the factory deletes the milestone "M1"
+      Then the repo has the milestones exactly "M2"
+      When the factory deletes the milestone "M9"
+      Then the verb fails matching "no milestone"
