@@ -33,7 +33,12 @@ export async function boardPage(d: { board: Board; forge?: Forge; binding: Bindi
     ms.set(i.milestone, m);
   }
   const later = bb.later_milestone;
-  const milestones = [...ms.values()].sort((x, y) => Number(x.t === later) - Number(y.t === later) || x.t.localeCompare(y.t));
+  // With real milestones (GitHub's own counts, number and due date): the open ones, by due date (none last), then title, the later one last.
+  const real = d.board.milestones ? (await d.board.milestones()).filter((m) => m.state === 'open') : undefined;
+  const milestones = real
+    ? real.sort((x, y) => Number(x.title === later) - Number(y.title === later) || (x.due ?? '9').localeCompare(y.due ?? '9') || x.title.localeCompare(y.title))
+      .map((m) => ({ t: m.title, n: m.number, ...(m.due ? { due: m.due } : {}), open: m.open, closed: m.closed }))
+    : [...ms.values()].sort((x, y) => Number(x.t === later) - Number(y.t === later) || x.t.localeCompare(y.t));
 
   // The first and the last environment have a deploy workflow (forge.deploy_workflows); one between them has no run to show.
   const wf = b.forge?.deploy_workflows ?? [];
@@ -59,7 +64,7 @@ export async function boardPage(d: { board: Board; forge?: Forge; binding: Bindi
   const server = d.connector ?? 'GitHub';
   const cfg = {
     server, owner, repo, statuses: (bb.statuses ?? []).filter((s) => !doneAt.includes(s)), priorities: b.priorities ?? [], sizes: b.sizes ?? [],
-    lanes: ['Fast', 'Full'], human, bug, envs, ship, f: { status: 'status', ...f },
+    lanes: ['Fast', 'Full'], human, bug, feature: bb.labels?.feature ?? 'feature', cancelled: [...doneAt, ...(bb.statuses ?? [])].includes('Cancelled'), envs, ship, f: { status: 'status', ...f },
   };
   const title = `${repo} board`;
   // JSON inside a script element: no "<" may start a tag there.

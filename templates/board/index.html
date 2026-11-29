@@ -15,6 +15,7 @@ body{background:var(--bg);color:var(--fg);font:13px/1.4 var(--sans)}
 button,select,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .gut{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-block:10px;border-bottom:1px solid var(--line)}
@@ -89,6 +90,15 @@ main{padding-block:14px 48px;display:flex;flex-direction:column;gap:18px}
 textarea{width:100%;min-height:84px;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:8px 10px;resize:vertical}
 .msg{font-size:12px;color:var(--muted);margin:0}
 .msg.err{color:var(--hot)}.msg.ok{color:var(--ok)}
+.field input{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;font-size:13px;color:var(--fg);min-width:0}
+.msform{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.msform input{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;color:var(--fg);min-width:0}
+.msform input[type=text]{flex:1 1 160px}
+.ms.wait{cursor:default;border-style:dashed}
+.ms .mv.ask{color:var(--hot);border-color:currentColor}
+.qlist{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.qlist li{display:flex;gap:8px;align-items:center;justify-content:space-between;overflow-wrap:anywhere}
+.qlist .mv{background:none;border:1px solid var(--line);border-radius:5px;padding:0 6px;color:var(--muted);line-height:18px;white-space:nowrap}
 a{color:var(--accent)}
 @media (max-width:759px){
   .bar .when{display:none}
@@ -112,6 +122,7 @@ a{color:var(--accent)}
   <h1 id="title">Board</h1>
   <input id="q" type="search" placeholder="Filter by text or #number" aria-label="Filter tickets">
   <span class="when" id="when"></span>
+  <button class="btn primary" id="new" hidden>New ticket</button>
   <button class="btn" id="refresh">Refresh</button>
   <button class="btn" id="theme" aria-label="Switch between light and dark"></button>
 </div>
@@ -119,7 +130,9 @@ a{color:var(--accent)}
 <main class="gut">
   <section class="glance" id="glance" aria-label="Counts"></section>
   <section class="filters" id="filters" aria-label="Filters"></section>
-  <details id="msd"><summary id="mssum">Milestones</summary><section class="mss" id="mss" aria-label="Milestones"></section></details>
+  <details id="msd"><summary id="mssum">Milestones</summary><section class="mss" id="mss" aria-label="Milestones"></section>
+    <form class="msform" id="msform" hidden><input id="msname" type="text" maxlength="200" placeholder="New milestone" aria-label="New milestone title"><input id="msdue" type="date" aria-label="Due date, optional"><button class="btn" type="submit">Add milestone</button><span class="msg err" id="mserr"></span></form>
+    <div id="msq"></div></details>
   <nav class="tabs" id="tabs" role="tablist" aria-label="Columns"></nav>
   <section class="board" id="board" aria-label="Board"></section>
 </main>
@@ -128,14 +141,14 @@ a{color:var(--accent)}
 // Project values: agentic-sdlc board page writes them from .agents/binding.yml.
 const CFG=/*CFG*/{}/*END*/;
 const PR=Object.fromEntries(CFG.priorities.map((p,i)=>[p,i]));
-const S={items:[],done:[],live:false,filter:"",ms:"",held:false,more:{},prio:new Set(),bug:false,tab:"",order:[],db:null,open:null,mcp:null,stamp:null,msMap:{},closedAt:{},snapDone:[],meta:{milestones:[],envs:[],at:null}};
+const S={items:[],done:[],live:false,filter:"",ms:"",held:false,more:{},prio:new Set(),bug:false,tab:"",order:[],db:null,open:null,mcp:null,stamp:null,msMap:{},pending:[],delAsk:"",cancelAsk:null,closedAt:{},snapDone:[],meta:{milestones:[],envs:[],at:null}};
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
 const P=p=>CFG.f[p]||p; // a logical field to its label prefix
 const val=(labels,p)=>{const k=P(p)+":",l=labels.find(x=>x.startsWith(k));return l?l.slice(k.length):""};
 const issueUrl=n=>"https://github.com/"+CFG.owner+"/"+CFG.repo+"/issues/"+n;
 const norm=i=>({n:i.number,t:i.title||"",labels:(i.labels||[]).slice(),comments:i.comments||0,m:S.msMap[i.number],at:i.updated_at||""});
-const day=iso=>new Date(iso).toLocaleDateString(undefined,{month:"short",day:"numeric"});
+const day=iso=>new Date(iso.length===10?iso+"T12:00":iso).toLocaleDateString(undefined,{month:"short",day:"numeric"});
 const snapAt=()=>S.meta.at?new Date(S.meta.at).toLocaleString():"the snapshot";
 
 const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches};
@@ -180,6 +193,7 @@ function card(i,tag){
   const p=val(i.labels,"priority");if(p&&CFG.priorities.indexOf(p)<2&&CFG.priorities.length>2)c.append(el("span","chip hot",p));
   if(tag)c.append(el("span","chip",tag));
   if(i.m&&!S.ms)c.append(el("span","chip",i.m));
+  if(!i.done&&waitingClear(i.n)){const w=el("span","chip hold","waiting");w.title="The milestone is removed at the next board update";c.append(w)}
   b.append(c);li.append(b);return li;
 }
 function envLine(e){
@@ -202,7 +216,36 @@ function column(key,title,sub,items,status,cls,tagOf){
   }
   return c;
 }
+// The outbox: what the connector cannot do (clear a ticket's milestone, create or delete a milestone) waits there for the next board update.
+const waiting=(kind,f)=>S.pending.some(p=>p.kind===kind&&p.state==="waiting"&&f(p));
+const waitingClear=n=>waiting("milestone-clear",p=>p.n===n);
+const msOptions=()=>S.meta.milestones.filter(m=>m.n); // an older data file has no numbers: then no milestone control
+const describe=p=>p.kind==="milestone-clear"?"#"+p.n+": remove from its milestone":p.kind==="milestone-create"?"Create milestone "+p.title+(p.due?" (due "+p.due+")":""):p.kind==="milestone-delete"?"Delete milestone "+p.title:"Unknown change";
+const reopen=()=>{if(typeof S.open==="number")openTicket(S.open,true)};
+async function queue(d){
+  const doc={...d,state:"waiting",at:Date.now()};
+  try{const r=await S.db.collection("outbox").add(doc),id=(r&&r.id)||"l"+doc.at;
+    if(!S.pending.some(p=>p.id===id))S.pending.push({...doc,id});note("Saved. It happens at the next board update.")}
+  catch(e){note("The change was not saved: "+String((e&&e.message)||e).slice(0,160),true)}
+  render();reopen();
+}
+async function unqueue(p){
+  try{await S.db.collection("outbox").doc(p.id).delete()}catch(e){note("The change was not removed: "+String((e&&e.message)||e).slice(0,160),true);return}
+  S.pending=S.pending.filter(x=>x.id!==p.id);
+  if(p.kind==="milestone-clear"){const it=S.items.find(i=>i.n===p.n);if(it)it.m=S.msMap[p.n]||""}
+  render();reopen();
+}
+function delTools(t){
+  if(!S.db)return [];
+  if(waiting("milestone-delete",p=>p.title===t))return [el("small",null,"waiting: delete")];
+  const ask=S.delAsk===t,b=el("button","mv"+(ask?" ask":""),ask?"Delete?":"✕");b.type="button";b.setAttribute("aria-label",(ask?"Really delete ":"Delete ")+t);
+  b.onclick=e=>{e.stopPropagation();if(!ask){S.delAsk=t;render();return}S.delAsk="";queue({kind:"milestone-delete",title:t})};
+  if(!ask)return [b];
+  const k=el("button","mv","Keep");k.type="button";k.onclick=e=>{e.stopPropagation();S.delAsk="";render()};return [b,k];
+}
 function render(){
+  $("new").hidden=!S.live;$("msform").hidden=!S.db;
+  for(const p of S.pending)if(p.kind==="milestone-clear"&&p.state==="waiting"){const i=S.items.find(x=>x.n===p.n);if(i&&i.m)i.m=""} // shown as already cleared
   const items=S.items.filter(match).sort(byPrio),done=S.done.filter(match);
   const st=s=>items.filter(i=>val(i.labels,"status")===s);
   const fresh=st("Signals").concat(st("Ideas"));
@@ -239,12 +282,24 @@ function render(){
     tools.append(el("small",null,(m.due?"due "+day(m.due)+" · ":"")+Math.round(100*(m.closed||0)/total)+"% done"));
     for(const [d,label,sym] of [[-1,"Move "+m.t+" earlier","‹"],[1,"Move "+m.t+" later","›"]]){const b=el("button","mv",sym);b.type="button";b.setAttribute("aria-label",label);
       b.disabled=k+d<0||k+d>=names.length;b.onclick=e=>{e.stopPropagation();move(m.t,d)};tools.append(b)}
-    top.append(el("b",null,m.t),tools);
+    tools.append(...delTools(m.t));top.append(el("b",null,m.t),tools);
     const seg=el("span","seg"),leg=el("span","legend");
     for(const [n,label,color] of [...CFG.envs.map((e,k)=>[on[k],"on "+low(e),k===last?"--s5":"--s4"]).reverse(),[notDep,"done, not deployed","--s3"],[work,"in work","--s2"],[planned,"planned","--s1"]]){
       const part=el("i");part.style.width=(100*n/total)+"%";part.style.background="var("+color+")";seg.append(part);
       const l=el("span",null,n+" "+label);l.style.setProperty("--c","var("+color+")");leg.append(l)}
     const pick=()=>{S.ms=S.ms===m.t?"":m.t;render()};btn.append(top,seg,leg);btn.onclick=pick;btn.onkeydown=e=>{if(e.target===btn&&(e.key==="Enter"||e.key===" ")){e.preventDefault();pick()}};box.append(btn);
+  }
+
+  for(const p of S.pending)if(p.kind==="milestone-create"&&p.state==="waiting"&&!names.some(m=>m.t===p.title)){
+    const b=el("div","ms wait"),top=el("span","top");top.append(el("b",null,p.title),el("small",null,(p.due?"due "+day(p.due)+" · ":"")+"waiting"));b.append(top);box.append(b)}
+  const q=$("msq"),ps=S.db?S.pending.filter(p=>p.state==="waiting"||p.state==="failed"):[];q.replaceChildren();
+  if(ps.length){
+    const w=ps.filter(p=>p.state==="waiting").length;
+    if(w)q.append(el("p","msg",(w===1?"1 change waits":w+" changes wait")+" for the next board update."));
+    const ul=el("ul","qlist");
+    for(const p of ps){const li=el("li"),b=el("button",null,"Remove");b.className="mv";b.type="button";b.onclick=()=>unqueue(p);
+      li.append(el("span",p.state==="failed"?"bad":null,describe(p)+(p.state==="failed"?": failed. "+String(p.note||"").slice(0,200):"")),b);ul.append(li)}
+    q.append(ul);
   }
 
   const fl=$("filters");fl.replaceChildren(el("span",null,"Priority"));
@@ -323,16 +378,18 @@ async function refresh(fresh){
   $("refresh").disabled=false;
 }
 // Writes go to GitHub at once. A label change replaces the whole label set there, so: read the labels, change one, write all.
-async function mutate(n,change,done){
+async function mutate(n,change,done,extra,after){
   const it=S.items.find(i=>i.n===n);if(!it||!S.live)return;
   document.querySelectorAll('[data-n="'+n+'"]').forEach(e=>e.classList.add("busy"));
   try{
-    const r=await S.mcp.callTool(CFG.server,"issue_read",{method:"get_labels",owner:CFG.owner,repo:CFG.repo,issue_number:n},{cache:false});
-    const cur=((r.payload||{}).labels||[]).map(l=>typeof l==="string"?l:l.name).filter(Boolean);
-    const next=change(cur);
-    await S.mcp.callTool(CFG.server,"issue_write",{method:"update",owner:CFG.owner,repo:CFG.repo,issue_number:n,labels:next});
+    const args={method:"update",owner:CFG.owner,repo:CFG.repo,issue_number:n,...extra};
+    if(change){
+      const r=await S.mcp.callTool(CFG.server,"issue_read",{method:"get_labels",owner:CFG.owner,repo:CFG.repo,issue_number:n},{cache:false});
+      args.labels=change(((r.payload||{}).labels||[]).map(l=>typeof l==="string"?l:l.name).filter(Boolean));
+    }
+    await S.mcp.callTool(CFG.server,"issue_write",args);
     S.mcp.invalidate(CFG.server,"list_issues").catch(()=>{});
-    it.labels=next;note(done);
+    if(args.labels)it.labels=args.labels;if(after)after(it);note(done);
   }catch(e){note("#"+n+": "+explain(e),true)}
   render();if(S.open===n)openTicket(n,true);
 }
@@ -340,16 +397,28 @@ function setField(n,prefix,value){
   const it=S.items.find(i=>i.n===n);if(!it||val(it.labels,prefix)===value)return;
   mutate(n,cur=>cur.filter(l=>!l.startsWith(P(prefix)+":")).concat(value?[P(prefix)+":"+value]:[]),"#"+n+": "+prefix+" is "+(value||"cleared")+" on GitHub.");
 }
+async function setMs(n,v){
+  const it=S.items.find(i=>i.n===n);if(!it||(it.m||"")===v)return;
+  if(!v){if(S.db)queue({kind:"milestone-clear",n});return}
+  const m=msOptions().find(x=>x.t===v);if(!m)return;
+  for(const p of S.pending.filter(p=>p.kind==="milestone-clear"&&p.n===n&&p.state==="waiting"))await unqueue(p); // a queued clear would undo this
+  mutate(n,null,"#"+n+": milestone is "+v+" on GitHub.",{milestone:m.n},i=>{i.m=S.msMap[n]=v});
+}
+function cancel(n){
+  mutate(n,CFG.cancelled?cur=>cur.filter(l=>!l.startsWith(P("status")+":")).concat([P("status")+":Cancelled"]):null,"#"+n+": cancelled on GitHub.",
+    {state:"closed",state_reason:"not_planned"},i=>{S.items=S.items.filter(x=>x!==i);closeTicket()});
+}
 function release(n){mutate(n,cur=>cur.filter(l=>l!==CFG.human),"#"+n+": the hold is released on GitHub.")}
 
 // The ticket sheet.
-function select(label,options,current,onchange){
+function select(label,options,current,onchange,req){
   const f=el("label","field",label),s=el("select");
-  for(const o of [""].concat(options)){const op=el("option",null,o||"None");op.value=o;if(o===current)op.selected=true;s.append(op)}
+  for(const o of (req?[]:[""]).concat(options)){const op=el("option",null,o||"None");op.value=o;if(o===current)op.selected=true;s.append(op)}
   s.disabled=!S.live;s.onchange=()=>onchange(s.value);f.append(s);return f;
 }
 async function openTicket(n,keep){
   const it=S.items.find(i=>i.n===n);if(!it)return;S.open=n;
+  if(!keep)S.cancelAsk=null;
   const sheet=$("sheet"),draft=keep&&$("cbody")?$("cbody").value:"";sheet.replaceChildren();
   const top=el("div","line");const gh=el("a",null,"Open on GitHub");gh.href=issueUrl(n);gh.target="_blank";gh.rel="noopener";
   const x=el("button","btn","Close");x.onclick=closeTicket;x.style.marginLeft="auto";top.append(el("span","id","#"+n),gh,x);
@@ -359,7 +428,13 @@ async function openTicket(n,keep){
     select("Priority",CFG.priorities,val(it.labels,"priority"),v=>setField(n,"priority",v)),
     select("Size",CFG.sizes,val(it.labels,"size"),v=>setField(n,"size",v)),
     select("Lane",CFG.lanes,val(it.labels,"lane"),v=>setField(n,"lane",v)));
-  sheet.append(top,h,f,el("p","msg",it.m?"Milestone "+it.m:"No milestone"));
+  const mo=msOptions();
+  if(mo.length){
+    const ms=select("Milestone",mo.map(m=>m.t).concat(it.m&&!mo.some(m=>m.t===it.m)?[it.m]:[]),it.m||"",v=>setMs(n,v));
+    if(!S.db){const none=ms.querySelector("option"),sel=ms.querySelector("select");none.disabled=true;sel.title=none.title="needs the board store"}
+    f.append(ms);sheet.append(top,h,f);
+  }else sheet.append(top,h,f,el("p","msg",it.m?"Milestone "+it.m:"No milestone"));
+  if(waitingClear(n)){const w=el("p","msg");w.append(el("span","chip hold","waiting"),document.createTextNode(" The milestone is removed at the next board update."));sheet.append(w)}
   if(it.labels.includes(CFG.human)){const r=el("div","line");r.append(el("span","chip hold","The factory waits for you on this ticket"));
     if(S.live){const b=el("button","btn","Release the hold");b.onclick=()=>release(n);r.append(b)}sheet.append(r)}
   const cm=el("div","comments");cm.append(el("p","msg",S.live?"Loading comments...":"Comments need the "+CFG.server+" connector."));sheet.append(cm);
@@ -376,8 +451,38 @@ async function openTicket(n,keep){
     };
     ta.oninput=()=>{if(msg.classList.contains("err"))msg.textContent=""};
     sheet.append(ta,r);loadComments(n,cm);
+    const cr=el("div","line"),ask=S.cancelAsk===n,cb=el("button","btn",ask?"Really cancel? This closes the issue.":"Cancel ticket");cb.type="button";
+    cb.onclick=()=>{if(!ask){S.cancelAsk=n;openTicket(n,true);return}S.cancelAsk=null;cancel(n)};cr.append(cb);
+    if(ask){const k=el("button","btn","Keep");k.type="button";k.onclick=()=>{S.cancelAsk=null;openTicket(n,true)};cr.append(k)}
+    sheet.append(cr);
   }
   $("scrim").hidden=false;if(!keep)x.focus();
+}
+// A new ticket: the status label, the priority, the feature label; a Signal also carries signal:owner, as the Signal form does.
+function openNew(){
+  S.open="new";S.cancelAsk=null;const sheet=$("sheet");sheet.replaceChildren();
+  const top=el("div","line"),h=el("h2",null,"New ticket"),x=el("button","btn","Close");h.id="st";x.type="button";x.onclick=closeTicket;x.style.marginLeft="auto";top.append(h,x);
+  const fld=(label,ctl)=>{const f=el("label","field",label);f.style.flex="none";f.append(ctl);return f};
+  const ti=el("input");ti.type="text";ti.maxLength=256;
+  const er=el("span","msg err"),tf=fld("Title",ti);tf.append(er);
+  const ta=el("textarea");ta.placeholder="What should happen, and why?";
+  const sts=["Ideas","Signals","Backlog"].filter(s=>CFG.statuses.includes(s));if(!sts.length)sts.push(CFG.statuses[0]);
+  const stf=select("Status",sts,sts[0],()=>{},true),prf=select("Priority",CFG.priorities,"",()=>{}),mo=msOptions(),msf=mo.length?select("Milestone",mo.map(m=>m.t),"",()=>{}):null;
+  const row=el("div","line");row.append(stf,prf);if(msf)row.append(msf);
+  const go=el("button","btn primary","Create ticket"),msg=el("span","msg"),r=el("div","line");go.type="button";r.append(go,msg);
+  ti.oninput=()=>{er.textContent=""};
+  go.onclick=async()=>{
+    const t=ti.value.trim();if(!t){er.textContent="Write a title first.";ti.focus();return}
+    const v=f=>f.querySelector("select").value,st=v(stf),pr=v(prf),m=msf&&mo.find(x=>x.t===v(msf));
+    const labels=[P("status")+":"+st].concat(pr?[P("priority")+":"+pr]:[],[CFG.feature],st==="Signals"?["signal:owner"]:[]);
+    const args={method:"create",owner:CFG.owner,repo:CFG.repo,title:t,labels};
+    if(ta.value.trim())args.body=ta.value.trim();if(m)args.milestone=m.n;
+    go.disabled=true;msg.className="msg";msg.textContent="Creating...";
+    try{await S.mcp.callTool(CFG.server,"issue_write",args);S.mcp.invalidate(CFG.server,"list_issues").catch(()=>{});
+      closeTicket();await refresh(true);if(S.live)note("Ticket created on GitHub.")}
+    catch(e){msg.className="msg err";msg.textContent=explain(e);go.disabled=false}
+  };
+  sheet.append(top,tf,fld("Description",ta),row,r);$("scrim").hidden=false;ti.focus();
 }
 // GitHub returns comments oldest first, 100 to a page: read the last page.
 async function loadComments(n,box){
@@ -391,18 +496,25 @@ async function loadComments(n,box){
         el("div","body",String(c.body||"").replace(/<!--[\s\S]*?-->/g,"").trim()||"(marker only)"));box.append(d)}
   }catch(e){if(S.open===n)box.replaceChildren(el("p","msg err",explain(e)))}
 }
-function closeTicket(){S.open=null;$("scrim").hidden=true}
+function closeTicket(){S.open=null;S.cancelAsk=null;$("scrim").hidden=true}
 $("scrim").addEventListener("click",e=>{if(e.target===$("scrim"))closeTicket()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.open)closeTicket()});
 $("q").oninput=e=>{S.filter=e.target.value;render()};
 $("refresh").onclick=()=>refresh(true);
+$("new").onclick=openNew;
+$("msform").onsubmit=e=>{
+  e.preventDefault();const t=$("msname").value.trim(),d=$("msdue").value,er=$("mserr");er.textContent="";
+  if(!t||t.length>200){er.textContent="Write a title of up to 200 characters.";return}
+  queue({kind:"milestone-create",title:t,...(d?{due:d}:{})});$("msname").value="";$("msdue").value="";
+};
 $("title").textContent=CFG.repo+" board";
 
 (async()=>{
   const wide=matchMedia("(min-width:760px)"),fit=()=>{$("msd").open=wide.matches};fit();wide.addEventListener("change",fit);
   await loadSnapshot();note("Connecting...");render();
   try{S.db=window.claude&&window.claude.use?await window.claude.use("db"):null;
-    if(S.db){const d=await S.db.doc("prefs/board").get();const o=d.exists&&d.data().order;if(Array.isArray(o)){S.order=o.filter(x=>typeof x==="string");render()}}}catch{}
+    if(S.db){const d=await S.db.doc("prefs/board").get();const o=d.exists&&d.data().order;if(Array.isArray(o)){S.order=o.filter(x=>typeof x==="string");render()}
+      S.db.collection("outbox").onSnapshot(q=>{S.pending=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.at||0)-(b.at||0));render();reopen()},()=>{})}}catch{}
   try{S.mcp=window.claude&&window.claude.use?await window.claude.use("mcp"):null}catch{S.mcp=null}
   if(!S.mcp){$("refresh").hidden=true;note("Board as of "+snapAt()+", read-only. Edits need the "+CFG.server+" connector on claude.ai.",true);return}
   await refresh(false);

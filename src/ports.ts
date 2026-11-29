@@ -23,6 +23,9 @@ export interface Item {
 
 export interface Comment { id: string; author: string; createdAt: string; body: string; url?: string }
 
+/** A milestone of the board's repo: open and closed are the counts of its issues; due is YYYY-MM-DD. */
+export interface Milestone { title: string; number: number; due?: string; open: number; closed: number; state: 'open' | 'closed' }
+
 export interface Board {
   /** Open items without their body; state 'all' adds the closed ones (Done, Cancelled). */
   list(q?: { status?: string[]; label?: string; search?: string; state?: 'open' | 'all' }): Promise<Item[]>;
@@ -39,6 +42,12 @@ export interface Board {
   comments(id: string, q?: { last?: number; marker?: string }): Promise<Comment[]>;
   close(id: string, reason: 'completed' | 'not_planned'): Promise<Item>;
   child(parent: string, child: string): Promise<Item>;
+  /** The repo's milestones, open and closed. Optional: only a board with real milestones has them (`board milestones`). */
+  milestones?(): Promise<Milestone[]>;
+  /** Creates a milestone; an open one with the same title is returned, not an error. Optional (`board milestone-create`). */
+  milestoneCreate?(title: string, due?: string): Promise<Milestone>;
+  /** Deletes the milestone with this title; its issues are left with none. Optional (`board milestone-delete`). */
+  milestoneDelete?(title: string): Promise<Milestone>;
   /**
    * Creates what the board needs once (`board bootstrap`), idempotent: the labels (the adapter adds its own status and
    * field labels) and, when `heartbeat` is given, the heartbeat ticket kept off every route (found again by its title).
