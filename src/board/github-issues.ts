@@ -1,23 +1,34 @@
 // The repo's GitHub issues as the board, through `gh api repos/{owner}/{repo}/…` REST only (a Claude cloud
-// session reaches nothing else). Status and the logical fields are labels "<name>:<value>": `status:` and the
-// lower-cased board.fields name (`size:S`, `release version:1.2`). An issue without a status label is off the board.
-// With board.options.field_ids, the status and each field it maps are org issue fields instead (GA 2026-07, typed fields
-// on the issue, reached through `repos/*` too); a field it does not map stays a label.
+// session reaches nothing else). Status and the logical fields live in one hidden line at the end of the issue body,
+// `<!-- agentic-sdlc:state {"status":"Ready","since":"<iso>","size":"S",...} -->`, written with PATCH (an `edited`
+// event wakes no task). Labels carry only intake and human actions (signal, idea, needs-you, rework, release).
+// Read precedence: closed completed -> Done, closed not_planned -> Cancelled; open with a state line -> its status;
+// open without one: label signal -> Signals, label idea -> Ideas, else Backlog. The release issues and the heartbeat
+// ticket are off the board.
 import type { AdapterContext, Board, Comment, Item, LogicalField, Milestone } from '../ports.ts';
 import { MovedError } from '../ports.ts';
 import { ghRetry } from '../exec.ts';
 
-const LOGICAL: LogicalField[] = ['size', 'priority', 'lane', 'shipped', 'release_version'];
-const STATUS = 'status:';
+const LOGICAL: LogicalField[] = ['size', 'priority', 'lane', 'shipped', 'release_version', 'kind', 'source', 'env'];
 const PAGE = 100;
-const FIELDS_API = ['-H', 'X-GitHub-Api-Version: 2026-03-10'];
+export const HEARTBEAT = { title: 'agentic-sdlc heartbeat', body: 'agentic-sdlc heartbeat comments. Not a ticket.' };
+
+const STATE = /\n*<!-- agentic-sdlc:state (\{.*\}) -->[ \t\r\n]*$/;
+type State = Record<string, string>;
+const parseState = (body?: string): State | undefined => {
+  const m = STATE.exec(body ?? '');
+  try { return m ? JSON.parse(m[1]) : undefined; } catch { return undefined; }
+};
+const stripState = (body?: string) => (body ?? '').replace(STATE, '');
+const withState = (body: string | undefined, st: State) => `${stripState(body)}\n\n<!-- agentic-sdlc:state ${JSON.stringify(st)} -->`;
 
 export function createGithubIssuesBoard(ctx: AdapterContext): Board {
   const repo = String((ctx.options as { repo: string }).repo);
-  const fieldIds = ((ctx.options as { field_ids?: Record<string, number> }).field_ids ?? {}) as Record<string, number>;
+  const lab = ctx.binding?.board?.labels;
+  const [signalLabel, ideaLabel, releaseLabel] = [lab?.signal ?? 'signal', lab?.idea ?? 'idea', lab?.release ?? 'release'].map((l) => l.toLowerCase());
   // Every gh call retries on a rate limit, and a read also on a 5xx (ghRetry).
   const api = async (method: string, path: string, body?: unknown) => {
-    const args = ['api', '-X', method, `repos/${repo}/${path}`, ...(Object.keys(fieldIds).length ? FIELDS_API : [])];
+    const args = ['api', '-X', method, `repos/${repo}/${path}`];
     if (body !== undefined) args.push('--input', '-');
     const out = await ghRetry(ctx.exec, args, body === undefined ? {} : { input: JSON.stringify(body) });
     return out.trim() ? JSON.parse(out) : null;
@@ -30,35 +41,23 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
       if (r.length < PAGE) return out;
     }
   };
-  const prefix = (f: LogicalField) => `${(ctx.binding?.board?.fields?.[f] ?? f).toLowerCase()}:`;
   const names = (i: any): string[] => (i.labels ?? []).map((l: any) => (typeof l === 'string' ? l : l.name));
-  /** The value of a mapped issue field on a raw issue: the option name of a single select, else the value. */
-  const fieldOf = (i: any, key: string): string | undefined => {
-    const v = (i.issue_field_values ?? []).find((x: any) => x.issue_field_id === fieldIds[key]);
-    return v ? String(v.single_select_option?.name ?? v.value) : undefined;
-  };
-  const statusOf = (i: any) => fieldIds.status ? fieldOf(i, 'status') : names(i).find((l) => l.toLowerCase().startsWith(STATUS))?.slice(STATUS.length);
-  /** An open issue with a signal:* label and no status: a signal nobody boarded yet (a phone, an issue form, an alert). */
-  const unboarded = (i: any) => i.state !== 'closed' && statusOf(i) === undefined && names(i).some((l) => l.toLowerCase().startsWith('signal:'));
-  const boarded = (i: any) => !i.pull_request && (statusOf(i) !== undefined || unboarded(i));
+  const has = (i: any, label: string) => names(i).some((l) => l.toLowerCase() === label);
+  const heartbeat = (i: any) => String(i.number) === String(ctx.binding?.heartbeat?.ticket) || i.title === HEARTBEAT.title;
+  const boarded = (i: any) => !i.pull_request && !has(i, releaseLabel) && !heartbeat(i);
+  const statusOf = (i: any): string =>
+    i.state === 'closed' ? (i.state_reason === 'not_planned' ? 'Cancelled' : 'Done')
+      : parseState(i.body)?.status ?? (has(i, signalLabel) ? 'Signals' : has(i, ideaLabel) ? 'Ideas' : 'Backlog');
   const toItem = (i: any, withBody = true): Item => {
-    const fields: Item['fields'] = {}, labels: string[] = [];
-    let status = '';
-    for (const l of names(i)) {
-      const low = l.toLowerCase();
-      const f = LOGICAL.find((k) => low.startsWith(prefix(k)));
-      if (f) fields[f] = l.slice(prefix(f).length);
-      else if (low.startsWith(STATUS) && !fieldIds.status) status = l.slice(STATUS.length);
-      else labels.push(l);
-    }
-    for (const f of LOGICAL) if (fieldIds[f]) { delete fields[f]; const v = fieldOf(i, f); if (v !== undefined) fields[f] = v; }
-    if (fieldIds.status) status = statusOf(i) ?? '';
-    if (!status && unboarded(i)) status = 'Signals';
+    const st = parseState(i.body) ?? {}, status = statusOf(i);
+    const fields: Item['fields'] = {};
+    for (const f of LOGICAL) if (st[f] !== undefined) fields[f] = String(st[f]);
+    const since = i.state === 'closed' ? i.closed_at : st.since;
     return {
-      id: String(i.number), title: i.title, url: i.html_url ?? '', status, labels, fields, milestone: i.milestone?.title ?? undefined,
-      children: [], assignees: (i.assignees ?? []).map((a: any) => a.login), createdAt: i.created_at ?? '', updatedAt: i.updated_at ?? '', ...(withBody ? { body: i.body ?? '' } : {}),
-      // The list carries no status change time: a closed issue at Done reached Done when it closed.
-      ...(status === 'Done' && i.closed_at ? { statusChangedAt: i.closed_at as string } : {}),
+      id: String(i.number), title: i.title, url: i.html_url ?? '', status, labels: names(i), fields, milestone: i.milestone?.title ?? undefined,
+      ...(st.kind ? { kind: st.kind } : {}),
+      children: [], assignees: (i.assignees ?? []).map((a: any) => a.login), createdAt: i.created_at ?? '', updatedAt: i.updated_at ?? '', ...(withBody ? { body: stripState(i.body) } : {}),
+      ...(since ? { statusChangedAt: since as string } : {}),
     };
   };
   let known: Set<string> | undefined;
@@ -67,22 +66,14 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
     for (const name of ls) if (!known.has(name.toLowerCase())) { await api('POST', 'labels', { name }); known.add(name.toLowerCase()); }
   };
   const issue = (id: string) => api('GET', `issues/${id}`);
-  /** Replaces the issue's labels: drops those `drop` matches, adds `add`. */
-  const relabel = async (i: any, drop: (low: string) => boolean, add: string[], extra: Record<string, unknown> = {}) => {
-    await ensureLabels(add);
-    const labels = [...new Set([...names(i).filter((l) => !drop(l.toLowerCase())), ...add])];
-    await api('PATCH', `issues/${i.number}`, { ...extra, labels });
-  };
-  /** Writes the status (key 'status') or a logical field: an issue field when mapped, else a label; null clears it. */
-  const store = async (i: any, key: 'status' | LogicalField, value: string | null, extra: Record<string, unknown> = {}) => {
-    if (!fieldIds[key]) { const p = key === 'status' ? STATUS : prefix(key); return relabel(i, (l) => l.startsWith(p), value === null ? [] : [p + value], extra); }
-    if (Object.keys(extra).length) await api('PATCH', `issues/${i.number}`, extra);
-    if (value === null) await api('DELETE', `issues/${i.number}/issue-field-values/${fieldIds[key]}`);
-    else await api('POST', `issues/${i.number}/issue-field-values`, { issue_field_values: [{ field_id: fieldIds[key], value }] });
+  /** Rewrites the state line of the issue (a null value drops the key) in one PATCH, with `extra` fields beside the body. */
+  const store = async (i: any, patch: Record<string, string | null>, extra: Record<string, unknown> = {}) => {
+    const st = { ...(parseState(i.body) ?? {}) };
+    for (const [k, v] of Object.entries(patch)) { if (v === null) delete st[k]; else st[k] = v; }
+    await api('PATCH', `issues/${i.number}`, { ...extra, body: withState(i.body, st) });
   };
   const get = async (id: string): Promise<Item> => {
     const raw = await issue(id);
-    // A pull request, or an issue with no status label and no signal label, is not a ticket on this board.
     if (!boarded(raw)) throw new Error(`#${id} is not on the board`);
     const out = toItem(raw);
     try {
@@ -94,10 +85,10 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
   };
   const move = async (id: string, status: string, onlyFrom?: string, extra?: Record<string, unknown>) => {
     const i = await issue(id);
-    const cur = statusOf(i) ?? '';
+    const cur = statusOf(i);
     if (onlyFrom && cur !== onlyFrom) throw new MovedError(id, onlyFrom, cur);
     // GitHub has no compare-and-swap: a writer between this read and the write is not detected.
-    await store(i, 'status', status, extra);
+    await store(i, { status, since: new Date().toISOString() }, extra);
     return get(id);
   };
   const milestone = async (title: string) => {
@@ -127,28 +118,29 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
       // Open issues only, with no body: the list is read every cycle. state 'all' adds the closed ones (Done, Cancelled).
       return (await all(`issues?state=${q.state === 'all' ? 'all' : 'open'}`))
         .filter(boarded)
-        .filter((i) => words.every((w) => `${i.title}\n${i.body ?? ''}`.toLowerCase().includes(w)))
+        .filter((i) => words.every((w) => `${i.title}\n${stripState(i.body)}`.toLowerCase().includes(w)))
         .map((i) => toItem(i, false))
         .filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));
     },
     get,
     async create(t) {
-      const labels = [...new Set([...(t.labels ?? []), ...(fieldIds.status ? [] : [STATUS + t.status])])];
-      await ensureLabels(labels);
-      const body: Record<string, unknown> = { title: t.title, body: t.body, labels };
+      await ensureLabels(t.labels ?? []);
+      const body: Record<string, unknown> = { title: t.title, body: withState(t.body, { status: t.status, since: new Date().toISOString() }), labels: t.labels ?? [] };
       if (t.milestone) body.milestone = await milestone(t.milestone);
       const id = String((await api('POST', 'issues', body)).number);
-      if (fieldIds.status) await store({ number: id }, 'status', t.status);
       if (t.parent) await this.child(t.parent, id);
       return get(id);
     },
     move: (id, status, onlyFrom) => move(id, status, onlyFrom),
     async set(id, f, value) {
-      await store(await issue(id), f, value);
+      await store(await issue(id), { [f]: value });
       return get(id);
     },
     async label(id, op, label) {
-      await relabel(await issue(id), (l) => op === 'remove' && l === label.toLowerCase(), op === 'add' ? [label] : []);
+      const i = await issue(id);
+      await ensureLabels(op === 'add' ? [label] : []);
+      const labels = [...new Set([...names(i).filter((l) => !(op === 'remove' && l.toLowerCase() === label.toLowerCase())), ...(op === 'add' ? [label] : [])])];
+      await api('PATCH', `issues/${i.number}`, { labels });
       return get(id);
     },
     async assign(id, user) {
@@ -178,20 +170,12 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
       return get(parent);
     },
     async bootstrap(ls, hb) {
-      // The status labels (unless an issue field holds the status) and the labels of the fields with fixed values.
-      const b = ctx.binding?.board;
-      const want = [...new Set([
-        ...(fieldIds.status ? [] : (b?.statuses ?? []).map((s) => STATUS + s)),
-        ...(fieldIds.size ? [] : ((ctx.binding as { sizes?: string[] })?.sizes ?? []).map((s) => prefix('size') + s)),
-        ...(fieldIds.priority ? [] : ((ctx.binding as { priorities?: string[] })?.priorities ?? []).map((s) => prefix('priority') + s)),
-        ...ls,
-      ])];
       known = new Set((await all('labels')).map((l) => String(l.name).toLowerCase()));
-      const created = want.filter((l) => !known!.has(l.toLowerCase()));
+      const created = [...new Set(ls)].filter((l) => !known!.has(l.toLowerCase()));
       await ensureLabels(created);
       if (!hb) return { created };
-      // An open issue with no status label is off the board; the title finds it again on a second run.
-      const had = (await all('issues?state=open')).find((i) => !i.pull_request && i.title === hb.title && statusOf(i) === undefined);
+      // The heartbeat is off the board by its title, so a second run finds it again.
+      const had = (await all('issues?state=open')).find((i) => !i.pull_request && i.title === hb.title);
       if (had) return { created, heartbeat: { id: String(had.number), created: false } };
       return { created, heartbeat: { id: String((await api('POST', 'issues', { title: hb.title, body: hb.body, labels: [] })).number), created: true } };
     },

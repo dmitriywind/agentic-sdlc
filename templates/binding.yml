@@ -9,51 +9,41 @@ owners: # a login, { board, forge }, or a list (the first is the primary); optio
 
 board: # optional: later_milestone, page (the URL of the published board page)
   adapter: github-issues
-  options: {} # github-issues: { repo: owner/name, field_ids?: { status: <id>, ... } }
+  options: {} # github-issues: { repo: owner/name }; status and fields live in the issue's hidden state line
   statuses: [Ideas, Signals, Backlog, Ready, In progress, In review, Done, Cancelled]
-  fields: { size: Size, priority: Priority, lane: Lane, shipped: Shipped, release_version: Release Version }
-  labels: { human: needs-human, bug: bug, feature: feature, release: release }
-  env_labels: [env:staging, env:production]
+  labels: { signal: signal, idea: idea, human: needs-you, rework: rework, release: release } # with forge.approval_label, the only six labels
   done_statuses: [Done, Cancelled]
-  signal_streams: [alert, feedback, owner, security, ci, deploy, maintenance, factory] # label signal:<stream>
+  signal_streams: [alert, feedback, owner, security, ci, deploy, maintenance, factory] # the allowed values of a Signal's source field
 
 forge:
   adapter: github
   options: {} # github: { repo: owner/name, token_env? }
   human_approval: full-lane # full-lane | always | never
   approval_label: approved # the label the owner applies to approve a CR head
-  provenance: off # off | warn | require
-  review_check_name: review
-  verify_check_name: Required
-  required_checks: [ticket-linkage, Required, proofs-on-base, review, human-approval, skill-regression]
-  planned_checks: []
+  required_checks: "unresolved: the product CI checks the trunk ruleset requires"
   ci_workflow: "unresolved: the name of the CI workflow that runs on a trunk push (delete the key when none does)"
-  deploy_workflows: ["unresolved: the deploy workflow names, first and last environment ([] when nothing deploys)"]
 
 vcs:
   adapter: git
   trunk: "unresolved: the default branch"
   change_pattern: "feature/<ticket>-<name>"
-  factory_change_pattern: "sdlc/<name>"
   release_prefix: release/
   tag_prefix: v
   version_scheme: calver # calver | semver
 
 product: # optional: slo { change_failure_rate_max, window_days }
   environments: [staging, production] # ordered; the last is where users get value
-  delivery: continuous # continuous | release-line
   evidence: [] # sbom | provenance | signature
   proofs: [test, eval, visual, data-check, computer-use, manual]
 
 # optional: executors.<skill>[/<step>] (and default): { model?, max_turns?, max_tokens?, max_minutes? }, the step's overrides
 # optional: traces { uri }, agent_command (bench run)
-models: { fast: sonnet, balanced: sonnet, deep: opus } # tier -> model, the one home: init writes .claude/agents/sdlc-<tier>.md from it
+models: { fast: haiku, balanced: sonnet, deep: opus } # tier -> model, the one home: init writes .claude/agents/sdlc-<tier>.md from it
 
 commands: # optional: preview, evidence_check
   install: "unresolved: install dependencies in a fresh checkout"
   fast_check: "unresolved: the quick check build runs before the draft CR (typecheck or lint)"
   verify: "unresolved: the full test command the Required CI job runs"
-  proofs_on_base: "unresolved: the test command for the proof files {files}"
 
 paths: # init keeps only the file keys whose file exists
   guiding_narrative: docs/narrative.md
@@ -65,7 +55,6 @@ paths: # init keeps only the file keys whose file exists
   security_policy: SECURITY.md
   pr_template: .github/pull_request_template.md
   sources_before_question: [docs/narrative.md, GLOSSARY.md]
-  factory: [".agents/**", ".github/**", ".claude/**"]
   lane_areas: [] # paths that force the Full lane
   no_proof: ["docs/**", "*.md"]
 
