@@ -16,22 +16,25 @@ async function mergeShas(d: Deps, ids: string[]): Promise<Map<string, (string | 
   return out;
 }
 
-export async function steward(d: Deps, env: string): Promise<{ env: string; sha?: string; shipped: string[]; signal?: string }> {
+export async function steward(d: Deps, env: string): Promise<{ env: string; sha?: string; shipped: string[]; signal?: string; unknown?: true }> {
   const envs = d.binding.product.environments;
   if (!envs.includes(env)) throw new UsageError(`unknown environment ${env}; one of ${envs.join(', ')}`);
   const deployments = await d.forge.deployments(env);
-  const out: { env: string; sha?: string; shipped: string[]; signal?: string } = { env, shipped: [] };
-  // A failed newest deployment is a Signal; a re-run of the same failure comments on the open one (the signal gate's dedupe).
+  const out: { env: string; sha?: string; shipped: string[]; signal?: string; unknown?: true } = { env, shipped: [] };
+  // A failed newest deployment is a Signal, keyed on the deployment id in its title: any Signal for that id, closed included, means it was filed.
   const newest = deployments[0];
   if (newest && ['failure', 'error'].includes(newest.state)) {
-    out.signal = (await signal(d, 'deploy', `Deploy to ${env} failed at ${newest.sha.slice(0, 12)}`, `Deploy to ${env} failed.\nsha: ${newest.sha}\nurl: ${newest.url}`, { env })).id;
+    const tag = `(deployment ${newest.id})`;
+    const label = (d.binding.board.labels as { signal?: string }).signal ?? 'signal';
+    const filed = (await d.board.list({ label, state: 'all' })).find((x) => x.title.includes(tag));
+    out.signal = filed ? filed.id : (await signal(d, 'deploy', `Deploy to ${env} failed at ${newest.sha.slice(0, 12)} ${tag}`, `Deploy to ${env} failed.\nsha: ${newest.sha}\nurl: ${newest.url}`, { env })).id;
   }
   const ok = deployments.find((x) => x.state === 'success');
   if (!ok) return out;
   out.sha = ok.sha;
-  // A ticket ships only when every merged CR closing it is an ancestor of the deployed sha; a VCS that cannot tell ships nothing.
+  // A ticket ships only when every merged CR closing it is an ancestor of the deployed sha. A VCS that cannot tell ships nothing, and says so (unknown).
   const isAnc = d.isAncestor;
-  if (!isAnc) return out;
+  if (!isAnc) return { ...out, unknown: true };
   const opts = shippedOptions(envs);
   const rank = (s?: string) => opts.indexOf(s || opts[0]);
   const target = `On ${env}`;
@@ -39,6 +42,7 @@ export async function steward(d: Deps, env: string): Promise<{ env: string; sha?
   const byId = await mergeShas(d, todo.map((x) => x.id));
   for (const x of todo) {
     const anc = (byId.get(x.id) ?? []).map((s) => (s ? isAnc(s, ok.sha) : undefined));
+    if (anc.includes(undefined)) out.unknown = true;
     if (!anc.length || !anc.every((v) => v === true)) continue; // no merge found, or one the VCS cannot place: that ticket waits
     // Read again: a later environment's steward may have written a newer value meanwhile; never lower it.
     if (rank((await d.board.get(x.id)).fields.shipped) >= rank(target)) continue;

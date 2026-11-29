@@ -23,6 +23,30 @@ Feature: The github forge reads a CR from the REST API
       When the forge runs view on "5"
       Then the forge reads "checks" as "ci=success, e2e=pending, review=failure"
 
+  Rule: The head's push time is the one the PR's timeline records
+
+    Scenario Outline: A sha reused from another branch has no push of its own, and the newest event for the head decides
+      Given the repo has the open pull request 5 at the head "h"
+      And the CR 5 has the timeline:
+        | event                 | sha   | at                   |
+        | committed             | other | 2026-11-01T10:00:00Z |
+        | <event>               | h     | <at>                 |
+      When the forge runs view on "5"
+      Then the forge reads "pushedAt" as "<pushed>"
+
+      Examples:
+        | event                 | at                   | pushed                   |
+        | committed             | 2026-11-02T09:00:00Z | 2026-11-02T09:00:00.000Z |
+        | head_ref_force_pushed | 2026-11-03T09:00:00Z | 2026-11-03T09:00:00.000Z |
+
+    Scenario: A head the timeline never mentions has an unknown push time
+      Given the repo has the open pull request 5 at the head "h"
+      And the CR 5 has the timeline:
+        | event     | sha   | at                   |
+        | committed | other | 2026-11-01T10:00:00Z |
+      When the forge runs view on "5"
+      Then the forge reads "pushedAt" as nothing
+
   Rule: The deployments of an environment come newest first with their latest status
 
     Scenario: Each deployment carries the state of its newest status; one with none is pending

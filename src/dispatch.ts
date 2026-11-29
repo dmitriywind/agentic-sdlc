@@ -41,15 +41,15 @@ export const cli: PortCli = async (argv, ctx) => {
       f[name] = v;
     }
     const [arg] = pos;
-    const usage = 'usage: agentic-sdlc dispatch <skill>[/<step>] [--ticket <id>] [--cr <n>] (at least one; none for learn/propose and steward/*) [--run <id>]';
+    const usage = 'usage: agentic-sdlc dispatch <skill>[/<step>] [--ticket <id>] [--cr <n>] (at least one; none for learn/propose, steward/staging and steward/production) [--run <id>]';
     if (!arg) { console.error(usage); return 2; }
     // The id names a step of the CLI's own pack: `<skill>/<step>`, or the skill alone when it has one step.
     const pack = readSkills(skillsDir());
     const step = findStep(pack, arg);
     if (!step) { console.error(`unknown step '${arg}'; ${pack.steps.length ? `valid ids: ${pack.steps.map((x) => x.id).join(', ')}` : 'the package holds no skills'}\n${usage}`); return 2; }
     const skill = step.id;
-    // learn/propose and the steward steps work on the factory or an environment, not a ticket: their marker lives on the heartbeat ticket.
-    if (!f.ticket && !f.cr && skill !== 'learn/propose' && !skill.startsWith('steward/')) { console.error(usage); return 2; }
+    // learn/propose and the staging and production stewards work on the factory or an environment, not a ticket: their marker lives on the heartbeat ticket. steward/pr works on a CR.
+    if (!f.ticket && !f.cr && !['learn/propose', 'steward/staging', 'steward/production'].includes(skill)) { console.error(usage); return 2; }
     const ticket = f.ticket ?? '', cr = f.cr ?? '';
     const b = ctx.binding;
     const file = step.file.replaceAll('\\', '/'); // the CLI's own package, not the project

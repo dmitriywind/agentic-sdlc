@@ -169,8 +169,17 @@ export function depsOf(base: Omit<AdapterContext, 'options'>): Deps {
     board: createBoard(ctxOf(b.board.options)), forge: createForge(ctxOf(b.forge.options)), vcs: createVcs(ctxOf(b.vcs.options ?? {})),
   };
   const git = (args: string[]) => base.exec('git', args, { cwd: base.root });
-  d.isAncestor = (x, y) => {
+  const test = (x: string, y: string) => {
     try { git(['merge-base', '--is-ancestor', x, y]); return true; } catch (e) { return (e as { status?: number }).status === 1 ? false : undefined; }
+  };
+  // A shallow checkout lacks the deployed sha: fetch it once, then ask again.
+  const fetched = new Set<string>();
+  d.isAncestor = (x, y) => {
+    const r = test(x, y);
+    if (r !== undefined || fetched.has(y) || !/^[0-9a-f]{7,40}$/i.test(y)) return r;
+    fetched.add(y);
+    try { git(['fetch', 'origin', y]); } catch { return undefined; }
+    return test(x, y);
   };
   return d;
 }

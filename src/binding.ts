@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { type Binding } from './ports.ts';
+import { ownersFor, type Binding } from './ports.ts';
 
 export const BINDING_PATH = '.agents/binding.yml';
 
@@ -70,6 +70,13 @@ export function validateBinding(b: Binding): string[] {
   for (const k of ['product', 'operator', 'security', 'compliance']) if (x.owners?.[k] !== undefined) role(k);
   if (Array.isArray(x.owners?.bots) && !x.owners.bots.every(who)) p.push('owners.bots entries must be names, or { board, forge }');
   if (!Array.isArray(x.owners?.bots) || !x.owners.bots.length) p.push('owners.bots must list the accounts the factory runs as');
+  // A bot that is also a product owner would approve its own work: the approval label counts only from a person.
+  if (x.owners && Array.isArray(x.owners.bots)) {
+    for (const side of ['forge', 'board'] as const) {
+      const r = ownersFor(x.owners, side);
+      for (const l of r.bots) if (r.product.some((q) => q.toLowerCase() === l.toLowerCase())) p.push(`owners.bots lists '${l}' (${side}), which is also a product owner: the owner's approval must come from a person, not a bot`);
+    }
+  }
   for (const k of REQUIRED) if (x[k] === undefined || x[k] === null) p.push(`missing key: ${k}`);
   for (const port of ['board', 'forge', 'vcs'] as const) {
     const a = x[port]?.adapter;
@@ -117,9 +124,6 @@ export function validateBinding(b: Binding): string[] {
       else if (tier !== undefined && !TIERS.includes(tier)) p.push(`executors.${k}.model.tier '${tier}' is not one of ${TIERS.join('|')}`);
     }
   }
-  // Init writes these names into a shell line and a workflow expression of the delivery workflow: plain names only.
-  const wfName = (v: unknown) => typeof v === 'string' && (v.startsWith(UNRESOLVED) || /^[\w .&()+,/:#-]+$/.test(v));
-  if (x.forge?.ci_workflow !== undefined && !wfName(x.forge.ci_workflow)) p.push("forge.ci_workflow must be a workflow name (letters, digits, spaces and . & ( ) + , / : # - _)");
   const ha = x.forge?.human_approval;
   if (ha !== undefined && !HUMAN_APPROVAL.includes(ha)) p.push(`forge.human_approval '${ha}' is not one of ${HUMAN_APPROVAL.join('|')}`);
   const al = x.forge?.approval_label;
@@ -158,7 +162,7 @@ const REMOVED: [string, (x: any) => unknown][] = [
   ['board.fields', (x) => x.board?.fields], ['board.options.field_ids', (x) => x.board?.options?.field_ids],
   ['forge.review_check_name', (x) => x.forge?.review_check_name], ['forge.verify_check_name', (x) => x.forge?.verify_check_name], ['forge.planned_checks', (x) => x.forge?.planned_checks],
   ['forge.provenance', (x) => x.forge?.provenance], ['forge.deploy_workflows', (x) => x.forge?.deploy_workflows], ['vcs.factory_change_pattern', (x) => x.vcs?.factory_change_pattern],
-  ['paths.factory', (x) => x.paths?.factory], ['commands.proofs_on_base', (x) => x.commands?.proofs_on_base], ['product.delivery', (x) => x.product?.delivery], ['learning.judge_tier', (x) => x.learning?.judge_tier],
+  ['paths.factory', (x) => x.paths?.factory], ['forge.ci_workflow', (x) => x.forge?.ci_workflow], ['paths.no_proof', (x) => x.paths?.no_proof], ['commands.proofs_on_base', (x) => x.commands?.proofs_on_base], ['product.delivery', (x) => x.product?.delivery], ['learning.judge_tier', (x) => x.learning?.judge_tier],
 ];
 
 /** Non-fatal advice; validateBinding holds the hard rules. */
@@ -166,6 +170,7 @@ export function bindingWarnings(b: Binding): string[] {
   const w: string[] = [];
   const x = b as any;
   for (const k of Object.keys(x?.owners ?? {})) if (!['product', 'factory', 'operator', 'security', 'compliance', 'bots'].includes(k)) w.push(`owners.${k} is not a known owner role (product, factory, operator, security, compliance, bots); remove it`);
+  if (Array.isArray(x?.forge?.required_checks) && !x.forge.required_checks.length) w.push('forge.required_checks is empty: forge land merges nothing until it names the checks the trunk ruleset requires');
   if (x?.product?.kind !== undefined) w.push('product.kind is unused; remove it');
   if (x?.board?.milestone !== undefined) w.push('board.milestone is unused; remove it');
   const hb = String(x?.heartbeat?.ticket ?? '');

@@ -13,7 +13,6 @@ CLI for anything on the forge. A key whose source says nothing stays `unresolved
 | `commands.fast_check` | the manifest script for typecheck, else lint, else a build that type-checks | the `verify` command |
 | `commands.verify` | the manifest's test script, or what the trunk CI workflow runs as its test step | unresolved |
 | `forge.required_checks` | the check names the trunk ruleset requires, else those the CI workflow reports on a CR | unresolved |
-| `forge.ci_workflow` | the `name:` of the CI workflow file that runs on a push to the trunk | delete the key when no workflow runs on a trunk push |
 | `product.environments` | the GitHub environment names the product deploys to, in order (first staging, last production); a library: where it publishes | keep the template's |
 | `paths.*` file keys | the file at that path, or the project's file that does that job (contributing guide as review checklist, testing guide as test standard) | delete the key |
 | `paths.lane_areas` | folders for authentication, payments, secrets or data migration, when the project has them | `[]` |

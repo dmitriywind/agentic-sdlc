@@ -51,6 +51,19 @@ Feature: The steward ships what the deployments ran
       When the steward runs for "staging"
       Then the gate result "shipped" lists "nothing"
       And the ticket "1" has Shipped "Not shipped"
+      And the gate result "unknown" is "true"
+
+    Scenario: A merge the VCS cannot place (the deployed sha is not in a shallow checkout) is reported unknown, not silently skipped
+      Given these deployments of "staging" are on the forge, newest first:
+        | id | sha  | state   |
+        | 11 | sha1 | success |
+      And the ancestry of the merges in the deployed revision is:
+        | merge | ancestor |
+        | m1    | yes      |
+        | m2    | unknown  |
+      When the steward runs for "staging"
+      Then the gate result "shipped" lists "1"
+      And the gate result "unknown" is "true"
 
     Scenario: With no successful deployment nothing ships
       Given these deployments of "staging" are on the forge, newest first:
@@ -119,14 +132,34 @@ Feature: The steward ships what the deployments ran
 
     Scenario: A re-run of the same failure opens no second Signal
       Given these tickets are on the board:
-        | id | status  | labels | title                            | source |
-        | 9  | Signals | signal | Deploy to staging failed at bad1 | deploy |
+        | id | status  | labels | title                                            | source |
+        | 9  | Signals | signal | Deploy to staging failed at bad1 (deployment 12) | deploy |
       And these deployments of "staging" are on the forge, newest first:
         | id | sha  | state   |
         | 12 | bad1 | failure |
       When the steward runs for "staging"
       Then no Signal is opened
       And the gate result "signal" is "9"
+
+    Scenario: A Signal already closed for the deployment is not filed again next run
+      Given these tickets are on the board:
+        | id | status    | labels | title                                            | source |
+        | 9  | Cancelled | signal | Deploy to staging failed at bad1 (deployment 12) | deploy |
+      And these deployments of "staging" are on the forge, newest first:
+        | id | sha  | state   |
+        | 12 | bad1 | failure |
+      When the steward runs for "staging"
+      Then no Signal is opened
+
+    Scenario: A new failed deployment of the same environment is a new Signal
+      Given these tickets are on the board:
+        | id | status    | labels | title                                            | source |
+        | 9  | Cancelled | signal | Deploy to staging failed at bad1 (deployment 12) | deploy |
+      And these deployments of "staging" are on the forge, newest first:
+        | id | sha  | state   |
+        | 13 | bad2 | failure |
+      When the steward runs for "staging"
+      Then one Signal is opened with the labels "signal"
 
     Scenario: A failure that is not the newest deployment files nothing
       Given these deployments of "staging" are on the forge, newest first:

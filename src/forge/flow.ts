@@ -43,6 +43,9 @@ export async function approvalWho(d: { binding: Binding; board: Board; forge: Fo
   const b = d.binding;
   const item = cr.closes.length === 1 ? await d.board.get(cr.closes[0]).catch(() => undefined) : undefined;
   let fast = String(item?.fields?.lane ?? '').toLowerCase() === 'fast';
+  // A size over fast_lane_max_size, or none, is the Full lane whatever the Lane field says.
+  const size = b.sizes?.indexOf(String(item?.fields?.size ?? '')) ?? -1, cap = b.sizes?.indexOf(b.fast_lane_max_size) ?? -1;
+  if (fast && cap >= 0 && (size < 0 || size > cap)) fast = false;
   const areas = [b.paths?.lane_areas ?? []].flat();
   if (fast && areas.length) {
     const diff = await d.forge.diff(cr.n).catch(() => undefined);
@@ -53,12 +56,26 @@ export async function approvalWho(d: { binding: Binding; board: Board; forge: Fo
   return { class: klass, who: needsApproval(b, klass) ? ownersFor(b.owners, 'forge').product : [] };
 }
 
-/** True when the approval label's latest event is a `labeled` after the head reached the forge: an older label approved another head. */
-async function approved(f: Forge, b: Binding, cr: CR): Promise<boolean> {
-  const label = (b.forge.approval_label || 'approved').toLowerCase();
-  const ev = (await f.labelEvents(cr.n)).filter((e) => e.label.toLowerCase() === label).at(-1);
-  return ev?.action === 'labeled' && !!cr.pushedAt && Date.parse(ev.at) > Date.parse(cr.pushedAt);
+/** The latest event of a label when it is a `labeled` by a product owner (never a bot): anyone else's label is not the owner's say. */
+async function ownerLabel(f: Forge, b: Binding, cr: CR, name: string): Promise<{ at: number } | undefined> {
+  const o = ownersFor(b.owners, 'forge'), low = (x: string) => x.toLowerCase();
+  const ev = (await f.labelEvents(cr.n)).filter((e) => low(e.label) === low(name)).at(-1);
+  const who = low(ev?.actor ?? '');
+  if (ev?.action !== 'labeled' || ev.bot || !o.product.map(low).includes(who) || o.bots.map(low).includes(who)) return undefined;
+  return { at: Date.parse(ev.at) };
 }
+
+/** True when the approval label's latest event is an owner's `labeled` after the head reached the forge: an older label approved another head. */
+async function approved(f: Forge, b: Binding, cr: CR): Promise<boolean> {
+  const ev = await ownerLabel(f, b, cr, b.forge.approval_label || 'approved');
+  return !!ev && !!cr.pushedAt && ev.at > Date.parse(cr.pushedAt);
+}
+
+/** True when the owner labeled the CR for rework after the hold's ask (`since`, an ISO time): the owner's Send back. */
+const reworkAsked = async (f: Forge, b: Binding, cr: CR, since: string) => {
+  const ev = await ownerLabel(f, b, cr, b.board?.labels?.rework ?? 'rework');
+  return !!ev && ev.at > Date.parse(since);
+};
 
 /** The newest trusted report for the head, as its verdict line (CONFLICT when its lines disagree). */
 const verdictFor = (cr: CR, comments: Comment[], b: Binding) => {
@@ -74,7 +91,9 @@ const verdictFor = (cr: CR, comments: Comment[], b: Binding) => {
  */
 export async function land(f: Forge, b: Binding, n: string, waitMinutes: number | undefined, classOf: Classify, step = 30_000): Promise<LandResult> {
   const budget = (waitMinutes ?? b.cycle?.land_wait_minutes ?? 5) * 60_000;
-  const required = b.forge.required_checks ?? [];
+  const required = b.forge.required_checks;
+  // No required checks, or a value init could not resolve: nothing says the head is green, so nothing lands.
+  if (!Array.isArray(required) || !required.length) return { state: 'blocked', blocking: [{ check: 'forge.required_checks', state: 'unset' }] };
   for (let waited = 0; ; waited += step) {
     const cr = await f.view(n);
     if (cr.state === 'merged') return { state: 'merged', blocking: [] };
@@ -156,18 +175,21 @@ export function nextAction(cr: CR, comments: Comment[], b: Binding, now: number,
 
 /**
  * `forge queue`: every open CR with its one next action. `signalOpen` says whether a ticket id is an open Signal and `heldOf`
- * whether a ticket carries the human label (the board). A held ticket whose CR is `land` with a fresh approval of a lane that needs one
- * is `release`: an approval on the forge alone answers the sign-off ask. A stale approval is absent, as in `land`.
+ * whether a ticket carries the human label (the board; the time of the hold's ask when known). A held ticket whose CR is `land` with a fresh approval of a lane that needs one
+ * is `release`: an approval on the forge alone answers the sign-off ask, and so does a `rework` label added after the ask. Only a product owner's label counts, never a bot's. A stale approval is absent, as in `land`.
  */
-export async function queue(f: Forge, b: Binding, classOf: Classify, now = Date.now(), signalOpen: (id: string) => Promise<boolean> = async () => false, heldOf: (id: string) => Promise<boolean> = async () => false): Promise<QueueRow[]> {
+export async function queue(f: Forge, b: Binding, classOf: Classify, now = Date.now(), signalOpen: (id: string) => Promise<boolean> = async () => false, heldOf: (id: string) => Promise<boolean | string> = async () => false): Promise<QueueRow[]> {
   const rows: QueueRow[] = [];
   for (const cr of await f.list({ state: 'open', checks: true })) {
     const comments = await f.comments(cr.n);
     const sig = signalOfHead(cr, comments, b);
     const next = nextAction(cr, comments, b, now, sig ? await signalOpen(sig).catch(() => false) : false);
     const who = await classOf(cr).catch(() => ({ class: 'product-full', who: [] as string[] }));
-    const held = cr.closes[0] ? await heldOf(cr.closes[0]).catch(() => false) : false;
-    const release = held && next.action === 'land' && needsApproval(b, who.class) && await approved(f, b, cr).catch(() => false);
+    const asked = cr.closes[0] ? await heldOf(cr.closes[0]).catch(() => false) : false;
+    const held = !!asked;
+    // Held, and the owner approved a passed CR, or labeled it for rework after the ask (Send back): the hold is answered.
+    const release = held && ((next.action === 'land' && needsApproval(b, who.class) && await approved(f, b, cr).catch(() => false))
+      || (next.action === 'rework' && await reworkAsked(f, b, cr, typeof asked === 'string' ? asked : new Date(0).toISOString()).catch(() => false)));
     rows.push({
       n: cr.n, ...(cr.closes[0] ? { ticket: cr.closes[0] } : {}), class: who.class, action: next.action, reason: next.reason, reworks: next.reworks,
       ...(next.since ? { since: next.since } : {}), held, ...(release ? { release: true as const } : {}),

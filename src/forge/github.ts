@@ -47,11 +47,15 @@ export function github(ctx: AdapterContext): Forge {
     // Every page: a failing check or a gate status must not fall off the first one.
     const runs = lines(await gh(['api', '--paginate', `${api}/commits/${p.head.sha}/check-runs?per_page=100`, '--jq', '.check_runs[]']));
     const statuses = lines(await gh(['api', '--paginate', `${api}/commits/${p.head.sha}/status?per_page=100`, '--jq', '.statuses[]']));
-    // A push starts the check suites for its sha, so the first suite's creation is the push time.
+    // The head reached this PR when the PR's timeline says so: its commit, or the force push that set it. A check suite is the wrong
+    // witness: a sha reused from another branch carries that branch's older suites.
     let pushedAt: string | undefined;
-    try { pushedAt = (await gh(['api', `${api}/commits/${p.head.sha}/check-suites`, '--jq', '[.check_suites[].created_at] | min // empty'])).trim() || undefined; }
-    catch { /* no suites readable: unknown */ }
-    if (pushedAt && Number.isNaN(Date.parse(pushedAt))) pushedAt = undefined;
+    try {
+      const events: any[] = JSON.parse(await gh(['api', '--paginate', '--slurp', `${api}/issues/${n}/timeline?per_page=100`])).flat();
+      const times = events.filter((e) => (e.event === 'committed' ? e.sha : e.event === 'head_ref_force_pushed' ? e.commit_id : undefined) === p.head.sha)
+        .map((e) => Date.parse(e.created_at ?? e.committer?.date ?? e.author?.date)).filter((t) => !Number.isNaN(t));
+      if (times.length) pushedAt = new Date(Math.max(...times)).toISOString();
+    } catch { /* no timeline readable: unknown, so an approval is never fresh */ }
     return {
       n: String(p.number), url: p.html_url, title: p.title, source: p.head.ref, target: p.base.ref,
       headSha: p.head.sha, baseSha: p.base.sha, draft: !!p.draft || labelled(p),
@@ -159,18 +163,6 @@ export function github(ctx: AdapterContext): Forge {
         const [s] = JSON.parse(await gh(['api', `${api}/deployments/${d.id}/statuses?per_page=1`])) as any[];
         return { id: String(d.id), sha: d.sha, ref: d.ref, state: s?.state ?? 'pending', createdAt: d.created_at, url: s?.target_url || s?.log_url || '' };
       }));
-    },
-    async cut(revision, version) {
-      const list = async () => JSON.parse(await gh(['run', 'list', '--workflow', 'agentic-sdlc-release.yml', '--event', 'workflow_dispatch', '-L', '5', '--json', 'databaseId,url']) || '[]') as { databaseId: number; url: string }[];
-      const before = Math.max(0, ...(await list()).map((r) => r.databaseId));
-      await gh(['workflow', 'run', 'agentic-sdlc-release.yml', '-f', `revision=${revision}`, '-f', `version=${version}`]);
-      // The new run appears a few seconds after the dispatch; run ids only grow, so no clock is compared.
-      for (let i = 0; i < 10; i++) {
-        const run = (await list()).filter((r) => r.databaseId > before).sort((a, b) => a.databaseId - b.databaseId)[0];
-        if (run) return { requested: true, run: String(run.databaseId), url: run.url };
-        if (i < 9) await new Promise((r) => setTimeout(r, 2_000));
-      }
-      return { requested: true };
     },
     async comment(n, body) { n = num(n);
       const c = await post(`issues/${n}/comments`, { body });

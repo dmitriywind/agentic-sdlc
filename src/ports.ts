@@ -107,8 +107,6 @@ export interface Forge {
   list(q?: { state?: 'open' | 'merged' | 'all'; limit?: number; since?: string; checks?: boolean }): Promise<CR[]>;
   /** Merged CRs whose body closes ticket `id`. Optional: without it, callers filter list({ state: 'merged' }). */
   closing?(id: string): Promise<CR[]>;
-  /** Asks the forge to cut a release line through its release workflow, which the Product owner approves. Optional. */
-  cut(revision: string, version: string): Promise<{ requested: true; run?: string; url?: string }>;
   ready(n: string): Promise<CR>;
   draft(n: string): Promise<CR>;
   sync(n: string): Promise<CR>;
@@ -259,8 +257,6 @@ export interface Binding {
     /** The label an owner applies to a CR to approve its current head (GitHub refuses a review by the CR's author). Absent: approved. */
     approval_label?: string;
     required_checks: string[];
-    /** The trunk CI workflow. */
-    ci_workflow?: string;
   };
   vcs: {
     adapter: 'git';

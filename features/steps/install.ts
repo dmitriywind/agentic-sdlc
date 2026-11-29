@@ -55,7 +55,7 @@ Given('the installed binding is complete and names an executor for no step', (w)
 Given('the installed binding is the shipped template on a local board with the heartbeat ticket {string}', (w, ticket: string) => {
   w.write('.agents/binding.yml', readFileSync(join(REPO, 'templates/binding.yml'), 'utf8')
     .replace(/^(\s*adapter:\s*)github-issues(\s*#.*)?$/m, '$1local').replace(/^(\s*ticket:\s*)"[^"]*"/m, `$1"${ticket}"`)
-    .replace(/^(\s*required_checks:\s*)"unresolved: [^"]*"/m, '$1["test"]').replace(/"unresolved: [^"]*"/g, '"set"'));
+    .replace(/^(\s*bots:\s*)\["unresolved: [^"]*"\]/m, '$1["bot"]').replace(/^(\s*required_checks:\s*)"unresolved: [^"]*"/m, '$1["test"]').replace(/"unresolved: [^"]*"/g, '"set"'));
 });
 Given('I note the installed file {string}', (w, rel: string) => { (w.state.noted ??= {})[rel] = w.read(rel); });
 
