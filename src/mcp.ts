@@ -45,6 +45,7 @@ const TOOLS: Record<string, Spec> = {
   forge_ready: S('forge', 'ready', ['n'], {}, 'Mark ready for review.'),
   forge_draft: S('forge', 'draft', ['n'], {}, 'Mark as draft.'),
   forge_sync: S('forge', 'sync', ['n'], {}, 'Bring the change request up to date with its target.'),
+  forge_close: S('forge', 'close', ['n'], {}, 'Close a change request without merging it.'),
   forge_label: S('forge', 'label', ['n', 'op', 'label'], {}, 'Add or remove a label on a change request (op: add|remove). Refuses to add forge.approval_label: only the owner approves.'),
   forge_release: S('forge', 'release', ['version'], { target: 'string' }, 'Create a GitHub Release: the tag (vcs.tag_prefix + version) is made on the target branch. Returns tag, url, id.', ['target']),
   forge_deployments: S('forge', 'deployments', [], { env: 'string', limit: 'integer' }, 'GitHub deployments of an environment, newest first, each with its latest status: id, sha, ref, state, createdAt, url.', ['env']),
@@ -87,7 +88,7 @@ const SERVER_INFO = () => ({ name: 'agentic-sdlc', version: version() });
 // Tool annotations come from these sets, keyed by tool name; no per-tool boilerplate.
 const READ = new Set(['board_list', 'board_get', 'board_comments', 'board_holds', 'forge_queue', 'forge_view', 'forge_diff', 'forge_list', 'forge_approvals', 'forge_comments', 'forge_runs', 'forge_run', 'forge_deployments',
   'vcs_head', 'vcs_changed', 'vcs_base', 'vcs_tags', 'ledger_runs', 'ledger_summary', 'ledger_plan', 'ledger_hash', 'ledger_stale']);
-const DESTRUCTIVE = new Set(['board_close', 'vcs_drop']);
+const DESTRUCTIVE = new Set(['board_close', 'forge_close', 'vcs_drop']);
 const IDEMPOTENT = new Set(['board_release', 'forge_land', 'board_move', 'board_set', 'board_label', 'board_assign', 'board_milestone', 'board_close', 'forge_ready', 'forge_draft', 'forge_sync', 'forge_label', 'steward',
   'vcs_push', 'vcs_drop', 'ledger_record']);
 const LOCAL = new Set(['vcs_start', 'vcs_head', 'vcs_changed', 'vcs_base', 'vcs_tags', 'vcs_drop', 'ledger_hash']); // never reach an external system
