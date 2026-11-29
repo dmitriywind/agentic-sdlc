@@ -48,6 +48,8 @@ export interface Board {
   milestoneCreate?(title: string, due?: string): Promise<Milestone>;
   /** Deletes the milestone with this title; its issues are left with none. Optional (`board milestone-delete`). */
   milestoneDelete?(title: string): Promise<Milestone>;
+  /** The names of the labels the board holds (doctor tells a missing label from an empty one). Optional. */
+  labels?(): Promise<string[]>;
   /**
    * Creates what the board needs once (`board bootstrap`), idempotent: the labels (the adapter adds its own status and
    * field labels) and, when `heartbeat` is given, the heartbeat ticket kept off every route (found again by its title).

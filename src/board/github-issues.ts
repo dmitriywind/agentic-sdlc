@@ -169,6 +169,7 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
       await api('POST', `issues/${parent}/sub_issues`, { sub_issue_id: (await issue(child)).id });
       return get(parent);
     },
+    async labels() { return (await all('labels')).map((l) => String(l.name)); },
     async bootstrap(ls, hb) {
       known = new Set((await all('labels')).map((l) => String(l.name).toLowerCase()));
       const created = [...new Set(ls)].filter((l) => !known!.has(l.toLowerCase()));

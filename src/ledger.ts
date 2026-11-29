@@ -1,13 +1,13 @@
 // The run ledger: runs read back from heartbeats (references/architecture.md 6.1). Mechanism only.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { flagError } from './forge/util.ts';
 import { parse } from 'yaml';
 import type { Binding, Board, Comment, CR, Forge, Item, PortCli } from './ports.ts';
 import { ownersFor } from './ports.ts';
 import { isMarked, stamp } from './comments.ts';
-import { findStep, hashSkill, readSkills, skillOf } from './skills.ts';
+import { findStep, hashSkill, readSkills, scorersDir, skillOf, skillsDir } from './skills.ts';
 export { hashSkill };
 
 export const HEARTBEAT_MARKER = stamp('heartbeat');
@@ -196,7 +196,7 @@ export function ticketUse(rows: LedgerRun[], maxTokens?: number, top = 20) {
   for (const r of rows) if (r.ticket) g.set(r.ticket, [...(g.get(r.ticket) ?? []), r]);
   const all: TicketUse[] = [...g].map(([ticket, rs]) => {
     const tokens = rs.reduce((t, r) => t + (r.tokens ?? 0), 0);
-    const reworks = Math.max(0, rs.filter((r) => r.skill === 'build').length - 1);
+    const reworks = Math.max(0, rs.filter((r) => r.skill === 'build/build' || r.skill === 'build/feedback').length - 1);
     return { ticket, runs: rs.length, tokens, minutes: Math.round(rs.reduce((t, r) => t + (r.minutes ?? 0), 0) * 100) / 100, ...(reworks ? { reworks } : {}), ...(maxTokens && tokens > maxTokens ? { overBudget: true as const } : {}) };
   }).sort((a, b) => b.tokens - a.tokens || b.minutes - a.minutes);
   return {
@@ -234,25 +234,25 @@ export async function readLedger(board: Board, ticket: string, authors: string[]
 
 /**
  * The learning trigger, from the ledger alone: cyclesSince counts heartbeats newer than the one
- * holding the last learn/improve run (all of them when there is none); due at
- * learning.every_cycles. Off unless learning.enabled: then neither due nor judge.
+ * holding the last learn/propose run (all of them when there is none); due at
+ * learning.every_cycles. Off unless learning.enabled.
  */
 export function learningState(comments: Comment[], everyCycles: number, enabled = false) {
   // newest first; review and learn runtimes write their own heartbeats (kind), which count no cycle
   const beats = comments.map((c) => parseHeartbeat(c.body)).filter((hb) => hb && (hb.kind ?? 'cycle') === 'cycle');
-  const learnAt = comments.map((c) => parseHeartbeat(c.body)).filter(Boolean).findIndex((hb) => (hb.runs ?? []).some((r: LedgerRun) => String(r.skill) === 'learn/improve'));
-  // Cycles since the newest heartbeat (of any kind) that carries a learn/improve run.
+  const learnAt = comments.map((c) => parseHeartbeat(c.body)).filter(Boolean).findIndex((hb) => (hb.runs ?? []).some((r: LedgerRun) => String(r.skill) === 'learn/propose'));
+  // Cycles since the newest heartbeat (of any kind) that carries a learn/propose run.
   const all = comments.map((c) => parseHeartbeat(c.body)).filter(Boolean);
   const cyclesSince = learnAt < 0 ? beats.length : all.slice(0, learnAt).filter((hb) => (hb.kind ?? 'cycle') === 'cycle').length;
-  return { due: enabled && Number(everyCycles) > 0 && cyclesSince >= Number(everyCycles), judge: enabled, cyclesSince };
+  return { due: enabled && Number(everyCycles) > 0 && cyclesSince >= Number(everyCycles), cyclesSince };
 }
 
 export interface Scorer { name: string; scale: 'pass-fail' | '0-4'; applies_to: '*' | string[] }
 
 /** `.agents/scorers/*.md` that apply to a step (by its id, its skill's name, or `*`); done-conditions always (0-4) even without its file. */
-export function scorersFor(root: string, id: string): Scorer[] {
+export function scorersFor(id: string): Scorer[] {
   const ids = [id, skillOf(id)];
-  const dir = join(root, '.agents', 'scorers');
+  const dir = scorersDir();
   const out: Scorer[] = [];
   for (const f of existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.md')) : []) {
     let fm: any;
@@ -275,25 +275,25 @@ export function hardFacts(run: LedgerRun, cr?: CR, required: string[] = []): { s
   return { score: Math.min(...facts.map(([s]) => s)), facts: facts.map(([, f]) => f) };
 }
 
-/** The installed file a step id names, relative to the root; the conventional path when the pack cannot say. */
-function stepFile(root: string, id: string): string {
-  const step = findStep(readSkills(join(root, '.agents', 'skills')), id);
-  return step ? relative(root, step.file).replaceAll('\\', '/') : `.agents/skills/${id}`;
+/** The file a step id names in the CLI's own pack; the id when the pack cannot say. */
+function stepFile(id: string): string {
+  const step = findStep(readSkills(skillsDir()), id);
+  return step ? step.file.replaceAll('\\', '/') : id;
 }
 
-/** What learn/judge needs for one run: the scorers that apply, evidence refs, and the cap. */
+/** What a scoring run needs for one run: the scorers that apply, evidence refs, and the cap. */
 export async function plan(run: LedgerRun, o: { root: string; binding: Binding; forge?: Forge }) {
   let cr: CR | undefined;
   if (run.cr && o.forge) try { cr = await o.forge.view(run.cr); } catch { /* the cap then misses check facts */ }
   const uri = o.binding.traces?.uri;
   return {
     run,
-    scorers: scorersFor(o.root, run.skill),
+    scorers: scorersFor(run.skill),
     evidence: {
       ...(run.ticket ? { ticket: run.ticket } : {}),
       ...(run.cr ? { cr: cr?.url ?? run.cr, diff: `agentic-sdlc forge diff ${run.cr}` } : {}),
       ...(run.trace && uri ? { trace: uri.replaceAll('{run_id}', run.trace) } : {}),
-      skill: `${stepFile(o.root, run.skill)} at skillHash ${run.skillHash}`,
+      skill: `${stepFile(run.skill)} at skillHash ${run.skillHash}`,
     },
     cap: hardFacts(run, cr, o.binding.forge?.required_checks ?? []),
   };
@@ -326,7 +326,7 @@ export interface Measure<T = number> { value: T | null; why?: string }
 /**
  * Change failures in the last `days` against changes shipped (references/architecture.md 6.8).
  * A change is a ticket at Done with Shipped on the last environment, dated by its last board write.
- * A failure is a P0 bug or Signal opened in the window, or a `signal:deploy` Signal (a failed deploy);
+ * A failure is a P0 bug (field `kind` bug) opened in the window, or a ticket whose field `source` is `deploy` (a failed deploy);
  * a rollback opens no ticket of its own, so it counts only through the Signal that explains it.
  */
 export function changeFailures(items: Item[], b: Binding, days: number, now: number) {
@@ -334,8 +334,7 @@ export function changeFailures(items: Item[], b: Binding, days: number, now: num
   const inWin = (t?: string) => t !== undefined && Date.parse(t) >= from && Date.parse(t) <= now;
   const last = b.product.environments.at(-1);
   const changes = items.filter((x) => x.status === 'Done' && x.fields.shipped === `On ${last}` && inWin(x.updatedAt));
-  const failures = items.filter((x) => inWin(x.createdAt) && (x.labels.includes('signal:deploy')
-    || (x.fields.priority === 'P0' && (x.labels.includes(b.board.labels?.bug ?? 'bug') || x.labels.some((l) => l.startsWith('signal:'))))));
+  const failures = items.filter((x) => inWin(x.createdAt) && (x.fields.source === 'deploy' || (x.fields.priority === 'P0' && x.fields.kind === 'bug'));
   return { changes, failures, rate: changes.length ? failures.length / changes.length : null };
 }
 
@@ -363,7 +362,7 @@ export async function writeHeartbeat(o: {
 }) {
   const { b } = o;
   const ticket = b.heartbeat.ticket;
-  const pack = readSkills(join(o.root, '.agents', 'skills'));
+  const pack = readSkills(skillsDir());
   const runs = (o.report?.runs ?? []).map((r) => {
     const step = r.skill ? findStep(pack, r.skill) : undefined;
     const tier = r.tier || step?.tier;

@@ -267,8 +267,10 @@ export const cli: PortCli = async (argv, ctx) => {
         ['board.list', () => board.list()],
         ['forge.list', () => createForge({ ...c, options: binding.forge.options }).list({ checks: true, limit: 1 })],
         ['vcs.head', () => createVcs({ ...c, options: binding.vcs.options ?? {} }).head()],
-        // ponytail: the board port cannot list labels, so a label is probed by reading its tickets; add Board.labels() to tell a missing label from an empty one
-        ...labelNames(binding).map((l): [string, () => Promise<unknown>] => [`label ${l}`, () => board.list({ label: l, state: 'all' })]),
+        ...labelNames(binding).map((l): [string, () => Promise<unknown>] => [`label ${l}`, async () => {
+          if (!board.labels) return board.list({ label: l, state: 'all' });
+          if (!(await board.labels()).some((x) => x.toLowerCase() === l.toLowerCase())) throw new Error(`the board has no label '${l}': run board bootstrap`);
+        }]),
         ['heartbeat ticket', () => board.get(String(binding.heartbeat.ticket))],
       ];
       let bad = 0;

@@ -10,13 +10,15 @@ import { median } from './ledger.ts';
 import type { Exec } from './exec.ts';
 import type { AdapterContext, Binding, Board, Forge, PortCli, Vcs } from './ports.ts';
 import { ownersFor } from './ports.ts';
-import { findStep, readSkills } from './skills.ts';
+import { findStep, readSkills, skillsDir } from './skills.ts';
 
 /** The step the bench replays. */
-export const BENCH_STEP = 'build';
-/** Its file in a tree's installed pack; the copied-install path when the pack cannot say. */
-export const benchStepFile = (root: string): string =>
-  findStep(readSkills(join(root, '.agents', 'skills')), BENCH_STEP)?.file ?? join(root, '.agents/skills/sdlc-build/SKILL.md');
+export const BENCH_STEP = 'build/build';
+/** Its file in the CLI's own pack, or in a candidate factory's `skills/` (a tree of this package). */
+export const benchStepFile = (factoryTree?: string): string => {
+  const dir = factoryTree ? join(factoryTree, 'skills') : skillsDir();
+  return findStep(readSkills(dir), BENCH_STEP)?.file ?? join(dir, 'build', 'steps', 'build.md');
+};
 
 export interface BenchCase {
   id: string; ticket: string; title: string; spec: string; baseSha: string; headSha: string; oracleTests: string[];
@@ -207,7 +209,7 @@ export async function runBench(
   try {
     const binding = factory ? loadBinding(factory.workdir) : o.binding;
     if (cases[0]) command(binding, cases[0], '<scratch>', '<workdir>'); // a missing agent_command fails before any case starts
-    const skillPath = benchStepFile(factory?.workdir ?? o.root);
+    const skillPath = benchStepFile(factory?.workdir);
     const isProof = rule(binding, 'proof_pattern', PROOF_FILE);
     const isConfig = rule(binding, 'verify_config_pattern', VERIFY_CONFIG);
     const scratch = mkdtempSync(join(tmpdir(), 'agentic-bench-prompts-'));
