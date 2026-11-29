@@ -49,7 +49,6 @@ const TOOLS: Record<string, Spec> = {
   forge_label: S('forge', 'label', ['n', 'op', 'label'], {}, 'Add or remove a label on a change request (op: add|remove). Refuses to add forge.approval_label: only the owner approves.'),
   forge_release: S('forge', 'release', ['version'], { target: 'string' }, 'Create a GitHub Release: the tag (vcs.tag_prefix + version) is made on the target branch. Returns tag, url, id.', ['target']),
   forge_deployments: S('forge', 'deployments', [], { env: 'string', limit: 'integer' }, 'GitHub deployments of an environment, newest first, each with its latest status: id, sha, ref, state, createdAt, url.', ['env']),
-  forge_cut: S('forge', 'cut', ['revision', 'version'], {}, 'Ask the release workflow to cut a release line.'),
   forge_approvals: S('forge', 'approvals', ['n'], {}, 'Reviews of a change request: user, state, sha.'),
   forge_comment: S('forge', 'comment', ['n'], { kind: 'string', ref: 'string' }, 'Comment on a change request; kind stamps the marker first line (ref is its value).', [], true),
   forge_comments: S('forge', 'comments', ['n'], { last: 'integer', marker: 'string', kind: 'string', ref: 'string', author: 'strings', trusted: 'boolean' }, 'Read change request comments, newest first; kind (with ref) filters by marker; trusted keeps the binding bots and owners.'),

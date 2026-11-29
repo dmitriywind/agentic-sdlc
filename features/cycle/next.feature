@@ -162,6 +162,14 @@ Feature: The router asks the CLI what to do next and has the cycle write the hea
       When the prs task for the branch "feature/none" asks what is next
       Then there is no work
 
+    Scenario: An event task never releases a hold: the hourly cycle does
+      Given these tickets:
+        | id | status | labels      |
+        | 7  | Ready  | needs-human |
+      And the owner replied to the ask on "7"
+      When the issues task asks what is next
+      Then the holds to release are ""
+
     Scenario: The releases task gets the production steward
       When the releases task asks what is next
       Then the work is:

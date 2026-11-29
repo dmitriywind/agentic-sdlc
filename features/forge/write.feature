@@ -1,4 +1,4 @@
-# Source: src/forge/github.ts "open", "ready", "draft", "sync", "merge", "close", "label", "release", "cut", "comment"; references/architecture.md section 3.2
+# Source: src/forge/github.ts "open", "ready", "draft", "sync", "merge", "close", "label", "release", "comment"; references/architecture.md section 3.2
 @cli:forge
 Feature: The github forge changes a CR through gh
   Opening, readying, drafting and syncing a CR go through gh or its REST route. A repo that cannot hold draft pull
@@ -16,18 +16,6 @@ Feature: The github forge changes a CR through gh
       When the forge opens a draft CR from the branch "b" titled "T" with the body "Closes 1"
       Then the forge reads "draft" as "true"
       And a call includes "-X POST repos/o/r/issues/1/labels"
-
-  Rule: A release is requested from the release workflow
-
-    Scenario: The cut returns the run newer than any before it
-      Given gh lists the release runs, call by call:
-        | runs        |
-        | 10 old      |
-        | 11 new, 10 old |
-      When the forge cuts the revision "abc" as the version "1.2.0"
-      Then the forge reads "run" as "11"
-      And the forge reads "url" as "new"
-      And a call includes "workflow run agentic-sdlc-release.yml -f revision=abc -f version=1.2.0"
 
   Rule: A merge is a REST squash of the head that was checked
 

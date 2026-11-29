@@ -54,6 +54,23 @@ Feature: A binding is validated before anything runs
         | paths.factory              | [".agents/**"]                     |
         | commands.proofs_on_base    | "npm test {files}"                 |
         | product.delivery           | "continuous"                       |
+        | forge.ci_workflow          | "CI"                               |
+        | paths.no_proof             | ["docs/**"]                        |
+
+  Rule: A bot that is also a product owner is refused
+
+    Scenario: The owner's approval must come from a person
+      Given the binding value "owners.bots" is '["a"]'
+      When the binding is validated
+      Then the problems mention "owners.bots lists 'a' (forge), which is also a product owner"
+
+  Rule: An empty list of required checks is a warning
+
+    Scenario: forge land merges nothing without checks
+      Given the binding value "forge.required_checks" is '[]'
+      When the binding is validated
+      Then validation finds no problems
+      And the warnings mention "forge.required_checks is empty"
 
   Rule: The product's own CI checks may stay unresolved until setup names them
 

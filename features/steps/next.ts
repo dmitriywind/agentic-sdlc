@@ -75,7 +75,7 @@ Then('the cycle is idle', (w) => assert.equal(w.state.next.idle, true, JSON.stri
 Then('there is no work', (w) => assert.deepEqual([...w.state.next.work, ...w.state.next.later], []));
 Then('the work is:', (w, t: DataTable) => assert.deepEqual(rows(w.state.next.work), want(t), JSON.stringify(w.state.next)));
 Then('the later work is:', (w, t: DataTable) => assert.deepEqual(rows(w.state.next.later), want(t)));
-Then('the holds to release are {string}', (w, ids: string) => assert.deepEqual(w.state.next.holds, ids.split(',').map((x) => x.trim())));
+Then('the holds to release are {string}', (w, ids: string) => assert.deepEqual(w.state.next.holds, ids.split(',').map((x) => x.trim()).filter(Boolean)));
 
 const hbComments = (w: World) => (load(w).comments['1'] ?? []) as { body: string }[];
 Then('the heartbeat posted is a cycle heartbeat whose run {string} has the tier {string}', (w, id: string, tier: string) => {

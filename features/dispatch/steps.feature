@@ -48,6 +48,10 @@ Feature: Dispatch takes step ids and finds the step's overrides
         | steward/staging    |
         | steward/production |
 
+    Scenario: steward/pr works on a CR, so it needs one
+      When dispatch runs "steward/pr"
+      Then the exit code is 2
+
     Scenario: Any other step with neither is a usage error
       When dispatch runs "build/build"
       Then the exit code is 2

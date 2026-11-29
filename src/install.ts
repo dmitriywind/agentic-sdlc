@@ -75,7 +75,7 @@ function init(root: string, argv: string[], log: string[]) {
     const paths = doc.get('paths') as any; // eslint-disable-line @typescript-eslint/no-explicit-any
     for (const it of [...(paths?.items ?? [])]) {
       const k = String(it.key?.value ?? it.key), v = it.value?.toJSON?.() ?? it.value?.value;
-      if (['factory', 'lane_areas', 'no_proof', 'importance_doc'].includes(k)) continue;
+      if (['lane_areas', 'no_proof', 'importance_doc'].includes(k)) continue;
       const kept = [v].flat().filter((f: unknown) => typeof f === 'string' && existsSync(join(root, f)));
       if (!kept.length) paths.delete(k);
       else if (Array.isArray(v) && kept.length < v.length) paths.set(k, kept);
@@ -220,7 +220,7 @@ export const OWNER_TODOS = [
 export function pathWarnings(root: string, b: Binding): string[] {
   const paths = ((b as any)?.paths ?? {}) as Record<string, unknown>; // eslint-disable-line @typescript-eslint/no-explicit-any
   return Object.entries(paths)
-    .filter(([k, v]) => !['factory', 'lane_areas', 'no_proof'].includes(k) && typeof v === 'string' && v && !existsSync(join(root, v)))
+    .filter(([k, v]) => !['lane_areas', 'no_proof'].includes(k) && typeof v === 'string' && v && !existsSync(join(root, v)))
     .map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
 }
 

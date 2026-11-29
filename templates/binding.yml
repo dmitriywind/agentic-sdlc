@@ -21,7 +21,6 @@ forge:
   human_approval: full-lane # full-lane | always | never
   approval_label: approved # the label the owner applies to approve a CR head
   required_checks: "unresolved: the product CI checks the trunk ruleset requires"
-  ci_workflow: "unresolved: the name of the CI workflow that runs on a trunk push (delete the key when none does)"
 
 vcs:
   adapter: git
@@ -56,7 +55,6 @@ paths: # init keeps only the file keys whose file exists
   pr_template: .github/pull_request_template.md
   sources_before_question: [docs/narrative.md, GLOSSARY.md]
   lane_areas: [] # paths that force the Full lane
-  no_proof: ["docs/**", "*.md"]
 
 sizes: [XS, S, M, L, XL]
 ready_size_limit: M

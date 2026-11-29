@@ -146,6 +146,43 @@ Feature: forge queue gives every open CR its one next action
       When the queue is read
       Then the queue row of the CR "5" is held "true" and released "false"
 
+  Rule: Only a product owner's label counts, never a bot's or a stranger's
+
+    Scenario Outline: A label from the wrong account does not release the hold
+      Given the approval class of every CR is "product-full", owned by "po"
+      And the ticket "12" is held
+      And these CRs are open:
+        | n | cr    | checks     | comments                 |
+        | 5 | ready | ci=success | bot: pass for h1, 1m ago |
+      And the label "approved" was applied by "<actor>" 2 minutes ago on the CR "5"
+      When the queue is read
+      Then the queue row of the CR "5" is held "true" and released "<released>"
+
+      Examples:
+        | actor   | released | why                                  |
+        | po      | true     | the product owner                    |
+        | bot     | false    | the factory's own account            |
+        | mallory | false    | not an owner                         |
+
+  Rule: An owner's rework label after the ask releases the hold
+
+    Scenario Outline: Send back labels the CR for rework, and the hold is released so the ticket routes to build/feedback
+      Given the approval class of every CR is "product-full", owned by "po"
+      And the ticket "12" is held since 10 minutes ago
+      And these CRs are open:
+        | n | cr                | checks     | comments                 |
+        | 5 | ready, labeled rework | ci=success | bot: pass for h1, 1m ago |
+      And the label "rework" was applied by "<actor>" <ago> minutes ago on the CR "5"
+      When the queue is read
+      Then the queue row of the CR "5" is held "true" and released "<released>"
+
+      Examples:
+        | actor   | ago | released | why                                  |
+        | po      | 2   | true     | the owner, after the ask             |
+        | po      | 20  | false    | before the ask: it answers another   |
+        | bot     | 2   | false    | not the owner                        |
+        | mallory | 2   | false    | not an owner                         |
+
   Rule: A row counts the reworks and says since when its state holds
 
     Scenario: Reworks count trusted fail verdicts and notes, since is the later of the push and the last trusted comment

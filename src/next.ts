@@ -134,7 +134,7 @@ export async function next(d: NextDeps): Promise<NextResult> {
       const ticket = async (id: string) => items.find((i) => i.id === id) ?? board.get(id);
       rows = (await read('forge queue', () => queue(port, b, d.classOf ?? (async () => ({ class: 'guardrail', who: [] })), now,
         async (id) => !(b.board.done_statuses ?? []).includes((await ticket(id)).status),
-        async (id) => !!human && (await ticket(id)).labels.includes(human)))) ?? [];
+        async (id) => (!!human && (await ticket(id)).labels.includes(human)) && (holds.find((h) => h.id === id)?.askedAt ?? true)))) ?? [];
       for (const r of rows) if (r.release && r.ticket) released.add(r.ticket);
     }
   }
@@ -230,7 +230,8 @@ export async function next(d: NextDeps): Promise<NextResult> {
   // The prs task keeps only the CR of its head branch and that CR's ticket; the groups' `scope` keeps the other tasks to theirs.
   const mine = (w: Work) => scope !== 'prs' || (!!subject && (w.cr === subject.n || (!!w.ticket && subject.closes.includes(w.ticket))));
   for (const w of guarded.filter(mine)) (navigator.has(w.step) || work.filter((x) => !navigator.has(x.step)).length < cap ? work : later).push(w);
-  const release = [...released].filter((id) => !scope || scope === 'issues' || (scope === 'prs' && !!subject?.closes.includes(id)));
+  // The holds to release belong to the cycle alone: an event task sees its own subject, and a release is not its to make.
+  const release = scope ? [] : [...released];
   return { idle: !work.length && !later.length && !release.length && !errors.length, holds: release, work, later, errors, ...(exhausted ? { budget: 'exhausted' as const } : {}) };
 }
 
