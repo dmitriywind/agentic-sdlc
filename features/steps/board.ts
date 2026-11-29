@@ -138,7 +138,7 @@ Given('the repo has these issues:', (w, t: DataTable) => {
     ...(r['pull request'] ? { pull_request: {} } : {}),
     ...(r.state ? { state: r.state, closed_at: r['closed at'] } : {}),
     ...(r.title ? { title: r.title } : {}),
-    ...(r['state line'] ? { body: stateLine(r['state line'], r.since || undefined) } : {}),
+    ...(r['state line'] ? { body: stateLine(r['state line'], r.since || undefined) + (r['text after'] ? `\n${r['text after']}` : '') } : {}),
     ...(r['state reason'] ? { state_reason: r['state reason'] } : {}),
     ...(r.assignee ? { assignees: [{ login: r.assignee }] } : {}),
     ...(r.milestone ? { milestone: { title: r.milestone } } : {}),
@@ -338,3 +338,4 @@ Then('the page names the repo {string} and the environments {string}', (w, repo:
 Then('the page maps the shipped value {string} to the environment {string}', (w, value: string, env: string) => { const c = cfgOf(w); assert.equal(c.envs[c.ship[value]], env); });
 Then('the page holds no {string}', (w, text: string) => assert.ok(!pageOf(w).html.includes(text)));
 Then('the issue {int} has the milestone {string}', (w, n: number, title: string) => assert.equal(issueOf(w, n).milestone?.title, title));
+Then('the issue {int} has exactly one state line', (w, n: number) => assert.equal((issueOf(w, n).body.match(/agentic-sdlc:state/g) ?? []).length, 1));

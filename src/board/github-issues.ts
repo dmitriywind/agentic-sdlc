@@ -4,7 +4,7 @@
 // event wakes no task). Labels carry only intake and human actions (signal, idea, needs-you, rework, release).
 // Read precedence: closed completed -> Done, closed not_planned -> Cancelled; open with a state line -> its status;
 // open without one: label signal -> Signals, label idea -> Ideas, else Backlog. The release issues and the heartbeat
-// ticket are off the board.
+// ticket are off the board's list (a release issue is still read, moved and closed by its number).
 import type { AdapterContext, Board, Comment, Item, LogicalField, Milestone } from '../ports.ts';
 import { MovedError } from '../ports.ts';
 import { ghRetry } from '../exec.ts';
@@ -13,13 +13,13 @@ const LOGICAL: LogicalField[] = ['size', 'priority', 'lane', 'shipped', 'release
 const PAGE = 100;
 export const HEARTBEAT = { title: 'agentic-sdlc heartbeat', body: 'agentic-sdlc heartbeat comments. Not a ticket.' };
 
-const STATE = /\n*<!-- agentic-sdlc:state (\{.*\}) -->[ \t\r\n]*$/;
+const STATE = /\n*<!-- agentic-sdlc:state (\{.*?\}) -->[ \t]*/g;
 type State = Record<string, string>;
 const parseState = (body?: string): State | undefined => {
-  const m = STATE.exec(body ?? '');
+  const m = [...(body ?? '').matchAll(STATE)].pop(); // the last state line, anywhere in the body
   try { return m ? JSON.parse(m[1]) : undefined; } catch { return undefined; }
 };
-const stripState = (body?: string) => (body ?? '').replace(STATE, '');
+const stripState = (body?: string) => (body ?? '').replace(STATE, '').replace(/\s+$/, '');
 const withState = (body: string | undefined, st: State) => `${stripState(body)}\n\n<!-- agentic-sdlc:state ${JSON.stringify(st)} -->`;
 
 export function createGithubIssuesBoard(ctx: AdapterContext): Board {
@@ -45,9 +45,12 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
   const has = (i: any, label: string) => names(i).some((l) => l.toLowerCase() === label);
   const heartbeat = (i: any) => String(i.number) === String(ctx.binding?.heartbeat?.ticket) || i.title === HEARTBEAT.title;
   const boarded = (i: any) => !i.pull_request && !has(i, releaseLabel) && !heartbeat(i);
+  const done = ctx.binding?.board?.done_statuses ?? ['Done', 'Cancelled'];
+  // An open issue ignores a done status in its state line (it was reopened).
+  const openStatus = (i: any) => { const s = parseState(i.body)?.status; return s && !done.includes(s) ? s : undefined; };
   const statusOf = (i: any): string =>
     i.state === 'closed' ? (i.state_reason === 'not_planned' ? 'Cancelled' : 'Done')
-      : parseState(i.body)?.status ?? (has(i, signalLabel) ? 'Signals' : has(i, ideaLabel) ? 'Ideas' : 'Backlog');
+      : openStatus(i) ?? (has(i, signalLabel) ? 'Signals' : has(i, ideaLabel) ? 'Ideas' : 'Backlog');
   const toItem = (i: any, withBody = true): Item => {
     const st = parseState(i.body) ?? {}, status = statusOf(i);
     const fields: Item['fields'] = {};
@@ -74,7 +77,8 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
   };
   const get = async (id: string): Promise<Item> => {
     const raw = await issue(id);
-    if (!boarded(raw)) throw new Error(`#${id} is not on the board`);
+    // A release issue is read here (ship/cut reads, moves and closes it); it is only kept out of the plain list.
+    if (raw.pull_request || heartbeat(raw)) throw new Error(`#${id} is not on the board`);
     const out = toItem(raw);
     try {
       out.children = (await all(`issues/${id}/sub_issues`)).map((s) => String(s.number));

@@ -194,3 +194,40 @@ Feature: The github-issues board
       Then the repo has the milestones exactly "M2"
       When the factory deletes the milestone "M9"
       Then the verb fails matching "no milestone"
+
+  Rule: A release issue is read, moved and closed by its number, a reopened issue is not Done, and the state line may sit anywhere
+
+    Scenario: A release issue can be read and closed as completed and as not planned
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | labels  |
+        | 5      | release |
+        | 6      | release |
+      When the factory gets the ticket "5"
+      Then the returned ticket has the status "Backlog"
+      When the factory closes the ticket "5" as "completed"
+      Then the returned ticket has the status "Done"
+      When the factory closes the ticket "6" as "not_planned"
+      Then the returned ticket has the status "Cancelled"
+
+    Scenario: A reopened issue ignores the done status left in its state line
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | labels | state line  |
+        | 7      |        | status=Done |
+        | 8      | idea   | status=Cancelled |
+      When the factory gets the ticket "7"
+      Then the returned ticket has the status "Backlog"
+      When the factory gets the ticket "8"
+      Then the returned ticket has the status "Ideas"
+
+    Scenario: Text after the state line keeps the status, and a write leaves one state line at the end
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | state line   | text after |
+        | 7      | status=Ready | edited by hand |
+      When the factory gets the ticket "7"
+      Then the returned ticket has the status "Ready"
+      When the factory moves the ticket "7" to "In progress" only from "Ready"
+      Then the issue 7 has the state "status=In progress"
+      And the issue 7 has exactly one state line
