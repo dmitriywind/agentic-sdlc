@@ -76,6 +76,21 @@ Feature: Init installs the factory
       Then the installed file ".agents/binding.yml" sets "board.options.repo" to "acme/shop"
       And the installed file ".agents/binding.yml" sets "forge.options.repo" to "acme/shop"
 
+  Rule: Init installs the release line files that the binding's delivery needs
+
+    Scenario Outline: The release-lines ruleset and workflow follow the binding's delivery
+      Given the package file "templates/gates/github/ruleset.release.json" holds "{}"
+      And the package file "templates/gates/github/agentic-sdlc-release.yml" holds "on: workflow_dispatch\n"
+      And the project has the file ".agents/binding.yml" holding "version: 2\nboard: { adapter: github }\nforge: { adapter: github }\nvcs: { adapter: git }\nproduct: { delivery: <delivery> }\n"
+      When I run the install command "init"
+      Then the installed file ".github/rulesets/release.json" <state>
+      And the installed file ".github/workflows/agentic-sdlc-release.yml" <state>
+
+      Examples:
+        | delivery     | state   |
+        | release-line | exists  |
+        | continuous   | is absent |
+
   Rule: Init writes the binding's commands into the verify workflow
 
     Scenario: The verify workflow runs the commands of the binding
@@ -89,7 +104,7 @@ Feature: Init installs the factory
 
     Scenario: The skill folders, names and links follow sdlc-<name>, and the loader reads the pack
       When I run the install command "init"
-      Then the installed folder ".agents/skills" holds exactly "sdlc, sdlc-build, sdlc-escalate, sdlc-learn, sdlc-plan, sdlc-review"
+      Then the installed folder ".agents/skills" holds exactly "sdlc, sdlc-build, sdlc-escalate, sdlc-learn, sdlc-plan, sdlc-review, sdlc-ship"
       And the installed file ".agents/skills/sdlc-plan/SKILL.md" matches "^name: sdlc-plan$"
       And the installed file ".agents/skills/sdlc-plan/SKILL.md" contains "(../sdlc/references/contract.md)"
       And the installed file ".agents/skills/sdlc-plan/steps/shape.md" contains "(../../sdlc-escalate/SKILL.md)"

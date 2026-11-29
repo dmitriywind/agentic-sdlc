@@ -7,7 +7,7 @@ metadata:
 
 # SDLC
 
-Five skills, one per phase. A skill's steps are the units that run: `dispatch <skill>/<step>`, or
+Six skills, one per phase. A skill's steps are the units that run: `dispatch <skill>/<step>`, or
 `dispatch <skill>` for a one-step skill. Every step follows the [contract](references/contract.md).
 Statuses and Shipped: [statuses.md](references/statuses.md). Fields, lanes, sub-issues:
 [board.md](references/board.md).
@@ -17,6 +17,7 @@ Statuses and Shipped: [statuses.md](references/statuses.md). Fields, lanes, sub-
 | `plan` | Signals, Ideas, Backlog to Ready | `triage`, `groom`, `shape` |
 | `build` | Ready to In review | one |
 | `review` | In review to merged, or sent back | `review`, `verify` |
+| `ship` | the release line (`product.delivery: release-line` only) | one |
 | `learn` | the learning loop (`learning.enabled` only) | `judge`, `improve` |
 | `escalate` | any status: classify, ask, hold | one, run inside the calling step |
 

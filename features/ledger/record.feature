@@ -64,7 +64,7 @@ Feature: Planning and recording the scores of a run
 
     Background:
       Given a scorer "redundant-tests" on the scale "pass-fail" that applies to "build"
-      And a scorer "learn-only" on the scale "0-4" that applies to "learn"
+      And a scorer "release-only" on the scale "0-4" that applies to "ship"
 
     Scenario: A score above the cap is lowered to the cap, and the facts are kept
       Given a heartbeat by "local" at "2026-11-08T00:00:00Z" with these runs:

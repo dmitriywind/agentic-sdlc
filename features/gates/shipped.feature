@@ -13,7 +13,7 @@ Feature: Gate shipped
         | 1  | Done    | Not shipped |                 |
         | 2  | Done    | Not shipped |                 |
         | 3  | Backlog | Not shipped |                 |
-        | 4  | Done    | On production | 2026.1        |
+        | 4  | Done    | In release  | 2026.1          |
       And these CRs are on the forge:
         | cr | closes | merge |
         | m1 | 1      | m1    |
@@ -26,7 +26,7 @@ Feature: Gate shipped
       Then the ticket "1" has Shipped "On staging"
       And the ticket "2" has Shipped "On staging"
       And the ticket "3" has Shipped "Not shipped"
-      And the ticket "4" has Shipped "On production"
+      And the ticket "4" has Shipped "In release"
 
     Scenario: A merge that is not in the deployed revision ships nothing
       Given the ancestry of the merges in the deployed revision is:
@@ -121,8 +121,9 @@ Feature: Gate shipped
 
   Rule: --version records the artifact version
 
-    Scenario: A deploy records its version on the ticket and tags it
+    Scenario: A continuous deploy records its version on the ticket and tags it
       Given the binding sets "product.environments" to the list "production"
+      And the binding sets "product.delivery" to "continuous"
       And these tickets are on the board:
         | id | status | shipped     |
         | 20 | Done   | Not shipped |
@@ -135,21 +136,54 @@ Feature: Gate shipped
       And the ticket "20" has Release Version "4.1.0"
       And the release tags are "v4.1.0"
 
-  Rule: A failed deploy opens one Signal
+  Rule: A failed deploy opens one Signal and, in the last environment, returns the tickets of the failed revision
 
-    Scenario: A failure in the last environment opens a held Signal and moves no ticket
+    Scenario: A failure in the last environment opens a held Signal and returns the cut tickets
       Given these tickets are on the board:
+        | id | status | shipped     | release_version |
+        | 1  | Done   | Not shipped |                 |
+        | 2  | Done   | In release  | 2026.1          |
+      And these CRs are on the forge:
+        | cr | closes | merge |
+        | m1 | 1      | m1    |
+        | m2 | 2      | m2    |
+      And every merge is an ancestor of the deployed revision
+      When the shipped gate runs for "production" with the result "failure" at the revision "sha1"
+      Then the gate result "changed" lists "2"
+      And the ticket "2" has Shipped "On staging"
+      And the ticket "2" has no Release Version
+      And the ticket "1" has Shipped "Not shipped"
+      And one Signal is opened with the labels "signal:deploy, needs-human"
+
+    Scenario: With one environment a failure returns the tickets to Not shipped
+      Given the binding sets "product.environments" to the list "production"
+      And these tickets are on the board:
         | id | status | shipped    | release_version |
-        | 1  | Done   | On staging | 2026.1          |
+        | 1  | Done   | In release | 1               |
       And these CRs are on the forge:
         | cr | closes | merge |
         | m1 | 1      | m1    |
       And every merge is an ancestor of the deployed revision
       When the shipped gate runs for "production" with the result "failure" at the revision "sha1"
-      Then the gate result "changed" lists ""
+      Then the ticket "1" has Shipped "Not shipped"
+
+    Scenario: Only the tickets whose merges are in the failed revision are reset
+      Given these tickets are on the board:
+        | id | status | shipped    | release_version |
+        | 1  | Done   | In release | 2026.11.1       |
+        | 2  | Done   | In release | 2026.11.2       |
+      And these CRs are on the forge:
+        | cr | closes | merge |
+        | a  | 1      | A     |
+        | b  | 2      | B     |
+      And the ancestry of the merges in the deployed revision is:
+        | merge | ancestor |
+        | A     | yes      |
+      When the shipped gate runs for "production" with the result "failure" at the revision "failed"
+      Then the gate result "changed" lists "1"
       And the ticket "1" has Shipped "On staging"
-      And the ticket "1" has Release Version "2026.1"
-      And one Signal is opened with the labels "signal:deploy, needs-human"
+      And the ticket "2" has Shipped "In release"
+      And the ticket "2" has Release Version "2026.11.2"
 
     Scenario: A re-run of the same failed deploy opens no second Signal, and the Signal carries the environment label
       Given the binding sets "board.env_labels" to the list "env:staging"

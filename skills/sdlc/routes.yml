@@ -11,6 +11,7 @@
 tickets:
   - { status: Ideas }                                                          # humans only
   - { status: Signals, step: plan/triage, group: triage }
+  - { status: Backlog, label: "{$board.labels.release}", step: ship, group: release }
   - { status: Backlog, children: all-closed, step: plan/groom, group: groom }  # it closes the initiative
   - { status: Backlog, children: some }                                        # an initiative is never shaped or built
   - { status: Backlog, priority: unset, step: plan/groom, group: groom }
@@ -21,6 +22,7 @@ tickets:
   - { status: In progress, step: build, group: in-progress }
   - { status: In review, cr: none, step: build, group: in-review }
   - { status: In review, cr: open, step: queue }
+  - { status: Done, priority: "{$priorities.0}", shipped: "On {$product.environments.-2}", no_open_title: "Release for P0 #{id}", step: ship, group: release }
   - { status: [Done, Cancelled] }                                              # gates write Shipped
 
 # CRs: what a `forge queue` action becomes, for a ticket at In review that is not held and for a CR with no ticket.
@@ -41,6 +43,7 @@ groups:
   - { name: judge, step: learn/judge, from: unscored-runs }
   - { name: learn, step: learn/improve, from: learning-due }
   - { name: triage, sort: [{ label: "signal:security" }, { label: "{$board.env_labels.-1}" }, oldest] }
+  - { name: release }
   - { name: handoff }
   - { name: in-review }
   - { name: in-progress }

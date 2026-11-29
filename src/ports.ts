@@ -103,6 +103,8 @@ export interface Forge {
   list(q?: { state?: 'open' | 'merged' | 'all'; limit?: number; since?: string; checks?: boolean }): Promise<CR[]>;
   /** Merged CRs whose body closes ticket `id`. Optional: without it, callers filter list({ state: 'merged' }). */
   closing?(id: string): Promise<CR[]>;
+  /** Asks the forge to cut a release line through its release workflow, which the Product owner approves. Optional. */
+  cut(revision: string, version: string): Promise<{ requested: true; run?: string; url?: string }>;
   ready(n: string): Promise<CR>;
   draft(n: string): Promise<CR>;
   sync(n: string): Promise<CR>;
@@ -153,6 +155,7 @@ export interface Vcs {
   changed(since?: string): Promise<string[]>;
   base(): Promise<{ sha: string }>;
   push(): Promise<{ ref: string; sha: string }>;
+  cut(rev: string, release: string): Promise<{ ref: string }>;
   tag(name: string, rev: string): Promise<void>;
   tags(prefix?: string): Promise<{ name: string; sha: string }[]>;
   checkoutTests(rev: string, paths: string[]): Promise<void>;
@@ -231,7 +234,7 @@ export interface Binding {
     options: Record<string, unknown>;
     statuses: string[];
     fields: Partial<Record<LogicalField, string>>;
-    labels: { human: string; bug: string; feature: string };
+    labels: { human: string; bug: string; feature: string; release?: string };
     env_labels: string[];
     done_statuses: string[];
     later_milestone?: string;
@@ -262,7 +265,9 @@ export interface Binding {
     trunk: string;
     change_pattern: string;
     factory_change_pattern: string;
+    release_prefix: string;
     tag_prefix: string;
+    version_scheme: 'calver' | 'semver';
   };
   /** Where runs write traces; must contain {run_id}. */
   traces?: { uri: string };
@@ -289,7 +294,8 @@ export interface Binding {
   parallel_agents: number;
   cycle: { max_implementations: number; min_ready: number; time_budget_minutes: number; failure_limit: number; dedupe_minutes?: number; max_rework?: number; land_wait_minutes?: number; max_tokens_per_ticket?: number };
   heartbeat: { ticket: string };
-  product: { environments: string[]; proofs: string[]; evidence?: ('sbom' | 'provenance' | 'signature')[]; slo?: { change_failure_rate_max: number; window_days: number } };
+  /** delivery: release-line (default) cuts release lines for the last environment; continuous ships every environment from the trunk. */
+  product: { environments: string[]; proofs: string[]; delivery?: 'release-line' | 'continuous'; evidence?: ('sbom' | 'provenance' | 'signature')[]; slo?: { change_failure_rate_max: number; window_days: number } };
   /** Per-step overrides of the one harness run (model, caps): the key is `<skill>/<step>`, else `<skill>`, else `default` is used (a one-step skill is named by the skill alone). */
   executors?: { default?: StageDef; [step: string]: StageDef | undefined };
   learning: {

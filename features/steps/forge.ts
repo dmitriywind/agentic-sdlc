@@ -1,7 +1,7 @@
 // The forge: the github adapter run in-process against a fake `gh` (a small model of a repo: pull requests, check runs,
 // statuses, comments, reviews), the forge CLI run in-process on it, and the flow verbs (next action, queue, land, report)
 // run against a fake forge port.
-// State on w.state: fg (the fake repo: pulls, labels, runs, statuses, suites, comments, reviews, listedUnder, ciRuns,
+// State on w.state: fg (the fake repo: pulls, labels, runs, statuses, suites, comments, reviews, listedUnder, ciRuns, runLists,
 // posts, execs, failure, noDraft, noAutoMerge, diff), result and error of the last verb (the keys board.ts reads too),
 // ff (the flow harness: crs, comments, open Signals, class, log, report, next, rows, land).
 import assert from 'node:assert/strict';
@@ -23,13 +23,13 @@ type Fake = {
   pulls: Any[]; labels: Record<string, Set<string>>;
   runs: Record<string, Any[]>; statuses: Record<string, Any[]>; suites: Record<string, string>;
   comments: Record<string, Any[]>; reviews: Record<string, Any[]>; listedUnder: Record<string, number[]>;
-  ciRuns: Any[];
+  ciRuns: Any[]; runLists: Any[][]; runListCalls: number;
   posts: { path: string; input?: Any }[]; execs: { args: string[]; token?: string; input?: string }[];
   failure?: { times: number; message: string; done: number };
   noDraft: boolean; noAutoMerge: boolean;
 };
 const fake = (w: World): Fake => (w.state.fg ??= {
-  pulls: [], labels: {}, runs: {}, statuses: {}, suites: {}, comments: {}, reviews: {}, listedUnder: {}, ciRuns: [], posts: [], execs: [], noDraft: false, noAutoMerge: false,
+  pulls: [], labels: {}, runs: {}, statuses: {}, suites: {}, comments: {}, reviews: {}, listedUnder: {}, ciRuns: [], runLists: [], runListCalls: 0, posts: [], execs: [], noDraft: false, noAutoMerge: false,
 } as Fake);
 
 const DRAFT_ERR = 'gh: Draft pull requests are not supported in this repository. (HTTP 422)';
@@ -58,6 +58,7 @@ function route(w: World, g: Fake, args: string[], input?: string): string {
       if (!hit) throw new Error('gh: HTTP 404: Not Found');
       return JSON.stringify(hit);
     }
+    if (args.includes('--workflow')) return JSON.stringify(g.runLists[Math.min(g.runListCalls++, g.runLists.length - 1)] ?? []);
     return JSON.stringify(g.ciRuns);
   }
   const path = args.find((a) => a.startsWith('repos/')) ?? '';
@@ -181,6 +182,10 @@ Given('the commit {string} is listed under the pull requests {string}', (w, sha:
   });
 });
 
+Given('gh lists the release runs, call by call:', (w, t: DataTable) => {
+  fake(w).runLists = t.hashes().map((r) => csv(r.runs).map((e) => { const [id, url] = e.split(/\s+/); return { databaseId: Number(id), url }; }));
+});
+
 // ---- When: one forge verb ----
 When('the forge opens a draft CR from the branch {string} titled {string} with the body {string}', (w, source: string, title: string, body: string) => attempt(w, (f) => f.open({ source, title, body, draft: true })));
 When('the forge runs {word} on {string}', (w, verb: string, arg: string) => attempt(w, (f) => {
@@ -188,6 +193,7 @@ When('the forge runs {word} on {string}', (w, verb: string, arg: string) => atte
   if (verb === 'viewBySha') return f.viewBySha(arg);
   return (f as Any)[verb](arg);
 }));
+When('the forge cuts the revision {string} as the version {string}', (w, rev: string, version: string) => attempt(w, (f) => f.cut(rev, version)));
 When('the forge CLI runs {string}', async (w, line: string) => {
   const ctx = forgeCtx(w);
   // A file the scenario wrote is named relative to the project: the in-process CLI runs elsewhere.

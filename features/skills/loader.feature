@@ -12,7 +12,7 @@ Feature: The skill loader and the pack check catch a broken pack
       And the pack file "plan/steps/shape.md" is removed
       When the pack is read
       Then the pack has an error mentioning "step shape has no file steps/shape.md"
-      And the steps are "build, escalate, learn/judge, learn/improve, plan/triage, plan/groom, review/review, review/verify, sdlc"
+      And the steps are "build, escalate, learn/judge, learn/improve, plan/triage, plan/groom, review/review, review/verify, sdlc, ship"
 
     Scenario: A file in steps/ that the frontmatter does not declare is an error
       Given a skills folder holding the standard fixture pack

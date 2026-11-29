@@ -23,7 +23,7 @@ const item = (id: string, status: string, labels: string[] = [], fields: Record<
 Given('a cycle on the local board', (w) => {
   w.binding({
     owners: { product: 'po', factory: 'fo', bots: ['bot'] }, heartbeat: { ticket: '1' }, parallel_agents: 3,
-    board: { labels: { human: 'needs-human', bug: 'bug', feature: 'feature' }, done_statuses: ['Done', 'Cancelled'], env_labels: ['env:staging', 'env:production'] },
+    board: { labels: { human: 'needs-human', bug: 'bug', feature: 'feature', release: 'release' }, done_statuses: ['Done', 'Cancelled'], env_labels: ['env:staging', 'env:production'] },
     priorities: ['P0', 'High', 'Default', 'Low'], cycle: { max_implementations: 1, min_ready: 2, failure_limit: 2 },
     models: { fast: 'f', balanced: 'b', deep: 'd' }, product: { environments: ['staging', 'production'] }, forge: { required_checks: ['ci'] },
   });

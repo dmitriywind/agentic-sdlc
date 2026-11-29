@@ -16,6 +16,7 @@ CLI for anything on the forge. A key whose source says nothing stays `unresolved
 | `forge.ci_workflow` | the `name:` of the CI workflow file that runs on a push to the trunk | delete the key when no workflow runs on a trunk push |
 | `forge.deploy_workflows` | the `name:` of the workflow that deploys or publishes the first environment, then the last | `[]` when nothing deploys |
 | `product.environments` | the environment names those deploy workflows use, in order; a library: where it publishes | keep the template's |
+| `product.delivery` | `continuous` unless the project releases from a release line the owner approves | `continuous` |
 | `paths.*` file keys | the file at that path, or the project's file that does that job (contributing guide as review checklist, testing guide as test standard) | delete the key |
 | `paths.lane_areas` | folders for authentication, payments, secrets or data migration, when the project has them | `[]` |
 

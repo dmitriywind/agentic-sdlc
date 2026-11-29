@@ -56,16 +56,25 @@ Feature: Doctor checks what the gates rely on
       When doctor checks the issue fields
       Then doctor line 1 matches "^info board field_ids: not checked in a Claude cloud session"
 
-  Rule: The delivery workflow must name the trunk of the binding
+  Rule: The delivery workflow must name the trunk and the delivery of the binding
 
     Background:
       Given the binding sets "vcs.trunk" to "main"
+      And the binding sets "vcs.release_prefix" to "release/"
 
     Scenario: An env.TRUNK that is not vcs.trunk fails
       Given the delivery workflow pushes on the branches "main" and sets the env:
         | TRUNK | develop |
       When doctor checks the delivery workflow
       Then doctor line 1 matches "^fail delivery workflow: env\.TRUNK"
+
+    Scenario: An env.DELIVERY that is not product.delivery fails
+      Given the delivery workflow pushes on the branches "main" and sets the env:
+        | TRUNK    | main       |
+        | DELIVERY | continuous |
+      And the binding has no "product.delivery"
+      When doctor checks the delivery workflow
+      Then doctor line 1 matches "^fail delivery workflow: env\.DELIVERY"
 
   Rule: An installed workflow action should be pinned to a commit SHA
 

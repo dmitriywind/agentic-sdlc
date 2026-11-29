@@ -31,7 +31,7 @@ The CLI the skills call as `agentic-sdlc <group> <verb>` is `.agents/bin/agentic
 
 ## Roles
 
-- **Product owner** (`owners.product`): the product, its narrative, priorities, P0, the
+- **Product owner** (`owners.product`): the product, its narrative, priorities, P0, releases, the
   last environment and Full-lane approval.
 - **Factory owner** (`owners.factory`): skills, binding, gates and factory CRs.
 - **Operator**, **Security**, **Compliance** (`owners.operator`, `owners.security`,
@@ -52,6 +52,7 @@ author is in the row below.
 | Verify evidence | `owners.bots` | `--author` per bot entry |
 | Reply to an ask (releases a hold) | any owner role, never a bot-only account (an owner that is also a bot: unmarked comments count) | `board holds` (`replied`) |
 | Manual-check confirmation | the owner the criterion names (`owners.product` when it names none) | `--author` per entry |
+| Release go-ahead | `owners.product` | `--author` per entry |
 | Grade of a run | `owners.product` or `owners.factory` | `ledger` joins it |
 
 ## Waits
@@ -67,9 +68,10 @@ Every wait in the process, with the binding key that bounds it. No step uses ano
 | A run with no done line | `stall_minutes` | a second dispatch starts it again |
 | A second dispatch of the same step and subject | `cycle.dedupe_minutes` | `dispatch` prints `{ skipped: true }` until then |
 | Required checks green inside `forge land` | `cycle.land_wait_minutes` (5 when unset) | `forge land` prints `waiting`; the queue says `land` next cycle |
+| A release run inside `ship` | `cycle.land_wait_minutes` (5 when unset) | a `release-cut` comment; the next run resumes |
 | New work in one cycle | `cycle.time_budget_minutes` | start nothing new |
 | The same step failing | `cycle.failure_limit` heartbeats in a row | `escalate` |
-| A hold | none | it waits for its owner |
+| A hold, a release proposal | none | it waits for its owner |
 
 ## Rules
 
@@ -79,7 +81,7 @@ Every wait in the process, with the binding key that bounds it. No step uses ano
   ticket that breaches a non-negotiable of `paths.importance_doc` is Cancelled with a reason.
 - Board, forge and VCS steps are `agentic-sdlc board|forge|vcs <verb>`. Write every body to a file
   and pass `--body-file`. A comment with a role takes `--kind <kind>` (spec, note, verify,
-  manual-check, ask, heartbeat, scores, done) and is found with
+  manual-check, ask, heartbeat, scores, release-proposal, release-cut, done) and is found with
   `comments --kind <kind>`. Set `board.fields` only through `board set`.
 - **Move guard.** Move a ticket only from the status you found it in (`board move <id> <status>
   --only-from <found>`). When the move is refused, stop with the done line.

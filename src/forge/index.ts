@@ -21,7 +21,7 @@ export const VERBS: Record<string, VerbSpec> = {
   view: { value: ['sha'] },
   diff: {},
   list: { value: ['state', 'limit', 'since'], bool: ['checks'], num: ['limit'] },
-  ready: {}, draft: {}, sync: {}, automerge: {},
+  ready: {}, draft: {}, sync: {}, automerge: {}, cut: {},
   comment: { value: ['body-file', 'kind', 'ref'] },
   comments: { value: ['last', 'marker', 'author', 'kind', 'ref'], bool: ['trusted'], num: ['last'] },
   verdict: { value: ['body-file'], bool: ['pass', 'fail'] },
@@ -59,6 +59,10 @@ export const cli: PortCli = (argv, ctx) =>
       case 'draft': return f.draft(n());
       case 'sync': return f.sync(n());
       case 'automerge': return f.automerge(n());
+      case 'cut': {
+        if (!a.pos[1]) throw new UsageError('forge cut <revision> <version>');
+        return f.cut(a.pos[0] ?? '', a.pos[1]);
+      }
       case 'comment': {
         if (a.has('ref') && !a.has('kind')) throw new UsageError('forge comment: --ref needs --kind');
         const text = a.has('kind') ? stampBody(body(), parseWritableKind(a.get('kind')!), a.get('ref'), { specMarker: ctx.binding.spec_marker }) : body();

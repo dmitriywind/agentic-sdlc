@@ -25,6 +25,7 @@ sequenceDiagram
 | A Full-lane pull request waiting for approval | Look at the change, then add the `approved` label (`forge.approval_label`) to the pull request. |
 | A factory change (class `guardrail`) | The same: review it, then add the `approved` label. |
 | A `manual` criterion to confirm | Reply that you checked it on this version. |
+| A release to approve (release-line delivery only) | Reply to the proposal, then approve the release workflow run. |
 
 The approval label counts only for the commit you looked at: every push removes it, and a label
 added before the latest push does not count. The agent cannot add it: the guard hook and the CLI

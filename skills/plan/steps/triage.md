@@ -12,7 +12,7 @@ parts: what, why, constraints, open questions; a missing part is written as "non
    detail and personal data out of every ticket. A reporting duty with a deadline in that policy is
    escalated (Legal) at once, naming the deadline. Done when acknowledged, or noted that no contact
    was given, and any deadline is escalated.
-3. **Still real.** For a deploy-failure Signal, first read the failed run (`forge runs --failed`)
+3. **Still real.** For a release-failure Signal, first read the failed run (`forge runs --failed`)
    and name the cause; change nothing. Then check the cause against the trunk tip and the changes
    since the reported build. Done when you name the file read or the change that already fixed it.
 4. **Duplicate.** `board list --search "<keywords>"`. Done when you name the first ticket or write

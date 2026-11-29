@@ -25,3 +25,4 @@ are the history.
 
 | Item | Why it may go |
 |---|---|
+| Release-line delivery | A second delivery mode that needs its own bot token; the one flow merges to trunk. |
