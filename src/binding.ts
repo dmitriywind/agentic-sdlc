@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
-import { ownersFor, type Binding } from './ports.ts';
+import { type Binding } from './ports.ts';
 
 export const BINDING_PATH = '.agents/binding.yml';
 

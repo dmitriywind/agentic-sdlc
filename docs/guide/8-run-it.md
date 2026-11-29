@@ -47,7 +47,7 @@ merge it like any factory change.
 
 ## Learning (optional)
 
-Off until you set `learning.enabled: true` and `agent_command`. Then:
+Off until you set `learning.enabled: true` and the top-level `agent_command`. Then:
 
 1. `learn/judge` grades each finished run with the scorers in `.agents/scorers/`, on a different model
    than the run used. Your own grade, a comment `agentic-sdlc:grade <run-id> <scorer> <value>`, wins.

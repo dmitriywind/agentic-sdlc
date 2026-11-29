@@ -1,6 +1,6 @@
 // Shared helpers for the forge, vcs and gate CLIs.
 import { readFileSync } from 'node:fs';
-import type { AdapterContext, CR } from '../ports.ts';
+import type { AdapterContext } from '../ports.ts';
 
 export class UsageError extends Error {}
 

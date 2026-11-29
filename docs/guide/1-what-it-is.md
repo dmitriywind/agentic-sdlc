@@ -40,7 +40,7 @@ issues, and a Claude subscription.
 <div class="callout warn">
 
 **Not a fit:** a forge other than GitHub, work with no automated checks, or a need for a second
-person to approve every change. It is early (0.1): interfaces may change before 1.0, and no full
+person to approve every change. It is early (0.2): interfaces may change before 1.0, and no full
 cycle has run yet on a real repository in a cloud routine.
 
 </div>
