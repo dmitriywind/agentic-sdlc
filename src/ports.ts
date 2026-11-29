@@ -1,7 +1,7 @@
 // Port interfaces. references/architecture.md section 3 is the contract; this file is its type form.
 import type { Exec, Http } from './exec.ts';
 
-export type LogicalField = 'size' | 'priority' | 'lane' | 'shipped' | 'release_version';
+export type LogicalField = 'size' | 'priority' | 'lane' | 'shipped' | 'release_version' | 'kind' | 'source' | 'env';
 
 export interface Item {
   id: string;
@@ -233,9 +233,11 @@ export interface Binding {
     adapter: 'github-issues' | 'local';
     options: Record<string, unknown>;
     statuses: string[];
-    fields: Partial<Record<LogicalField, string>>;
-    labels: { human: string; bug: string; feature: string; release?: string };
-    env_labels: string[];
+    /** Removed: only a binding written before the rework still has it. */
+    fields?: Partial<Record<LogicalField, string>>;
+    /** The six labels are signal, idea, human (a hold), rework, release and forge.approval_label; bug and feature are removed. */
+    labels: { human: string; signal?: string; idea?: string; rework?: string; release?: string; bug?: string; feature?: string };
+    env_labels?: string[];
     done_statuses: string[];
     later_milestone?: string;
     /** The URL of the published board page (`board page`); status shows it. */
@@ -251,10 +253,10 @@ export interface Binding {
     approval_label?: string;
     /** Gate provenance: agent commits carry Agent-Run and Agent-Model trailers. off (default) does nothing; warn reports; require fails the check `agent-provenance`. */
     provenance?: 'off' | 'warn' | 'require';
-    review_check_name: string;
-    verify_check_name: string;
+    review_check_name?: string;
+    verify_check_name?: string;
     required_checks: string[];
-    planned_checks: string[];
+    planned_checks?: string[];
     /** The trunk CI workflow and the deploy workflows (first, last environment) the delivery workflow watches; init writes them there. */
     ci_workflow?: string;
     deploy_workflows?: string[];
@@ -264,7 +266,7 @@ export interface Binding {
     options?: Record<string, unknown>;
     trunk: string;
     change_pattern: string;
-    factory_change_pattern: string;
+    factory_change_pattern?: string;
     release_prefix: string;
     tag_prefix: string;
     version_scheme: 'calver' | 'semver';
@@ -323,4 +325,4 @@ const patternRe = (p: string) =>
   new RegExp('^' + p.split(/(<ticket>|<name>)/).map((x) => x === '<ticket>' ? '[A-Za-z0-9_-]+' : x === '<name>' ? '[a-z0-9]+(?:-[a-z0-9]+)*' : esc(x)).join('') + '$');
 
 /** A name that fits `vcs.change_pattern` or `vcs.factory_change_pattern`. */
-export const isChangeLine = (b: Binding, n: string): boolean => patternRe(b.vcs.change_pattern).test(n) || patternRe(b.vcs.factory_change_pattern).test(n);
+export const isChangeLine = (b: Binding, n: string): boolean => patternRe(b.vcs.change_pattern).test(n) || (!!b.vcs.factory_change_pattern && patternRe(b.vcs.factory_change_pattern).test(n));

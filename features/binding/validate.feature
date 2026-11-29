@@ -8,12 +8,12 @@ Feature: A binding is validated before anything runs
   Background:
     Given a complete binding
     And the binding value "board.adapter" is '"github-issues"'
-    And the binding value "board.fields" is '{"size":"Size"}'
-    And the binding value "board.options" is '{"repo":"o/r","field_ids":{"status":10,"size":11}}'
+    And the binding value "board.options" is '{"repo":"o/r"}'
+    And the binding value "board.labels" is '{"signal":"signal","idea":"idea","human":"needs-you","rework":"rework","release":"release"}'
 
   Rule: Each broken rule is reported on its own
 
-    Scenario: A GitHub Issues board with its field ids is valid
+    Scenario: A GitHub Issues board with its six labels is valid
       When the binding is validated
       Then validation finds no problems
 
@@ -26,15 +26,40 @@ Feature: A binding is validated before anything runs
         | key                 | value                                        | problem                                                              |
         | board.adapter       | "x"                                          | board.adapter 'x'                                                    |
         | board.options       | {"repository":"o/r"}                         | board.options.repo is required                                       |
-        | board.options       | {"repo":"o/r","field_ids":{"stage":10}}      | board.options.field_ids.stage is not 'status' or a key of board.fields |
+        | board.options       | {"repo":"o/r","stage":10}                    | board.options.stage is not read by adapter github-issues             |
+        | board.labels        | {"human":"needs-you","signal":3}             | board.labels.signal must be a label name                             |
+        | vcs.release_prefix  | ""                                           | vcs.release_prefix must not be empty                                 |
         | executors.x         | {"max_turns":0}                              | executors.x.max_turns must be a positive integer                     |
         | product.slo         | {"change_failure_rate_max":1.5,"window_days":30} | change_failure_rate_max must be a number from 0 to 1             |
 
-  Rule: A setup that fails at run time is warned about
+  Rule: A key the model dropped is a warning, never a problem
 
-    Scenario: An environment label that names no environment warns
-      Given the binding value "board.env_labels" is '["env:staging","env:qa"]'
+    Scenario Outline: A removed key still in the binding warns and does not fail validation
+      Given the binding value "<key>" is '<value>'
       When the binding is validated
-      Then the warnings mention "env_labels 'env:qa' names no product.environments entry"
-      And the warnings do not mention "env:staging"
+      Then validation finds no problems
+      And the warnings mention "<key> was removed"
+
+      Examples:
+        | key                        | value                              |
+        | board.env_labels           | ["env:staging"]                    |
+        | board.fields               | {"size":"Size"}                    |
+        | board.options.field_ids    | {"status":10}                      |
+        | forge.review_check_name    | "review"                           |
+        | forge.verify_check_name    | "Required"                         |
+        | forge.planned_checks       | []                                 |
+        | forge.provenance           | "warn"                             |
+        | forge.deploy_workflows     | ["Deploy staging"]                 |
+        | vcs.factory_change_pattern | "sdlc/<name>"                      |
+        | paths.factory              | [".agents/**"]                     |
+        | commands.proofs_on_base    | "npm test {files}"                 |
+        | product.delivery           | "continuous"                       |
+
+  Rule: The product's own CI checks may stay unresolved until setup names them
+
+    Scenario: required_checks left as the init hint is reported as unresolved, not as a bad list
+      Given the binding value "forge.required_checks" is '"unresolved: the product CI checks the trunk ruleset requires"'
+      When the binding is validated
+      Then the problems mention "forge.required_checks is unresolved"
+      And the problems do not mention "must be a list"
 

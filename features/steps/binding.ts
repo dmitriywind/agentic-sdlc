@@ -9,8 +9,8 @@ import type { World } from '../support/world.ts';
 const good = {
   version: 2, owners: { product: 'a', factory: 'b', bots: ['bot'] },
   board: { adapter: 'local', options: {}, statuses: ['Ideas', 'Signals', 'Backlog', 'Ready', 'In progress', 'In review', 'Done', 'Cancelled'] },
-  forge: { adapter: 'github' }, vcs: { adapter: 'git', change_pattern: 'ticket/<ticket>', trunk: 'main', release_prefix: 'release/', factory_change_pattern: 'factory/<name>', tag_prefix: 'v' },
-  models: { fast: 'f', balanced: 'b', deep: 'd' }, commands: {}, paths: { factory: ['.agents/**'] }, sizes: ['S', 'M'], ready_size_limit: 'M', fast_lane_max_size: 'S',
+  forge: { adapter: 'github' }, vcs: { adapter: 'git', change_pattern: 'ticket/<ticket>', trunk: 'main', release_prefix: 'release/', tag_prefix: 'v' },
+  models: { fast: 'f', balanced: 'b', deep: 'd' }, commands: {}, paths: {}, sizes: ['S', 'M'], ready_size_limit: 'M', fast_lane_max_size: 'S',
   priorities: [], p0_setters: [], max_subissue_depth: 1, spec_marker: 'spec.md', stall_minutes: 60, parallel_agents: 1,
   cycle: {}, heartbeat: { ticket: '1' }, learning: {}, product: { environments: ['staging', 'production'], proofs: ['test'] },
 };
@@ -37,6 +37,7 @@ When('the binding is validated', (w) => {
 
 Then('validation finds no problems', (w) => assert.deepEqual(w.state.problems, []));
 Then('the problems mention {string}', (w, text: string) => assert.ok(joined(w.state.problems).includes(text), `no problem mentions "${text}":\n${joined(w.state.problems)}`));
+Then('the problems do not mention {string}', (w, text: string) => assert.ok(!joined(w.state.problems).includes(text), `a problem mentions "${text}":\n${joined(w.state.problems)}`));
 Then('the warnings mention {string}', (w, text: string) => assert.ok(joined(w.state.warnings).includes(text), `no warning mentions "${text}":\n${joined(w.state.warnings)}`));
 Then('the warnings do not mention {string}', (w, text: string) => assert.ok(!joined(w.state.warnings).includes(text), `a warning mentions "${text}":\n${joined(w.state.warnings)}`));
 
