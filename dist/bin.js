@@ -7939,21 +7939,20 @@ function createGithubIssuesBoard(ctx) {
   const heartbeat = (i) => String(i.number) === String(ctx.binding?.heartbeat?.ticket) || i.title === HEARTBEAT.title;
   const boarded = (i) => !i.pull_request && !has(i, releaseLabel) && !heartbeat(i);
   const done = ctx.binding?.board?.done_statuses ?? ["Done", "Cancelled"];
-  const openStatus = (i) => {
-    const s = parseState(i.body)?.status;
-    return s && !done.includes(s) ? s : void 0;
+  const statusOf = (i, st) => {
+    const s = st?.status;
+    return i.state === "closed" ? i.state_reason === "not_planned" ? "Cancelled" : "Done" : s && !done.includes(s) ? s : has(i, signalLabel) ? "Signals" : has(i, ideaLabel) ? "Ideas" : "Backlog";
   };
-  const statusOf = (i) => i.state === "closed" ? i.state_reason === "not_planned" ? "Cancelled" : "Done" : openStatus(i) ?? (has(i, signalLabel) ? "Signals" : has(i, ideaLabel) ? "Ideas" : "Backlog");
   const o = ownersFor(ctx.binding?.owners, "board");
   const trusted = new Set([...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance, ...o.bots].map((x) => x.toLowerCase()));
-  const parseTrusted = (i) => {
-    const st = parseState(i.body);
-    if (!st || trusted.has(String(i.user?.login ?? "").toLowerCase())) return st;
-    const { size: _size, ...rest } = st;
-    return { ...rest, lane: "Full" };
+  const isTrusted = (x) => trusted.has(String(x?.user?.login ?? "").toLowerCase());
+  const stateOf = async (i) => {
+    if (isTrusted(i)) return parseState(i.body);
+    if (i.comments === 0) return void 0;
+    return (await all(`issues/${i.number}/comments`)).filter((c) => isTrusted(c)).map((c) => parseState(c.body)).filter(Boolean).pop();
   };
-  const toItem = (i, withBody = true) => {
-    const st = parseTrusted(i) ?? {}, status = statusOf(i);
+  const toItem = async (i, withBody = true) => {
+    const st = await stateOf(i) ?? {}, status = statusOf(i, st);
     const fields = {};
     for (const f of LOGICAL) if (st[f] !== void 0) fields[f] = String(st[f]);
     const since = i.state === "closed" ? i.closed_at : st.since;
@@ -7984,17 +7983,19 @@ function createGithubIssuesBoard(ctx) {
   };
   const issue = (id) => api("GET", `issues/${id}`);
   const store = async (i, patch, extra = {}) => {
-    const st = { ...parseState(i.body) ?? {} };
+    const st = { ...await stateOf(i) ?? {} };
     for (const [k, v] of Object.entries(patch)) {
       if (v === null) delete st[k];
       else st[k] = v;
     }
-    await api("PATCH", `issues/${i.number}`, { ...extra, body: withState(i.body, st) });
+    if (isTrusted(i)) return void await api("PATCH", `issues/${i.number}`, { ...extra, body: withState(i.body, st) });
+    if (Object.keys(extra).length) await api("PATCH", `issues/${i.number}`, extra);
+    await api("POST", `issues/${i.number}/comments`, { body: `<!-- agentic-sdlc:state ${JSON.stringify(st)} -->` });
   };
   const get = async (id) => {
     const raw = await issue(id);
     if (raw.pull_request || heartbeat(raw)) throw new Error(`#${id} is not on the board`);
-    const out = toItem(raw);
+    const out = await toItem(raw);
     try {
       out.children = (await all(`issues/${id}/sub_issues`)).map((s) => String(s.number));
       const p = await api("GET", `issues/${id}/parent`);
@@ -8005,7 +8006,7 @@ function createGithubIssuesBoard(ctx) {
   };
   const move = async (id, status, onlyFrom, extra) => {
     const i = await issue(id);
-    const cur = statusOf(i);
+    const cur = statusOf(i, await stateOf(i));
     if (onlyFrom && cur !== onlyFrom) throw new MovedError(id, onlyFrom, cur);
     const closes = done.includes(status) ? { state: "closed", state_reason: status === "Cancelled" ? "not_planned" : "completed" } : i.state === "closed" ? { state: "open" } : {};
     await store(i, { status, since: (/* @__PURE__ */ new Date()).toISOString() }, { ...closes, ...extra });
@@ -8063,8 +8064,9 @@ function createGithubIssuesBoard(ctx) {
     },
     async list(q = {}) {
       const words = (q.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      return (await all(`issues?state=${q.state === "all" ? "all" : "open"}`)).filter((i) => boarded(i) || q.label?.toLowerCase() === releaseLabel && has(i, releaseLabel) && !i.pull_request && !heartbeat(i)).filter((i) => words.every((w) => `${i.title}
-${stripState(i.body)}`.toLowerCase().includes(w))).map((i) => toItem(i, false)).filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));
+      const found = (await all(`issues?state=${q.state === "all" ? "all" : "open"}`)).filter((i) => boarded(i) || q.label?.toLowerCase() === releaseLabel && has(i, releaseLabel) && !i.pull_request && !heartbeat(i)).filter((i) => words.every((w) => `${i.title}
+${stripState(i.body)}`.toLowerCase().includes(w)));
+      return (await Promise.all(found.map((i) => toItem(i, false)))).filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));
     },
     get,
     async create(t) {
@@ -10477,8 +10479,7 @@ async function stewardWork(d, env) {
   const newest = (await d.forge.deployments(env, 1))[0];
   if (!newest) return false;
   if (["failure", "error"].includes(newest.state)) {
-    const label = d.binding.board.labels.signal ?? "signal";
-    return !(await d.board.list({ label, state: "all" })).some((x) => x.title.includes(`(deployment ${newest.id})`));
+    return !(await d.board.list({ state: "all" })).some((x) => x.title.includes(`(deployment ${newest.id})`));
   }
   if (newest.state !== "success") return ["in_progress", "queued", "pending"].includes(newest.state);
   const opts = shippedOptions(d.binding.product.environments), rank = (s) => opts.indexOf(s || opts[0]);
@@ -10492,8 +10493,7 @@ async function steward(d, env) {
   const newest = deployments[0];
   if (newest && ["failure", "error"].includes(newest.state)) {
     const tag = `(deployment ${newest.id})`;
-    const label = d.binding.board.labels.signal ?? "signal";
-    const filed = (await d.board.list({ label, state: "all" })).find((x) => x.title.includes(tag));
+    const filed = (await d.board.list({ state: "all" })).find((x) => x.title.includes(tag));
     out.signal = filed ? filed.id : (await signal(d, "deploy", `Deploy to ${env} failed at ${newest.sha.slice(0, 12)} ${tag}`, `Deploy to ${env} failed.
 sha: ${newest.sha}
 url: ${newest.url}`, { env })).id;
@@ -10625,6 +10625,8 @@ async function next(d) {
   }
   const holds2 = await read("board holds", async () => (await Promise.resolve().then(() => (init_board(), board_exports))).holds(board, b)) ?? [];
   const released = new Set(holds2.filter((h) => h.replied).map((h) => h.id));
+  const own = ownersFor(b.owners, "forge"), authors = new Set([...own.bots, ...own.product].map((x) => x.toLowerCase()));
+  const factoryCr = (c) => authors.has(String(c.author).toLowerCase());
   const crsOf = /* @__PURE__ */ new Map();
   const closedOf = /* @__PURE__ */ new Map();
   let rows = [];
@@ -10633,10 +10635,10 @@ async function next(d) {
   if (d.forge) {
     const f = d.forge;
     const listed = await read("forge list", () => f.list({ state: "open", checks: true }));
-    for (const c of await read("forge list closed", () => f.list({ state: "all", limit: 200 })) ?? []) if (c.state === "closed") for (const id of c.closes) closedOf.set(id, (closedOf.get(id) ?? 0) + 1);
+    for (const c of await read("forge list closed", () => f.list({ state: "all", limit: 200 })) ?? []) if (c.state === "closed" && factoryCr(c)) for (const id of c.closes) closedOf.set(id, (closedOf.get(id) ?? 0) + 1);
     if (listed) {
       crs.push(...listed);
-      for (const cr of listed) for (const id of cr.closes) crsOf.set(id, [...crsOf.get(id) ?? [], cr]);
+      for (const cr of listed.filter(factoryCr)) for (const id of cr.closes) crsOf.set(id, [...crsOf.get(id) ?? [], cr]);
       const port = { ...f, list: async () => listed, comments: (n) => {
         if (!said.has(n)) said.set(n, f.comments(n));
         return said.get(n);
@@ -10689,14 +10691,14 @@ async function next(d) {
     const row = routes.tickets.find((r) => holdsFor(r, t, s));
     if (!row?.step) continue;
     if (row.step === "queue") {
-      const own = crsOf.get(t.id) ?? [];
-      const q = rows.find((r) => r.n === (own.find((c) => !byPerson(s, c)) ?? own[0])?.n);
+      const own2 = crsOf.get(t.id) ?? [];
+      const q = rows.find((r) => r.n === (own2.find((c) => !byPerson(s, c)) ?? own2[0])?.n);
       if (q) await fromQueue(q, t.id);
     } else if (["build/build", "build/feedback"].includes(row.step) && (closedOf.get(t.id) ?? 0) >= cap) {
       push(row.group, { step: "escalate", ticket: t.id, trigger: routes.guards?.repeat?.trigger ?? "Repeat", reason: `${row.step} held back: ${closedOf.get(t.id)} change requests closed unmerged, at cycle.max_rework` });
     } else push(row.group, { step: row.step, ticket: t.id, reason: describe(t, row) });
   }
-  for (const q of rows) if (!q.ticket || prsAll) await fromQueue(q, q.ticket);
+  for (const q of rows) if ((!q.ticket || prsAll) && !(prsAll && q.held && !q.release)) await fromQueue(q, q.ticket);
   const item = (id) => items.find((i) => i.id === id);
   const unblocks = new Set(items.flatMap((t) => blockers(t.body)));
   const rank = (w, k) => {

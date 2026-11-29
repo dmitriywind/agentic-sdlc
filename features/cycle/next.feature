@@ -203,6 +203,41 @@ Feature: The router asks the CLI what to do next and has the cycle write the hea
         | review/review | 8      | 21 |
         | review/review | 9      | 22 |
 
+    Scenario: The CR of a held ticket waits with its ticket
+      Given these tickets:
+        | id | status    | labels      |
+        | 10 | In review | needs-human |
+      And the open CR "23" closes "10"
+      When the prs task asks what is next
+      Then the work is:
+        | step          | ticket | cr |
+        | review/review | 8      | 21 |
+        | review/review | 9      | 22 |
+
+  Rule: A change request by a stranger neither moves a ticket nor counts as a rework
+
+    Scenario: Three closed CRs by a stranger leave a Ready ticket at build
+      Given these tickets:
+        | id | status | priority |
+        | 5  | Ready  | High     |
+      And the CR "31" closed unmerged and closes "5"
+      And the CR "32" closed unmerged and closes "5"
+      And the CR "33" closed unmerged and closes "5"
+      And the CR "31" was opened by "mallory"
+      And the CR "32" was opened by "mallory"
+      And the CR "33" was opened by "mallory"
+      When the cycle asks what is next
+      Then the work of the ticket "5" is "build/build" with the trigger ""
+
+    Scenario: An open CR by a stranger that closes a ticket is not the ticket's CR
+      Given these tickets:
+        | id | status    |
+        | 8  | In review |
+      And the open CR "21" closes "8"
+      And the CR "21" was opened by "mallory"
+      When the cycle asks what is next
+      Then the work of the ticket "8" is "build/feedback" with the trigger ""
+
   Rule: The event's CR lives in the product's repository, not in a fork
 
     Background:
