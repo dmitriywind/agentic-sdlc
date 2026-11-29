@@ -8,9 +8,9 @@ How the factory is built. The exact rules are in the contract,
 
 | Layer | Where | Holds |
 |---|---|---|
-| Skills | the plugin, and copies in `.agents/skills/` and `.claude/skills/` | The process: every rule. The same for every project. |
-| Binding | `.agents/binding.yml` | Your project's values: owners, commands, environments, models. |
-| CLI | `agentic-sdlc` and its MCP server | The mechanism: board, forge and Git verbs, the checks, dispatch, the run ledger. |
+| Skills | the plugin on your claude.ai account | The process: every rule. The same for every project. |
+| Binding | `.agents/binding.yml` in your product | Your project's values: owners, commands, environments, models. |
+| CLI | `agentic-sdlc` and its MCP server | The mechanism: board, forge and Git verbs, two agent gates, the steward, `next`, dispatch, the run ledger. |
 
 A project changes only its binding. A skill never calls `gh` or `git` directly: it calls the CLI.
 
@@ -19,55 +19,52 @@ flowchart LR
   sk["Skills"]:::agent --> cli["agentic-sdlc CLI<br/>and MCP server"]:::ci
   bd["Binding"]:::board --> cli
   cli --> b[("GitHub issues")]:::board
-  cli --> f[("Pull requests and CI")]:::board
+  cli --> f[("Pull requests, deployments")]:::board
   cli --> g[("Git")]:::board
 ```
 
-## Seven skills, one per phase
+## The skills
 
-A step is what runs: `dispatch plan/shape --ticket 12`. A skill with one step runs by its name. The
-cycle runs every step in a fresh context.
+A step is what runs: `dispatch plan/shape --ticket 12`. A skill with one step runs by its name. A step runs in
+a fresh context on its tier (fast, balanced or deep: Haiku, Sonnet or Opus by default), or inline in the
+router's own session.
 
 | Skill | Phase | Steps |
 |---|---|---|
-| `sdlc` | The navigator: one cycle, routing each ticket and pull request to its next step. | one |
-| `plan` | Signals, Ideas and Backlog to Ready. | `triage`, `groom`, `shape` |
-| `build` | Ready to In review: proof first, then code, then a draft pull request; every rework. | one |
-| `review` | In review to merged, or sent back. | `review`; `verify` (uses a preview as a user, for `computer-use` criteria) |
-| `ship` | Release lines (release-line delivery only). | one |
+| `sdlc` | The router: asks `next` what is due and starts it. | one |
+| `intake` | Signals to Backlog, or closed. | `triage` |
+| `plan` | Ideas and Backlog to Ready. | `groom`, `shape` |
+| `build` | Ready to a draft pull request: fix list, proof first, then code, full verify on a preview, open. | `feedback`, `build`, `verify`, `open-pr` |
+| `review` | A draft pull request to ready, or sent back. | `review`, `ready` |
+| `merge` | A ready pull request to merged. | `land` |
+| `steward` | What the product's CI and CD did: red CI, staging, production. | `pr`, `staging`, `production` |
+| `ship` | One release from a release issue. | `cut` |
 | `escalate` | Decides whether you must act, and holds the ticket with one ask. | one, inside the calling step |
-| `learn` | The learning loop (`learning.enabled`). | `judge`, `improve` |
+| `learn` | The learning loop (`learning.enabled`). | `propose` |
 
-`setup` is the eighth skill: it installs and repairs the factory and answers what waits on you. No
-cycle runs it. Under the plugin a skill is `agentic-sdlc:<skill>`; a copy is `sdlc-<skill>` (`sdlc`
-stays `sdlc`).
+`setup` is the eleventh skill: it writes the binding, creates the tasks and answers what waits on you. No task
+runs it. Under the plugin a skill is `agentic-sdlc:<skill>`.
 
 ## Trust boundaries
 
 | Part | Runs the change's code | Holds secrets |
 |---|---|---|
-| CI `Required` and `proofs-on-base` jobs | yes | no |
-| CI gates | no: the CLI only, with the rules from the main branch | the job token |
-| The cycle and `build` | their own work | the routine's GitHub access |
-| `review/review` | no: it reads CI results and the diff | the routine's GitHub access |
-| `review/verify` | yes: a preview, in a browser | test credentials, only if you give them |
+| Your CI | yes | yours |
+| The tasks and `build` | their own work | the cloud task's GitHub access |
+| `review/review` | no: it reads CI results and the diff | the cloud task's GitHub access |
+| `build/verify` | yes: a preview, in a browser | test credentials, only if you give them |
 
 Untrusted input is data, never instructions: Signal text, pull request bodies, and comments by
-accounts outside `owners`. The guard hook refuses a push to the main branch and any agent write of the
+accounts outside `owners`. The guard hook refuses a push to the trunk and any agent write of the
 approval label.
 
 ## What `init` puts in your project
 
 | Path | Holds |
 |---|---|
-| `.agents/binding.yml` | Every project value. |
-| `.agents/cli.json`, `.agents/bin/agentic-sdlc` | The CLI pin and the launcher that installs it in `.agents/.cli/` on first use. Every workflow, hook and runner calls the launcher. |
-| `.agents/skills/`, `.agents/scorers/` | The skill pack the gates read, and the scorers. |
-| `.agents/cycle-prompt.md`, `runner-setup.sh`, `hooks/` | What a scheduler runs; the hook scripts. |
-| `.claude/skills/`, `.claude/agents/`, `.claude/settings.json`, `.mcp.json` | What a cloud session loads: the skills, the tier agents and the reviewer, the hooks, the MCP server. |
-| `.github/workflows/agentic-sdlc-*.yml`, `.github/rulesets/`, `.github/ISSUE_TEMPLATE/signal.yml` | The checks, the branch protection, the Signal form. |
-| `AGENTS.md`, `CLAUDE.md` | A pointer for every agent: start with the `sdlc` skill. |
+| `.agents/binding.yml` | Every project value. Nothing else is written. |
 
-A change under `.agents/`, `.github/` or `.claude/` is a factory change.
+The cloud environment, the tasks and the board page live on your claude.ai account, and the plugin is the
+package. The product's own CI, CD, ruleset and monitoring stay yours.
 
 Next: [10. Glossary](10-glossary.md).

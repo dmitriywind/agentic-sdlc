@@ -13,8 +13,8 @@ npm test
 ```
 
 `npm test` builds first, then runs every feature (`features/**/*.feature`). Features only:
-`npm run test:features`. Narrow a run with environment variables: `FEATURE=gates/approval` (path contains),
-`SCENARIO='Fast-lane'` (title matches), `TAGS=@gate:approval` (any tag). A scenario tagged `@only` runs alone.
+`npm run test:features`. Narrow a run with environment variables: `FEATURE=forge/land` (path contains),
+`SCENARIO='stale'` (title matches), `TAGS=@gate:signal` (any tag). A scenario tagged `@only` runs alone.
 The `@dist` scenario runs the built CLI and fails when `dist/bin.js` is missing: run `npm run build`.
 Tests use fakes and no network. CI runs them on Linux only; the launcher scenarios run the POSIX launcher
 with `/bin/sh`, or on Windows with the `sh` of Git for Windows. `.gitattributes` checks every file out with LF.
@@ -66,7 +66,7 @@ The World (`features/support/world.ts`), fresh per scenario and cleaned up after
   `w.spawn([script, ..], stdin, cwd)` runs any node script (a hook). Both set `w.last`
   (`code`, `stdout`, `stderr`, `output`, `json()`).
 - `w.gate`: in-memory board and forge for gates (`ticket`, `cr`, `diffs`, `reviews`, `files`, `statuses`).
-  Run a gate in-process: `await approval(w.gateDeps(), '1')`.
+  Run a gate in-process: `await signal(w.gateDeps(), 'ci', 'CI red')`.
 - `w.adapterContext(options)`, `w.answer(/regex/, response)`, `w.calls`: a fake exec and http that record calls
   and answer from programmed rules, for an adapter run in-process.
 - `w.useFakeSleep()`, `w.sleeps`: the retry sleeps of `src/exec.ts` do not wait and are recorded.
@@ -101,9 +101,7 @@ own gates.
 
 The package ships from Git only, never npm. `dist/` is committed: run `npm run build` and commit
 `dist/` with every `src/` change. The build also regenerates `docs/guide.html` from `docs/guide/*.md` and
-`scripts/guide/`, and appends the hash of every installable file (the trunk's history, the tags and the working tree)
-to `templates/known-hashes.json`, so `init --upgrade` can tell an old package file from a local edit: commit all
-three. CI fails when any is stale. A release bumps `package.json` and `.claude-plugin/plugin.json`, commits, then
+`scripts/guide/`: commit both. CI fails when either is stale. A release bumps `package.json` and `.claude-plugin/plugin.json`, commits, then
 tags `v<version>` on `master`.
 
 ## Changes
