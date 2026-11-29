@@ -53,14 +53,14 @@ export function github(ctx: AdapterContext): Forge {
     try {
       const events: any[] = JSON.parse(await gh(['api', '--paginate', '--slurp', `${api}/issues/${n}/timeline?per_page=100`])).flat();
       const times = events.filter((e) => (e.event === 'committed' ? e.sha : e.event === 'head_ref_force_pushed' ? e.commit_id : undefined) === p.head.sha)
-        .map((e) => Date.parse(e.created_at ?? e.committer?.date ?? e.author?.date)).filter((t) => !Number.isNaN(t));
+        .map((e) => Date.parse(e.created_at)).filter((t) => !Number.isNaN(t)); // committer.date is the author's clock, never a push time
       if (times.length) pushedAt = new Date(Math.max(...times)).toISOString();
     } catch { /* no timeline readable: unknown, so an approval is never fresh */ }
     return {
       n: String(p.number), url: p.html_url, title: p.title, source: p.head.ref, target: p.base.ref,
       headSha: p.head.sha, baseSha: p.base.sha, draft: !!p.draft || labelled(p),
       state: p.merged_at ? 'merged' : p.state === 'open' ? 'open' : 'closed',
-      behind: p.mergeable_state === 'behind', mergeSha: p.merged_at ? p.merge_commit_sha : undefined, closes: parseCloses(p.body ?? ''),
+      behind: p.mergeable_state === 'behind', mergeSha: p.merged_at ? p.merge_commit_sha : undefined, mergedAt: p.merged_at ?? undefined, closes: parseCloses(p.body ?? ''),
       checks: [
         // A re-run adds a check run with the same name: only the newest (highest id) counts.
         ...Object.values(Object.fromEntries([...runs].sort((x: any, y: any) => x.id - y.id).map((c: any) => [c.name, c])))
@@ -68,6 +68,7 @@ export function github(ctx: AdapterContext): Forge {
         ...statuses.map((s: any) => ({ name: s.context, state: statusState(s) })),
       ],
       body: p.body ?? '', author: p.user?.login ?? '', labels: (p.labels ?? []).map((l: any) => l.name),
+      ...(p.head.repo?.full_name ? { headRepo: p.head.repo.full_name } : {}),
       ...(pushedAt ? { pushedAt } : {}),
     };
   };
@@ -76,8 +77,9 @@ export function github(ctx: AdapterContext): Forge {
     n: String(p.number), url: p.html_url, title: p.title, source: p.head.ref, target: p.base.ref,
     headSha: p.head.sha, baseSha: p.base.sha, draft: !!p.draft || labelled(p),
     state: p.merged_at ? 'merged' : p.state === 'open' ? 'open' : 'closed',
-    behind: false, mergeSha: p.merged_at ? p.merge_commit_sha : undefined, closes: parseCloses(p.body ?? ''),
+    behind: false, mergeSha: p.merged_at ? p.merge_commit_sha : undefined, mergedAt: p.merged_at ?? undefined, closes: parseCloses(p.body ?? ''),
     checks: [], body: p.body ?? '', author: p.user?.login ?? '', labels: (p.labels ?? []).map((l: any) => l.name),
+    ...(p.head.repo?.full_name ? { headRepo: p.head.repo.full_name } : {}),
   });
   return {
     async open(o) {
@@ -173,11 +175,6 @@ export function github(ctx: AdapterContext): Forge {
       const out = await gh(['api', '--paginate', `${api}/issues/${n}/comments`, '--jq', '.[] | {id: (.id | tostring), author: .user.login, createdAt: .created_at, body: .body, url: .html_url}']);
       return out.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
     },
-    async approvals(n) {
-      n = num(n);
-      const out = await gh(['api', '--paginate', `${api}/pulls/${n}/reviews`, '--jq', '.[] | {user: .user.login, state: (.state | ascii_downcase), sha: .commit_id, assoc: .author_association}']);
-      return out.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
-    },
     async labelEvents(n) {
       n = num(n);
       const out = await gh(['api', '--paginate', `${api}/issues/${n}/events?per_page=100`, '--jq', '.[] | select(.event == "labeled" or .event == "unlabeled") | {label: .label.name, action: .event, actor: (.actor.login // ""), bot: (.actor.type == "Bot"), at: .created_at}']);
@@ -189,10 +186,6 @@ export function github(ctx: AdapterContext): Forge {
       if (q.failed) a.push('--status', 'failure');
       if (q.workflow) a.push('--workflow', q.workflow);
       return JSON.parse(await gh(a)).map(runOf);
-    },
-    async run(id) {
-      if (!/^\d+$/.test(String(id))) throw new Error(`forge: not a run id: ${id}`);
-      return runOf(JSON.parse(await gh(['run', 'view', String(id), '--json', RUN_FIELDS])));
     },
     async whoami() {
       // The login gh acts as (a cloud session's proxy may refuse the user route: then the repo owner, said so).

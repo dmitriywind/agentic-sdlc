@@ -1,4 +1,4 @@
-# Source: src/forge/github.ts "view", "viewBySha", "diff", "list", "approvals", "run"; src/ports.ts "parseCloses"; references/architecture.md section 3.2
+# Source: src/forge/github.ts "view", "viewBySha", "diff", "list"; src/ports.ts "parseCloses"; references/architecture.md section 3.2
 @cli:forge
 Feature: The github forge reads a CR from the REST API
   The forge port gives a CR as one value: its checks, its draft state, how far behind the trunk it is, the ticket it
@@ -25,19 +25,22 @@ Feature: The github forge reads a CR from the REST API
 
   Rule: The head's push time is the one the PR's timeline records
 
-    Scenario Outline: A sha reused from another branch has no push of its own, and the newest event for the head decides
+    Scenario: A sha reused from another branch has no push of its own, and the force push of the head decides
       Given the repo has the open pull request 5 at the head "h"
       And the CR 5 has the timeline:
         | event                 | sha   | at                   |
         | committed             | other | 2026-11-01T10:00:00Z |
-        | <event>               | h     | <at>                 |
+        | head_ref_force_pushed | h     | 2026-11-03T09:00:00Z |
       When the forge runs view on "5"
-      Then the forge reads "pushedAt" as "<pushed>"
+      Then the forge reads "pushedAt" as "2026-11-03T09:00:00.000Z"
 
-      Examples:
-        | event                 | at                   | pushed                   |
-        | committed             | 2026-11-02T09:00:00Z | 2026-11-02T09:00:00.000Z |
-        | head_ref_force_pushed | 2026-11-03T09:00:00Z | 2026-11-03T09:00:00.000Z |
+    Scenario: A commit's own date is the author's clock, never the time of a push
+      Given the repo has the open pull request 5 at the head "h"
+      And the CR 5 has the timeline:
+        | event     | sha | at                   |
+        | committed | h   | 2026-11-02T09:00:00Z |
+      When the forge runs view on "5"
+      Then the forge reads "pushedAt" as nothing
 
     Scenario: A head the timeline never mentions has an unknown push time
       Given the repo has the open pull request 5 at the head "h"

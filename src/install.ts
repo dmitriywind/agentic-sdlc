@@ -9,16 +9,18 @@ import { createForge } from './forge/index.ts';
 import { createVcs } from './vcs/index.ts';
 import type { Binding, PortCli } from './ports.ts';
 import { lfSha } from './pristine.ts';
-import { packageRoot, readSkills, scorerTargets, skillsDir } from './skills.ts';
+import { packageRoot, readSkills, stepTargets, skillsDir } from './skills.ts';
 
 export { packageRoot };
 
 const START = '<!-- agentic-sdlc:start -->';
 const END = '<!-- agentic-sdlc:end -->';
 const INSTALL_LOCK = '.agents/install.lock.json';
+/** The install lock key recording that init added the `@AGENTS.md` line to CLAUDE.md (any value). */
+const CLAUDE_IMPORT = 'CLAUDE.md#@AGENTS.md';
 
 /** Binding keys (top level and second level) that the template sets and this binding does not. */
-export function missingBindingKeys(template: string, binding: string): string[] {
+function missingBindingKeys(template: string, binding: string): string[] {
   const t = parse(template), b = parse(binding);
   const isMap = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
   if (!isMap(t) || !isMap(b)) return [];
@@ -109,6 +111,7 @@ export function uninstall(root: string) {
   const lockFile = join(root, INSTALL_LOCK);
   const lock: Record<string, string> = existsSync(lockFile) ? JSON.parse(readFileSync(lockFile, 'utf8')) : {};
   for (const [rel, hash] of Object.entries(lock)) {
+    if (rel === CLAUDE_IMPORT) continue; // a marker, not a file
     const file = join(root, rel);
     if (!existsSync(file)) continue;
     if (lfSha(readFileSync(file)) !== hash) { kept.push(rel); continue; }
@@ -128,7 +131,9 @@ export function uninstall(root: string) {
     const s = t.indexOf(START), e = t.indexOf(END);
     return s >= 0 && e > s ? (t.slice(0, s) + t.slice(e + END.length)).replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\n+$/, '\n') : t;
   });
-  rewrite('CLAUDE.md', (t) => t.replace(/^@AGENTS\.md[ \t]*\r?\n?/m, '').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\n+$/, '\n'));
+  // The `@AGENTS.md` line goes only when the lock says init added it; one the adopter wrote stays and is reported under `kept`.
+  if (lock[CLAUDE_IMPORT]) rewrite('CLAUDE.md', (t) => t.replace(/^@AGENTS\.md[ \t]*\r?\n?/m, '').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\n+$/, '\n'));
+  else if (existsSync(join(root, 'CLAUDE.md')) && /^@AGENTS\.md[ \t]*$/m.test(readFileSync(join(root, 'CLAUDE.md'), 'utf8'))) kept.push('CLAUDE.md');
   rewrite('.claude/settings.json', (t) => {
     const doc = JSON.parse(t || '{}');
     for (const [event, entries] of Object.entries<any[]>(doc.hooks ?? {})) { // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -138,6 +143,13 @@ export function uninstall(root: string) {
     if (doc.hooks && !Object.keys(doc.hooks).length) delete doc.hooks;
     return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + '\n' : '';
   });
+  // The launcher's MCP entry an older init registered, and the lines it added to .agents/.gitignore.
+  rewrite('.mcp.json', (t) => {
+    const doc = JSON.parse(t || '{}');
+    if (doc.mcpServers) { delete doc.mcpServers['agentic-sdlc']; if (!Object.keys(doc.mcpServers).length) delete doc.mcpServers; }
+    return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + '\n' : '';
+  });
+  rewrite('.agents/.gitignore', (t) => t.split(/\r?\n/).filter((l) => !['.cli/', 'work/', '!bin/'].includes(l.trim())).join('\n').replace(/\s+$/, '\n'));
   // The launcher's MCP entry an older init registered, and the lines it added to .agents/.gitignore.
   rewrite('.mcp.json', (t) => {
     const doc = JSON.parse(t || '{}');
@@ -158,7 +170,7 @@ export function validate(root: string, warnings: string[] = []): string[] {
   problems.push(...pack.errors.map((m) => `skill ${m}`));
   warnings.push(...pack.warnings.map((m) => `skill ${m}`));
   // An executors key names a step or a skill (or default).
-  const targets = scorerTargets(pack);
+  const targets = stepTargets(pack);
   for (const k of Object.keys(binding?.executors ?? {})) {
     if (k === 'default' || targets.has(k)) continue;
     warnings.push(`executors.${k} names no step or skill, so no dispatch uses it`);
@@ -206,13 +218,13 @@ export function trunkProtection(b: any, ctx: any): string[] { // eslint-disable-
 }
 
 /** The six labels by the binding's names (spec defaults where the binding names none). */
-export function labelNames(b: any): string[] { // eslint-disable-line @typescript-eslint/no-explicit-any
+function labelNames(b: any): string[] { // eslint-disable-line @typescript-eslint/no-explicit-any
   const l = b.board?.labels ?? {};
   return [l.signal ?? 'signal', l.idea ?? 'idea', l.human ?? 'needs-you', b.forge?.approval_label || 'approved', l.rework ?? 'rework', l.release ?? 'release'];
 }
 
 /** What only the owner can do (spec, Setup); doctor prints them, the setup skill walks through them. */
-export const OWNER_TODOS = [
+const OWNER_TODOS = [
   'install the Claude GitHub App on the repo',
   'install the agentic-sdlc plugin on claude.ai and create the cloud environment the four tasks run in',
   'protect the trunk with a ruleset that requires the product CI checks',

@@ -2,9 +2,8 @@
 // Nothing is started for real.
 // State on w.state: outs (every JSON line printed), lastDone (the done line of the last start record), judge (the last judgeTier answer).
 // The result of a run is w.last: the steps 'the result ... is ...' (board.ts) and 'the exit code is' read it.
-import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createLocalBoard } from '../../src/board/local.ts';
+import { createLocalBoard } from '../support/fakes.ts';
 import { cli } from '../../src/dispatch.ts';
 import { Given, When } from '../support/steps.ts';
 import { Outcome, splitArgs, type World } from '../support/world.ts';

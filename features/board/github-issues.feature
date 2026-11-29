@@ -36,6 +36,22 @@ Feature: The github-issues board
       And the listed ticket "1" has the fields "size=S, kind=bug"
       And every call is a gh api call under the repo, never GraphQL, gh issue or gh project
 
+    Scenario: The state line of a stranger's issue is ignored whole
+      Given the github-issues board adapter
+      And the binding sets "owners.product" to "po"
+      And the repo has these issues:
+        | number | author   | labels | state line                                   |
+        | 1      | stranger |        | status=Ready, size=S, lane=Fast, priority=P0 |
+        | 2      | fo       |        | status=Ready, size=S, lane=Fast, priority=P0 |
+        | 3      | po       |        | status=Ready, size=S, lane=Fast              |
+        | 4      | bot      |        | status=Ready, size=S, lane=Fast              |
+      When the factory lists every ticket, closed ones too
+      Then the listed ticket "1" has the status "Backlog"
+      And the listed ticket "1" has the fields ""
+      And the listed ticket "2" has the fields "size=S, priority=P0, lane=Fast"
+      And the listed ticket "3" has the fields "size=S, lane=Fast"
+      And the listed ticket "4" has the fields "size=S, lane=Fast"
+
     Scenario: The status changed time is the state line's since, or the close time of a closed issue
       Given the github-issues board adapter
       And the repo has these issues:
@@ -45,6 +61,58 @@ Feature: The github-issues board
       When the factory lists every ticket, closed ones too
       Then the listed ticket "1" has the status changed at "2026-11-20T08:00:00Z"
       And the listed ticket "2" has the status changed at "2026-11-27T10:00:00Z"
+
+    Scenario: Moving a stranger's issue posts a state comment and leaves its body, which is read back
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | author   | state line   |
+        | 5      | stranger | status=Ready |
+      When the factory moves the ticket "5" to "In progress"
+      Then the issue 5 has the state comment "In progress"
+      And the returned ticket has the status "In progress"
+
+    Scenario: A state comment by a stranger does not count
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | author   |
+        | 5      | stranger |
+      And the issue 5 has the comment by "mallory" saying '<!-- agentic-sdlc:state {"status":"Ready","lane":"Fast"} -->'
+      When the factory lists every ticket, closed ones too
+      Then the listed ticket "5" has the status "Backlog"
+      And the listed ticket "5" has the fields ""
+
+    Scenario: A state comment counts only when the marker is its whole body
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | author   |
+        | 5      | stranger |
+      And the issue 5 has the comment by "bot" saying 'quoting <!-- agentic-sdlc:state {"status":"Ready","lane":"Fast"} --> in a remark'
+      When the factory lists every ticket, closed ones too
+      Then the listed ticket "5" has the status "Backlog"
+      And the listed ticket "5" has the fields ""
+
+    Scenario: A state comment posted by an untrusted login is an error naming the login and the binding key
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | author   | state line   |
+        | 5      | stranger | status=Ready |
+      And the CLI posts its comments as "mallory"
+      When the factory moves the ticket "5" to "In progress"
+      Then the verb fails matching "mallory.*owners\.bots"
+
+    Scenario: The comments of a closed stranger's issue are not read on the list
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | author   | state  | state reason | closed at            |
+        | 6      | stranger | closed | completed    | 2026-11-27T10:00:00Z |
+        | 7      | stranger |        |              |                      |
+      And the issue 6 has the comment by "bot" saying '<!-- agentic-sdlc:state {"status":"Done","shipped":"On staging"} -->'
+      And the issue 7 has the comment by "bot" saying '<!-- agentic-sdlc:state {"status":"Ready"} -->'
+      When the factory lists every ticket, closed ones too
+      Then the listed ticket "6" has the status "Done"
+      And the listed ticket "7" has the status "Ready"
+      And no call includes "issues/6/comments"
+      And a call includes "issues/7/comments"
 
   Rule: The list is the open tickets, without their bodies
 
@@ -172,7 +240,7 @@ Feature: The github-issues board
         | gh: HTTP 502: Bad Gateway                              | gets the ticket "7"           | the returned ticket has the status "Ready" |
         | gh: HTTP 403: You have exceeded a secondary rate limit | assigns the ticket "7" to "x" | the one patch sets the assignees to "x"    |
 
-  Rule: Milestones are listed, created and deleted through the REST milestones of the repo
+  Rule: Milestones are listed through the REST milestones of the repo
 
     Scenario: The milestones come with their counts and due date
       Given the github-issues board adapter
@@ -186,32 +254,6 @@ Feature: The github-issues board
       And the listed milestone "Later" is number 2, due "", with 0 open and 0 closed issues, state "open"
       And the listed milestone "Old" is number 3, due "2026-01-01", with 0 open and 9 closed issues, state "closed"
       And every call is a gh api call under the repo, never GraphQL, gh issue or gh project
-
-    Scenario: Creating a milestone that is open already returns it
-      Given the github-issues board adapter
-      And the repo has these milestones:
-        | number | title | due | open | closed | state |
-        | 1      | M1    |     | 2    | 0      | open  |
-      When the factory creates the milestone "M1"
-      Then the returned milestone is "M1", number 1
-      And the repo has the milestones exactly "M1"
-
-    Scenario: A new milestone has its due date
-      Given the github-issues board adapter
-      When the factory creates the milestone "M2" due "2026-12-31"
-      Then the repo milestone "M2" is due "2026-12-31T00:00:00Z"
-      And every call is a gh api call under the repo, never GraphQL, gh issue or gh project
-
-    Scenario: Deleting a milestone removes it, and one that does not exist fails
-      Given the github-issues board adapter
-      And the repo has these milestones:
-        | number | title | due | open | closed | state |
-        | 1      | M1    |     | 2    | 0      | open  |
-        | 2      | M2    |     | 0    | 0      | open  |
-      When the factory deletes the milestone "M1"
-      Then the repo has the milestones exactly "M2"
-      When the factory deletes the milestone "M9"
-      Then the verb fails matching "no milestone"
 
   Rule: A release issue is read, moved and closed by its number, a reopened issue is not Done, and the state line may sit anywhere
 

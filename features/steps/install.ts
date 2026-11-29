@@ -115,6 +115,9 @@ Given('the project has the installed file {string} holding {string}, recorded in
   lock[rel] = lfSha(Buffer.from(nl(text)));
   w.write(lockFile, JSON.stringify(lock));
 });
+Given('the install lock says init added the import to CLAUDE.md', (w) => {
+  w.write(lockFile, JSON.stringify({ ...(w.exists(lockFile) ? lockOf(w) : {}), 'CLAUDE.md#@AGENTS.md': 'added' }));
+});
 Then('the uninstall report lists {string} under {string}', (w, rel: string, key: string) => assert.ok((w.last.json()[key] as string[]).includes(rel), w.last.output));
 Then('the uninstall report lists nothing under {string}', (w, key: string) => assert.deepEqual(w.last.json()[key], []));
 

@@ -25,12 +25,13 @@ Open the repo in Claude Code and ask it to set up the factory. The `setup` skill
 2. reads the project and `agentic-sdlc forge whoami`, and replaces each `unresolved: <hint>` in the binding with
    what the project states, leaving the rest on your list (`forge.required_checks` comes from the checks
    the trunk ruleset requires);
-3. runs `agentic-sdlc board bootstrap`: the six labels and the ledger issue
+3. opens a pull request with the binding, which you merge before the tasks run;
+4. runs `agentic-sdlc board bootstrap`: the six labels and the ledger issue
    ([the bootstrap feature](../../features/board/bootstrap.feature));
-4. creates the four tasks with `/schedule`, in a cloud environment of this repo whose setup script is
+5. creates the four tasks with `/schedule`, in a cloud environment of this repo whose setup script is
    `templates/runner/environment-setup.sh`, each with its prompt from `templates/runner/` and its triggers;
-5. publishes the board page as a claude.ai artifact and puts its link into `board.page`;
-6. loops `validate --json` and `doctor` until they pass, or each line left is on your list, and ends with your
+6. publishes the board page as a claude.ai artifact and puts its link into `board.page`;
+7. loops `validate --json` and `doctor` until they pass, or each line left is on your list, and ends with your
    to-dos.
 
 The behaviour is in [the init feature](../../features/install/init.feature) and
@@ -62,12 +63,9 @@ CLI can check are marked. They are in the product's own setup.
 | Add the agentic-sdlc plugin to your claude.ai account, and make a cloud environment if you have none. | claude.ai |
 | Protect the trunk (`vcs.trunk`) with a ruleset that requires the product's CI checks. A private repo on GitHub Free cannot enforce it. | the repo's Settings > Rules |
 | Make CI skip draft pull requests (optional; it saves minutes). | your CI |
-| Deploy with GitHub environments named in `product.environments`, so each deploy is recorded, and run end-to-end and smoke tests after the staging deploy. Start the production deploy from the `release/*` branch or from a published Release. | your CD |
+| Deploy with at least two GitHub environments named in `product.environments` (the first staging-like, the last production), so each deploy is recorded, and run end-to-end and smoke tests after the staging deploy. Start the production deploy from the `release/*` branch or from a published Release. | your CD |
 | Open an issue with the `signal` label from your monitoring, if alerts should reach the board. | your monitoring |
 | Write the two docs every ticket is judged against: `paths.importance_doc` and `paths.guiding_narrative`. Without them product questions become holds. | the repo |
-
-The event triggers, the filters and the cloud environment have not been tried on a real task: step zero in
-[the roadmap](../roadmap.md) tests them.
 
 <div class="callout ok">
 

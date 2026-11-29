@@ -86,8 +86,8 @@ Feature: The steward ships what the deployments ran
       Then the gate result "shipped" lists "2"
       And the ticket "1" has Shipped "On production"
 
-  Rule: Merges are looked up per candidate ticket, then in the merged list
-    The github forge searches merged CRs by the ticket they close; its search index can trail a merge.
+  Rule: The merged list is read once, and a search runs only for a ticket it does not place
+    The github forge also searches merged CRs by the ticket they close; one failing search never stops the run.
 
     Background:
       Given these deployments of "staging" are on the forge, newest first:
@@ -96,15 +96,24 @@ Feature: The steward ships what the deployments ran
       And every merge is an ancestor of the deployed revision
       And the forge can search merged CRs by the ticket they close
 
-    Scenario: A forge that searches by ticket is asked about the candidate tickets only
+    Scenario: A merged list that places every ticket needs no search
       When the steward runs for "staging"
       Then the gate result "shipped" lists "1, 2"
-      And the forge was asked about the tickets "1, 2" only
+      And the merged list was read 1 time
+      And the forge was asked about the tickets "" only
 
-    Scenario: A merge the search index does not show yet is found in the merged list
-      Given the forge search index does not show the merge yet
+    Scenario: Only a ticket the merged list does not show is searched for
+      Given the merged list does not show the CR of the ticket "2" yet
       When the steward runs for "staging"
       Then the gate result "shipped" lists "1, 2"
+      And the forge was asked about the tickets "2" only
+
+    Scenario: A search that fails is reported for its ticket and the run goes on
+      Given the merged list does not show the CR of the ticket "2" yet
+      And the forge search of the ticket "2" fails
+      When the steward runs for "staging"
+      Then the gate result "shipped" lists "1"
+      And the gate result "errors" is "2: closing search: search is down"
 
   Rule: A failed newest deployment files one Signal
 
@@ -134,6 +143,17 @@ Feature: The steward ships what the deployments ran
       Given these tickets are on the board:
         | id | status  | labels | title                                            | source |
         | 9  | Signals | signal | Deploy to staging failed at bad1 (deployment 12) | deploy |
+      And these deployments of "staging" are on the forge, newest first:
+        | id | sha  | state   |
+        | 12 | bad1 | failure |
+      When the steward runs for "staging"
+      Then no Signal is opened
+      And the gate result "signal" is "9"
+
+    Scenario: A Signal whose signal label triage removed is still found by its title
+      Given these tickets are on the board:
+        | id | status  | labels | title                                            | source |
+        | 9  | Backlog |        | Deploy to staging failed at bad1 (deployment 12) | deploy |
       And these deployments of "staging" are on the forge, newest first:
         | id | sha  | state   |
         | 12 | bad1 | failure |

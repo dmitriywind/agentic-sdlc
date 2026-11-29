@@ -1,7 +1,8 @@
-# Source: src/board/local.ts and src/board/index.ts; references/architecture.md section 3.1
+# Source: src/board/index.ts (the board verbs and their checks); references/architecture.md section 3.1
+# The board here is a fake (features/support/fakes.ts, .agents/board.json): the product ships only the github-issues adapter.
 @board:local
-Feature: The local board
-  A project with no tracker keeps its tickets in .agents/board.json and drives them through `agentic-sdlc board`.
+Feature: The board verbs, on a fake board
+  The `agentic-sdlc board` verbs and their checks, run on a fake board kept in .agents/board.json.
   Every verb prints the ticket (or the list) as JSON.
 
   Rule: Tickets are created, listed and found

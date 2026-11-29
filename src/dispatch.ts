@@ -6,19 +6,19 @@ import { isMarked, matches, stamp } from './comments.ts';
 import { findStep, readSkills, skillOf, skillsDir } from './skills.ts';
 
 /** The caps as one sentence for a task text, empty when none is set. */
-export const limitsText = (l: Limits = {}): string => {
+const limitsText = (l: Limits = {}): string => {
   const parts = [l.max_turns && `${l.max_turns} turns`, l.max_tokens && `${l.max_tokens} tokens`, l.max_minutes && `${l.max_minutes} minutes`].filter(Boolean);
   return parts.length ? ` Limits for this run: at most ${parts.join(', ')}; stop at the first one you reach.` : '';
 };
 /** The model: the step's `executors` entry (id, or tier), else the step's own tier. */
-export function modelFor(b: Binding, id: string, skillTier?: string): string | undefined {
+function modelFor(b: Binding, id: string, skillTier?: string): string | undefined {
   const ex = b.executors?.[id] ?? b.executors?.[skillOf(id)] ?? b.executors?.default ?? {};
   const tier = ex.model?.tier ?? skillTier;
   return ex.model?.id ?? (tier ? (b.models as Record<string, string> | undefined)?.[tier] : undefined);
 }
 
 /** The caps of a step: `executors.<skill>/<step>`, then `executors.<skill>`, each key falling back to `executors.default`. */
-export function stepLimits(b: Binding, id: string): Limits {
+function stepLimits(b: Binding, id: string): Limits {
   return limitsOf(b, b.executors?.[id] ?? b.executors?.[skillOf(id)] ?? {});
 }
 

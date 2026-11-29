@@ -4,3 +4,4 @@ global lock (`dispatch sdlc`), run `agentic-sdlc next`, release the holds the ow
 step it names (CI red on a ready PR, staging, the top Ready ticket, shaping, learning, any missed event),
 and end with `ledger heartbeat`. You are the only task that takes the lock and writes the cycle heartbeat. You
 are not told what woke you. On `{ skipped: true }` from the lock, stop and write nothing.
+Fail closed: if the `agentic-sdlc` plugin skill and its guard hook are not loaded, make no writes: post nothing, take no lock, and stop with one line saying the plugin is not loaded.

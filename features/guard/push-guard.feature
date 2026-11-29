@@ -139,7 +139,7 @@ Feature: Push guard
         | npm test                                   | blocked |
         | agentic-sdlc forge view 3 && npm test      | blocked |
         | x=agentic-sdlc; $x forge view 3            | blocked |
-        | ../.agents/bin/agentic-sdlc forge view 3   | blocked |
+        | ./node_modules/.bin/agentic-sdlc forge view 3 | blocked |
         | agentic-sdlc forge label 3 add approved    | blocked |
 
   Rule: Other agents and ordinary commands are not restricted
@@ -153,6 +153,22 @@ Feature: Push guard
         | agent                  | command                                              |
         | agentic-sdlc:sdlc-fast | npm test                                             |
         | main                   | git commit -m \"wip # push\" && git push origin feat |
+
+  Rule: No agent writes the approve comment
+    The owner's approval of a head is an `approve` comment the board page posts as the owner.
+
+    Scenario Outline: A comment of the kind approve is blocked however it is made; other kinds pass
+      When the agent <call>
+      Then the command is <verdict>
+
+      Examples:
+        | call                                                                                           | verdict |
+        | runs "agentic-sdlc forge comment 7 --body-file b.md --kind approve --ref abc1234"              | blocked |
+        | runs "agentic-sdlc board comment 7 --kind=approve --ref abc1234 --body-file b.md"              | blocked |
+        | runs "agentic-sdlc forge comment 7 --body-file b.md --kind note"                               | allowed |
+        | runs "gh pr comment 7 --body '<!-- approve abc1234 -->'"                                       | blocked |
+        | calls the MCP tool "mcp__agentic-sdlc__forge_comment" with '{"n":"7","kind":"approve","ref":"abc1234"}' | blocked |
+        | calls the MCP tool "mcp__agentic-sdlc__forge_comment" with '{"n":"7","kind":"note"}'           | allowed |
 
   Rule: The guard fails closed, except on input that is not a tool call
 

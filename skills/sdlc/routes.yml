@@ -57,8 +57,8 @@ groups:
   - { name: shape, scope: [cycle], fill: { status: Ready, to: "{$cycle.min_ready}" } }
   - { name: learn, scope: [cycle], step: learn/propose, from: learning-due }
 
-# Steps the router runs itself, inline: never started as a subagent, outside the parallel_agents cap and the guards.
-navigator: [merge/land, build/open-pr, review/ready, sync, note, escalate, ask]
+# CLI glue the router runs itself, with no model: never dispatched, outside the parallel_agents cap and the guards.
+navigator: [sync, note, ask]
 
 # Instead of a start: over_budget for a ticket `ledger summary` marks overBudget; repeat for a step that failed in
 # each of the last cycle.failure_limit heartbeats with this factory sha (no_ticket: the step for one with no ticket).

@@ -15,8 +15,8 @@ const C = {
   revPass: ['pass', 'pass · Verdict PASS for this head'],
   revFail: ['fail', 'fail · Verdict REMEDIATION REQUIRED'],
   fast: ['pass', 'pass · not needed in the Fast lane'],
-  humWait: ['pend', 'pending · waits for your approved label'],
-  humPass: ['pass', 'pass · approved after the last push'],
+  humWait: ['pend', 'pending · waits for your approval'],
+  humPass: ['pass', 'pass · approved for this head'],
 };
 const allDraft = { Ready: C.draft, 'Your CI': C.run, Verdict: C.revWait, Approval: C.fast };
 const CRIT = [
@@ -93,11 +93,11 @@ const SCENARIOS = [
     build(c1), { ...draft(c1), ck: { ...allDraft, Approval: C.humWait }, set: { cr: 'draft', cls: 'product-full' } },
     review(c2),
     { ...ready(c2), ck: { Ready: C.ready, 'Your CI': C.run, Approval: C.humWait }, set: { cr: 'ready', hold: true },
-      say: 'review/ready marks the pull request ready, which starts your CI. On the Full lane it also holds the ticket: needs-you, with one ask to label the pull request approved after CI is green. Nothing merges.' },
+      say: 'review/ready marks the pull request ready, which starts your CI. On the Full lane it also holds the ticket: needs-you, with one ask to press Approve on the board page after CI is green. Nothing merges.' },
     { ...ci(), ck: { 'Your CI': C.green, Approval: C.humWait }, say: 'Your CI runs the required checks: all green. forge land would still say blocked: the approval is missing.' },
     { t: 'Any time', who: [['you', 'You']], label: 'Approve', ck: { Approval: C.humPass }, art: 'cr',
-      say: 'You read the change and add the approved label to pull request #3, after its latest push. The labeled event wakes sdlc-prs.' },
-    { ...land('Label event'), set: { hold: false, cr: 'merged' }, say: 'merge/land runs forge land: the head is ready, every check is green, the verdict passes for this head and the approval is newer than the last push. It merges and releases the hold.' },
+      say: 'You read the change and press Approve on the board page. It adds the approved label and posts your approve comment for the head of pull request #3. The label event wakes sdlc-prs.' },
+    { ...land('Label event'), set: { hold: false, cr: 'merged' }, say: 'merge/land runs forge land: the head is ready, every check is green, the verdict passes for this head and your approve comment names this head. It merges and releases the hold.' },
     done()]],
   ['deploy', 'Deploy fails', [...upToDraft(), review(c2), ready(c2), ci(), land(c2), done(), staging(), release(),
     { t: 'Release', who: [['ci', 'Your CD'], ['agent', 'steward/production']], label: 'Deploy fails', focus: 'Signals', set: { shipped: 'In release', sig2: true }, art: 'signal2',

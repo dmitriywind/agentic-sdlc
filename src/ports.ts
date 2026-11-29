@@ -42,12 +42,8 @@ export interface Board {
   comments(id: string, q?: { last?: number; marker?: string }): Promise<Comment[]>;
   close(id: string, reason: 'completed' | 'not_planned'): Promise<Item>;
   child(parent: string, child: string): Promise<Item>;
-  /** The repo's milestones, open and closed. Optional: only a board with real milestones has them (`board milestones`). */
+  /** The repo's milestones, open and closed. Optional: only a board with real milestones has them. */
   milestones?(): Promise<Milestone[]>;
-  /** Creates a milestone; an open one with the same title is returned, not an error. Optional (`board milestone-create`). */
-  milestoneCreate?(title: string, due?: string): Promise<Milestone>;
-  /** Deletes the milestone with this title; its issues are left with none. Optional (`board milestone-delete`). */
-  milestoneDelete?(title: string): Promise<Milestone>;
   /** The names of the labels the board holds (doctor tells a missing label from an empty one). Optional. */
   labels?(): Promise<string[]>;
   /**
@@ -58,7 +54,7 @@ export interface Board {
   bootstrap?(labels: string[], heartbeat?: { title: string; body: string }): Promise<{ created: string[]; existing?: string[]; migrated?: string[]; heartbeat?: { id: string; created: boolean } }>;
 }
 
-export interface Check { name: string; state: 'pending' | 'success' | 'failure' | 'missing' }
+interface Check { name: string; state: 'pending' | 'success' | 'failure' | 'missing' }
 
 export interface CR {
   n: string;
@@ -69,6 +65,8 @@ export interface CR {
   headSha: string;
   baseSha: string;
   mergeSha?: string;
+  /** When the CR merged (ISO time); the order of releases. */
+  mergedAt?: string;
   draft: boolean;
   state: 'open' | 'merged' | 'closed';
   behind: boolean;
@@ -79,16 +77,14 @@ export interface CR {
   author: string;
   /** When the head reached the forge (ISO time): the first CI suite on headSha. Absent before CI starts. */
   pushedAt?: string;
+  /** The repository the head branch lives in (`owner/name`); a fork's CR differs from the binding's repo. */
+  headRepo?: string;
   /** The CR's label names (the owner's `rework` label is read from here). */
   labels?: string[];
 }
 
-/** One review of a CR, oldest first. state is lower case: approved, changes_requested, commented, dismissed, pending. sha: the commit reviewed. */
-/** assoc: the reviewer's relation to the repo (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE ...), when the forge reports it. */
-export interface Review { user: string; state: string; sha: string; assoc?: string }
-
 /** One label added to or removed from a CR, oldest first: who did it (bot: the forge marks the account a bot) and when (ISO time, the forge's clock). */
-export interface LabelEvent { label: string; action: 'labeled' | 'unlabeled'; actor: string; bot?: boolean; at: string }
+interface LabelEvent { label: string; action: 'labeled' | 'unlabeled'; actor: string; bot?: boolean; at: string }
 
 /** One deployment of an environment with its latest status (state: success, failure, error, inactive, in_progress, queued, pending). */
 export interface Deployment { id: string; sha: string; ref: string; state: string; createdAt: string; url: string }
@@ -123,13 +119,10 @@ export interface Forge {
   comment(n: string, body: string): Promise<{ id: string; url?: string }>;
   /** Every human-visible comment on the CR, oldest first; author is the login or username. System notes are dropped. */
   comments(n: string): Promise<Comment[]>;
-  approvals(n: string): Promise<Review[]>;
   /** The label history of a CR, oldest first (`forge land` reads forge.approval_label in it). */
   labelEvents(n: string): Promise<LabelEvent[]>;
   /** The newest 30 CI runs; `workflow` keeps those of one workflow, by its name. */
   runs(q?: { ref?: string; failed?: boolean; workflow?: string }): Promise<Run[]>;
-  /** One CI run by id; throws when it does not exist. */
-  run(id: string): Promise<Run>;
   /** The account the forge acts as, and the repo and its default branch when readable (`forge whoami`). Optional. */
   whoami?(): Promise<{ login: string; loginFrom: 'user' | 'repo-owner'; repo?: string; defaultBranch?: string }>;
 }
@@ -141,7 +134,7 @@ export interface VerdictResult { verdict: 'PASS' | 'REMEDIATION REQUIRED'; comme
 export interface LandResult {
   state: 'merged' | 'waiting' | 'blocked';
   blocking: { check: string; state: string }[];
-  needsHuman?: { class: string; who: string[] };
+  needsHuman?: { class: string; who: string[]; note?: string };
 }
 
 export type QueueAction = 'review' | 'rework' | 'red' | 'land' | 'sync' | 'wait' | 'escalate';
@@ -157,20 +150,9 @@ export interface Hold { id: string; kind: string; askedAt: string; replied: bool
 export interface Vcs {
   start(name: string): Promise<{ workdir: string; ref: string }>;
   head(): Promise<{ ref: string; sha: string }>;
-  changed(since?: string): Promise<string[]>;
-  base(): Promise<{ sha: string }>;
   push(): Promise<{ ref: string; sha: string }>;
   cut(rev: string, release: string): Promise<{ ref: string }>;
-  tag(name: string, rev: string): Promise<void>;
   tags(prefix?: string): Promise<{ name: string; sha: string }[]>;
-  checkoutTests(rev: string, paths: string[]): Promise<void>;
-  /** Remove a tree `start` made: workdir, and its branch / topic / client. Missing parts are ignored. */
-  drop(name: string): Promise<void>;
-  /**
-   * A detached tree at `rev` outside the repo root (bench only). `changed` lists every path the
-   * tree now differs from `rev` in (added, modified, deleted, untracked).
-   */
-  snapshot(rev: string): Promise<{ workdir: string; changed(): Promise<string[]>; drop(): Promise<void> }>;
 }
 
 /** What every adapter factory receives. */
@@ -194,7 +176,7 @@ export const parseCloses = (body: string): string[] =>
   [...new Set([...body.matchAll(/^[ \t]*Closes[ \t]+#?([A-Za-z0-9_-]+)[ \t]*$/gim)].map((m) => m[1]))];
 
 /** A step's overrides of the harness run (references/architecture.md section 7). */
-export interface StageDef {
+interface StageDef {
   model?: { tier?: 'fast' | 'balanced' | 'deep'; id?: string };
   /** Per-run caps, positive integers; a step that sets none inherits executors.default (section 7, `limitsOf`). */
   max_turns?: number;
@@ -202,7 +184,7 @@ export interface StageDef {
   max_minutes?: number;
 }
 
-export const LIMIT_KEYS = ['max_turns', 'max_tokens', 'max_minutes'] as const;
+const LIMIT_KEYS = ['max_turns', 'max_tokens', 'max_minutes'] as const;
 export type Limits = { [K in (typeof LIMIT_KEYS)[number]]?: number };
 
 /** A stage's caps: its own, else the default executor's, per key. Only set keys appear. */
@@ -215,7 +197,7 @@ export function limitsOf(b: Pick<Binding, 'executors'>, ex: StageDef): Limits {
 /** An account: one name on both ports, or one name per port. */
 export type Who = string | { board: string; forge: string };
 /** An owner role: one account or a list of them. The first entry is the primary, the one a skill asks or assigns. */
-export type WhoList = Who | Who[];
+type WhoList = Who | Who[];
 /** Every role as a list of account names (empty when unset). */
 export type Owners = { product: string[]; factory: string[]; operator: string[]; security: string[]; compliance: string[]; bots: string[] };
 /** The owners as the board or the forge names them; every role is a list, any member counts as the owner. */
@@ -235,7 +217,7 @@ export interface Binding {
    * compliance are optional roles of the same shape. */
   owners: { product: WhoList; factory: WhoList; operator?: WhoList; security?: WhoList; compliance?: WhoList; bots: Who[] };
   board: {
-    adapter: 'github-issues' | 'local';
+    adapter: 'github-issues';
     options: Record<string, unknown>;
     statuses: string[];
     /** Removed: only a binding written before the rework still has it. */
@@ -299,18 +281,10 @@ export interface Binding {
     enabled?: boolean;
     every_cycles: number;
     min_evidence_runs: number;
-    bench_size: number;
-    auto_merge_classes: 'tuning'[];
-    /** bench compare needs this many shared cases (default 20). */
-    bench_min_cases?: number;
-    /** bench run trials per case, and the trials compare needs (default 3). */
-    bench_trials?: number;
-    /** bench run caps: planned runs (cases x trials) and elapsed minutes. Bench results carry no token count, so there is no token cap. */
-    bench_budget?: { max_runs?: number; max_minutes?: number };
   };
 }
 
-/** Every CLI module (board/, forge/, vcs/ index, gates, ledger, bench, install) exports `cli` of this type. */
+/** Every CLI module (board/, forge/, vcs/ index, gates, ledger, install) exports `cli` of this type. */
 export type PortCli = (argv: string[], ctx: Omit<AdapterContext, 'options'>) => Promise<number>;
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

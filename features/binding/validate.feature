@@ -30,6 +30,7 @@ Feature: A binding is validated before anything runs
         | board.labels        | {"human":"needs-you","signal":3}             | board.labels.signal must be a label name                             |
         | vcs.release_prefix  | ""                                           | vcs.release_prefix must not be empty                                 |
         | executors.x         | {"max_turns":0}                              | executors.x.max_turns must be a positive integer                     |
+        | product.environments | ["production"]                             | add a staging environment: the release rule needs every Done ticket On <first> before a release |
         | product.slo         | {"change_failure_rate_max":1.5,"window_days":30} | change_failure_rate_max must be a number from 0 to 1             |
 
   Rule: A key the model dropped is a warning, never a problem
@@ -57,6 +58,13 @@ Feature: A binding is validated before anything runs
         | forge.ci_workflow          | "CI"                               |
         | paths.no_proof             | ["docs/**"]                        |
         | learning.judge_tier        | "fast"                             |
+        | learning.bench_size        | 20                                 |
+        | learning.bench_min_cases   | 20                                 |
+        | learning.bench_trials      | 3                                  |
+        | learning.bench_budget      | {"max_runs":10}                    |
+        | learning.auto_merge_classes | ["tuning"]                        |
+        | agent_command              | "claude -p"                        |
+        | traces                     | {"uri":"s3://t/{run_id}"}          |
 
   Rule: A bot that is also a product owner is the solo setup, and warns
 

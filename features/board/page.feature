@@ -6,7 +6,8 @@ Feature: The board page shows the owner the whole board and lets the owner act
   the pull request's state and the shipped field; each card names its current step and who it waits for. The data file also
   holds the latest runs of the heartbeat ticket's ledger and the release candidate with what blocks it. The page shows the
   file read-only; with the claude.ai GitHub connector it acts (label changes, comments, a new Signal, the Release issue) and
-  checks the open P0 and deploy Signals again before it opens the Release issue. Every project value comes from the binding.
+  checks the open P0 and deploy Signals again before it opens the Release issue. It also lists the open pull requests and their
+  current head live, and Approve reads the head at the click. Every project value comes from the binding.
 
   Background:
     Given the github-issues board adapter
@@ -52,7 +53,11 @@ Feature: The board page shows the owner the whole board and lets the owner act
   Scenario: The page has the nine stages and asks for the GitHub connector
     When the factory builds the board page on "2026-11-28T12:00:00Z"
     Then the page lists the stages "intake, plan, build, review, checks, merge, staging, release, production"
-    And the page asks for the connector "GitHub" with the tools "list_issues, issue_read, issue_write, add_issue_comment"
+    And the page asks for the connector "GitHub" with the tools "list_issues, issue_read, issue_write, add_issue_comment, list_pull_requests, pull_request_read"
+
+  Scenario: The page is told the bot logins, so a stranger's pull request never takes a card
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the page lists the bot logins "bot"
 
   Scenario: Each card sits in the stage its GitHub state says and names who it waits for
     Given the repo has these issues:
@@ -87,11 +92,12 @@ Feature: The board page shows the owner the whole board and lets the owner act
       | 20     |       | 1      | success |           |
       | 21     |       | 2      | success | needs-you |
     And the binding sets "owners.product" to "po"
-    And the pull request 20 was pushed at "2026-11-28T10:00:00Z" and labeled "Approved" by "PO" at "2026-11-28T11:00:00Z"
+    And the pull request 20 has an approve comment by "PO" for the head "h20"
     When the factory builds the board page on "2026-11-28T12:00:00Z"
     Then the board data places the cards "1=merge:merge/land:agent, 2=merge:approve PR:you"
+    And the board data gives the card "1" the head "h20"
 
-  Scenario Outline: Only a product owner's approval after the push counts, else the pull request waits for you
+  Scenario Outline: Only a product owner's approve comment for the current head counts, else the pull request waits for you
     Given the repo has these issues:
       | number | state line                  |
       | 1      | status=In review, lane=Full |
@@ -99,17 +105,17 @@ Feature: The board page shows the owner the whole board and lets the owner act
       | number | draft | closes | checks  |
       | 20     |       | 1      | success |
     And the binding sets "owners.product" to "po"
-    And the pull request 20 was pushed at "2026-11-28T10:00:00Z" and labeled "approved" by <who> at "<at>"
+    And the pull request 20 has an approve comment by <who> for the head "<head>"
     When the factory builds the board page on "2026-11-28T12:00:00Z"
     Then the board data places the cards "1=<card>"
 
     Examples:
-      | who            | at                   | card                  |
-      | "po"           | 2026-11-28T11:00:00Z | merge:merge/land:agent |
-      | "po"           | 2026-11-28T09:00:00Z | merge:approve PR:you  |
-      | "stranger"     | 2026-11-28T11:00:00Z | merge:approve PR:you  |
+      | who        | head | card                   |
+      | "po"       | h20  | merge:merge/land:agent |
+      | "po"       | h19  | merge:approve PR:you   |
+      | "stranger" | h20  | merge:approve PR:you   |
 
-  Scenario: An approval given by a bot does not count
+  Scenario: The approval label alone is not an approval
     Given the repo has these issues:
       | number | state line                  |
       | 1      | status=In review, lane=Full |
@@ -117,7 +123,7 @@ Feature: The board page shows the owner the whole board and lets the owner act
       | number | draft | closes | checks  |
       | 20     |       | 1      | success |
     And the binding sets "owners.product" to "po"
-    And the pull request 20 was pushed at "2026-11-28T10:00:00Z" and labeled "approved" by the bot "po" at "2026-11-28T11:00:00Z"
+    And the pull request 20 was labeled "approved" by "po"
     When the factory builds the board page on "2026-11-28T12:00:00Z"
     Then the board data places the cards "1=merge:approve PR:you"
 
@@ -162,6 +168,29 @@ Feature: The board page shows the owner the whole board and lets the owner act
     When the factory builds the board page on "2026-11-28T12:00:00Z"
     Then the board data says the release is blocked by "every merged commit has a ticket not yet on staging: #3"
 
+  Scenario: With three environments the first one gates the release and the last one is production
+    Given the binding sets "product.environments" to the list "dev, staging, production"
+    And the repo has these issues:
+      | number | state  | closed at            | state reason | state line                      |
+      | 1      | closed | 2026-11-20T10:00:00Z | completed    | status=Done, shipped=On dev     |
+      | 2      | closed | 2026-11-21T10:00:00Z | completed    | status=Done, shipped=On staging |
+      | 3      | closed | 2026-11-22T10:00:00Z | completed    | status=Done, shipped=On production |
+    And these pull requests are merged, newest first:
+      | number | closes | merge sha |
+      | 32     | 3      | ccc       |
+      | 31     | 2      | bbb       |
+      | 30     | 1      | aaa       |
+    And the newest dev deployment is "success"
+    And the repo has the tags "v2026.11.1"
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data says the release candidate is "ccc" as version "2026.11.2" with the tickets "1, 2"
+    And the board data says the release is not blocked
+
+  Scenario: One environment has nothing to release to
+    Given the binding sets "product.environments" to the list "production"
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data says the release is blocked by "a release needs two environments"
+
   Scenario: Semver bumps the patch of the newest tag
     Given the binding sets "vcs.version_scheme" to "semver"
     And the repo has these issues:
@@ -196,3 +225,17 @@ Feature: The board page shows the owner the whole board and lets the owner act
     Given the binding sets "board.adapter" to "local"
     When the factory builds the board page on "2026-11-28T12:00:00Z"
     Then the verb fails matching "needs the github-issues board"
+
+  Scenario: The release candidate follows merge order, not update order
+    Given the repo has these issues:
+      | number | state  | closed at            | state reason | state line                      |
+      | 1      | closed | 2026-11-20T10:00:00Z | completed    | status=Done, shipped=On staging |
+      | 2      | closed | 2026-11-21T10:00:00Z | completed    | status=Done, shipped=On staging |
+    And these pull requests are merged, listed by last update:
+      | number | closes | merge sha | merged at            |
+      | 30     | 1      | aaa       | 2026-11-20T10:00:00Z |
+      | 31     | 2      | bbb       | 2026-11-21T10:00:00Z |
+    And the newest staging deployment is "success"
+    And the repo has the tags "v2026.11.1"
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data says the release candidate is "bbb" as version "2026.11.2" with the tickets "1, 2"

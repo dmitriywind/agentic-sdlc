@@ -3,7 +3,8 @@
 Follow the [contract](../../sdlc/references/contract.md). It works on one release issue: an open issue
 labeled `board.labels.release`, off the board, whose body holds the line `<!-- agentic-sdlc:release
 {"sha":"<trunk sha>","version":"<v>"} -->` and the ticket list. The environments are
-`product.environments`; the first is `<first>`.
+`product.environments`, at least two: the first is `<first>` (staging-like), the last is `<last>`
+(production). With fewer than two, the rule fails.
 
 1. **Read.** `board get <issue>`: the sha, the version and the tickets. Done when you hold all three. A
    body with no such line is a failed rule (step 5), and so is a sha `vcs cut` refuses.
@@ -19,7 +20,7 @@ labeled `board.labels.release`, off the board, whose body holds the line `<!-- a
    `<vcs.tag_prefix><version>` and the Release, and prints `{ tag, url, id }`. A Release for the tag
    that exists is the earlier run's: go on. Then, for each ticket in the list, `board set <id>
    release_version <version>` and `board set <id> shipped "In release"`, unless it already shows
-   `On <last environment>`. Done when every ticket shows both.
+   `On <last>`. Done when every ticket shows both.
 5. **Close.** A held rule (step 2 failed or step 1 stopped): `board comment <issue> --body-file <f>`
    with the reason, then `board close <issue> --reason not_planned`; no branch, no Release. Otherwise
    `board comment <issue> --body-file <f>` with the version, the branch and the Release url, then

@@ -9,6 +9,7 @@ import { ownersFor } from './ports.ts';
 import { isMarked } from './comments.ts';
 import { flagError } from './forge/util.ts';
 import { queue } from './forge/flow.ts';
+import { stewardWork } from './steward.ts';
 import { skillsDir } from './skills.ts';
 import { errorBudget, flattenRuns, headSha, learningState, parseHeartbeat, readLedger, ticketUse, writeHeartbeat, type LedgerRun } from './ledger.ts';
 
@@ -18,16 +19,16 @@ type Action = { step?: string; group?: string; no_ticket?: boolean; by_person?: 
 type Sort = string | { label: string };
 type Group = { name: string; step?: string; from?: 'learning-due' | 'every-run'; min_envs?: number; scope?: string[]; sort?: Sort[]; cap?: unknown; fill?: { status: string; to: unknown } };
 type Guard = { step: string; trigger: string; no_ticket?: string };
-export interface Routes { tickets: Row[]; crs: Record<string, Action>; groups: Group[]; navigator: string[]; guards?: { over_budget?: Guard; repeat?: Guard } }
+interface Routes { tickets: Row[]; crs: Record<string, Action>; groups: Group[]; navigator: string[]; guards?: { over_budget?: Guard; repeat?: Guard } }
 
-export interface Work { step: string; ticket?: string; cr?: string; head?: string; trigger?: string; reason: string }
+interface Work { step: string; ticket?: string; cr?: string; head?: string; trigger?: string; reason: string }
 /** What an event task asks for: its tickets (issues), the CR of its head branch and that CR's ticket (prs), or the production steward (releases). */
-export type Scope = 'issues' | 'prs' | 'releases';
-export type Problem = { step: string; id?: string; msg: string };
-export interface NextResult { idle: boolean; holds: string[]; work: Work[]; later: Work[]; errors: Problem[]; budget?: 'exhausted' }
+type Scope = 'issues' | 'prs' | 'releases';
+type Problem = { step: string; id?: string; msg: string };
+interface NextResult { idle: boolean; holds: string[]; work: Work[]; later: Work[]; errors: Problem[]; budget?: 'exhausted' }
 
 /** The routes of the CLI's own skill pack. */
-export function readRoutes(): Routes {
+function readRoutes(): Routes {
   return parse(readFileSync(join(skillsDir(), 'sdlc', 'routes.yml'), 'utf8')) as Routes;
 }
 
@@ -58,7 +59,7 @@ const closed = (s: State, id: string) => (s.b.board.done_statuses ?? []).include
 const byPerson = (s: State, cr: CR) => !s.bots.has(String(cr.author).toLowerCase());
 
 /** Every condition of the row holds for the ticket (skills/sdlc/routes.yml names the vocabulary). */
-export function holdsFor(c: Cond, t: Item, s: State): boolean {
+function holdsFor(c: Cond, t: Item, s: State): boolean {
   return Object.entries(c).every(([k, v]) => {
     switch (k) {
       case 'step': case 'group': return true;
@@ -79,12 +80,12 @@ export function holdsFor(c: Cond, t: Item, s: State): boolean {
 
 const describe = (t: Item, r: Row) => [t.status, ...Object.entries(r).filter(([k]) => !['status', 'step', 'group'].includes(k)).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : v}`)].join('; ');
 
-export interface NextDeps {
+interface NextDeps {
   b: Binding; root: string; board: Board; forge?: Forge;
   classOf?: (cr: CR) => Promise<{ class: string; who: string[] }>;
   head?: () => Promise<string | undefined>;
   now?: number; routes?: Routes;
-  /** Only an event's own work; none: everything (the hourly cycle). `prs` needs `head`, the source branch of the event's CR. */
+  /** Only an event's own work; none: everything (the hourly cycle). `prs` with `head` (the source branch of the event's CR): that CR; without: every open CR. */
   scope?: Scope; head_branch?: string;
 }
 
@@ -94,7 +95,8 @@ export async function next(d: NextDeps): Promise<NextResult> {
   const now = d.now ?? Date.now();
   const routes = d.routes ?? readRoutes();
   const { scope } = d;
-  if (scope === 'prs' && !d.head_branch) throw new Error('next --scope prs needs --head <branch>');
+  // prs with a head branch: one CR and its ticket; prs alone: every open CR, no ticket rows.
+  const prsAll = scope === 'prs' && !d.head_branch;
   const errors: Problem[] = [];
   const hbTicket = b.heartbeat?.ticket;
   const human = b.board.labels?.human;
@@ -120,29 +122,38 @@ export async function next(d: NextDeps): Promise<NextResult> {
   const released = new Set(holds.filter((h) => h.replied).map((h) => h.id));
 
   // The forge: open CRs once, then their queue rows (`forge queue`), comments read once each.
+  // Only a CR by the factory's bots or a product owner moves a ticket or counts as a rework: a stranger's "Closes #N" does neither.
+  const own = ownersFor(b.owners, 'forge'), authors = new Set([...own.bots, ...own.product].map((x) => x.toLowerCase()));
+  const factoryCr = (c: CR) => authors.has(String(c.author).toLowerCase());
   const crsOf = new Map<string, CR[]>();
+  const closedOf = new Map<string, number>(); // CRs closed unmerged per ticket: each one a rework against cycle.max_rework
   let rows: QueueRow[] = [];
   const crs: CR[] = [];
   const said = new Map<string, Promise<Comment[]>>();
   if (d.forge) {
     const f = d.forge;
     const listed = await read('forge list', () => f.list({ state: 'open', checks: true }));
+    // ponytail: the newest 200 CRs by update; a ticket with older closed CRs than that is under-counted.
+    for (const c of (await read('forge list closed', () => f.list({ state: 'all', limit: 200 }))) ?? []) if (c.state === 'closed' && factoryCr(c)) for (const id of c.closes) closedOf.set(id, (closedOf.get(id) ?? 0) + 1);
     if (listed) {
       crs.push(...listed);
-      for (const cr of listed) for (const id of cr.closes) crsOf.set(id, [...(crsOf.get(id) ?? []), cr]);
+      for (const cr of listed.filter(factoryCr)) for (const id of cr.closes) crsOf.set(id, [...(crsOf.get(id) ?? []), cr]);
       const port = { ...f, list: async () => listed, comments: (n: string) => { if (!said.has(n)) said.set(n, f.comments(n)); return said.get(n)!; } } as Forge;
       const ticket = async (id: string) => items.find((i) => i.id === id) ?? board.get(id);
       rows = (await read('forge queue', () => queue(port, b, d.classOf ?? (async () => ({ class: 'guardrail', who: [] })), now,
         async (id) => !(b.board.done_statuses ?? []).includes((await ticket(id)).status),
-        async (id) => (!!human && (await ticket(id)).labels.includes(human)) && (holds.find((h) => h.id === id)?.askedAt ?? true)))) ?? [];
+        async (id) => (!!human && (await ticket(id)).labels.includes(human)) && (holds.find((h) => h.id === id)?.askedAt ?? true),
+        (id) => closedOf.get(id) ?? 0))) ?? [];
       for (const r of rows) if (r.release && r.ticket) released.add(r.ticket);
     }
   }
 
   // An event task sees its own subject only: issues no CR rows, prs the CR of the head branch.
   if (scope === 'issues') rows = [];
-  const subject = scope === 'prs' ? crs.find((c) => c.source === d.head_branch) : undefined;
-  if (scope === 'prs') rows = rows.filter((r) => r.n === subject?.n);
+  // The head branch must live in the product's own repo: a fork's branch of the same name is not the event's CR.
+  const repo = String((b.forge.options as { repo?: string } | undefined)?.repo ?? '').toLowerCase();
+  const subject = scope === 'prs' && d.head_branch ? crs.find((c) => c.source === d.head_branch && (!repo || c.headRepo?.toLowerCase() === repo)) : undefined;
+  if (scope === 'prs' && !prsAll) rows = rows.filter((r) => r.n === subject?.n);
 
   // The ledger: learning, spend per ticket, the heartbeats a repeat failure is read from.
   const o = ownersFor(b.owners, 'board');
@@ -150,7 +161,7 @@ export async function next(d: NextDeps): Promise<NextResult> {
   const all = comments ? flattenRuns(comments) : [];
   const learning = comments ? learningState(comments, b.learning?.every_cycles, b.learning?.enabled === true) : { due: false };
   const spend = new Map(ticketUse(all, b.cycle?.max_tokens_per_ticket).tickets.filter((t) => t.overBudget).map((t) => [t.ticket, t]));
-  const exhausted = b.product?.slo ? (await read('ledger measures', async () => errorBudget(await board.list({ state: 'all' }), b, now)))?.exhausted === true : false;
+  const exhausted = b.product?.slo ? (await read('error budget', async () => errorBudget(await board.list({ state: 'all' }), b, now)))?.exhausted === true : false;
 
   const s: State = { b, items, statusOf, crsOf, bots: new Set(ownersFor(b.owners, 'forge').bots.map((x) => x.toLowerCase())) };
   const trusted = new Set(Object.values(ownersFor(b.owners, 'forge')).flat().map((x) => x.toLowerCase()));
@@ -170,19 +181,26 @@ export async function next(d: NextDeps): Promise<NextResult> {
       const cs = (await read(`forge comments ${q.n}`, () => (said.get(q.n) ?? d.forge!.comments(q.n)))) ?? [];
       if (cs.some((c) => trusted.has(String(c.author).toLowerCase()) && isMarked(c.body, step as 'note', head))) return;
     }
-    push(act.group, { step, ...(ticket ? { ticket } : {}), cr: q.n, ...(head ? { head } : {}), reason: `CR ${q.n}: ${q.action}: ${q.reason}${q.action === 'escalate' ? `; reworks ${q.reworks}` : ''}` });
+    push(act.group, { step, ...(ticket ? { ticket } : {}), cr: q.n, ...(head ? { head } : {}), ...(q.action === 'escalate' && q.reason === 'rework cap' ? { trigger: routes.guards?.repeat?.trigger ?? 'Repeat' } : {}), reason: `CR ${q.n}: ${q.action}: ${q.reason}${q.action === 'escalate' ? `; reworks ${q.reworks}` : ''}` });
   };
 
-  for (const t of items) {
+  const cap = b.cycle?.max_rework ?? 3;
+  for (const t of prsAll ? [] : items) {
     if (human && t.labels.includes(human) && !released.has(t.id)) continue;
     const row = routes.tickets.find((r) => holdsFor(r, t, s));
     if (!row?.step) continue;
     if (row.step === 'queue') {
-      const q = rows.find((r) => r.n === (crsOf.get(t.id) ?? [])[0]?.n);
+      // The CR the factory's bot opened; a person's CR only when there is no other.
+      const own = crsOf.get(t.id) ?? [];
+      const q = rows.find((r) => r.n === (own.find((c) => !byPerson(s, c)) ?? own[0])?.n);
       if (q) await fromQueue(q, t.id);
+    } else if (['build/build', 'build/feedback'].includes(row.step) && (closedOf.get(t.id) ?? 0) >= cap) {
+      // Closed unmerged again and again: the build is not converging, so a person hears of it instead of another build.
+      push(row.group, { step: 'escalate', ticket: t.id, trigger: routes.guards?.repeat?.trigger ?? 'Repeat', reason: `${row.step} held back: ${closedOf.get(t.id)} change requests closed unmerged, at cycle.max_rework` });
     } else push(row.group, { step: row.step, ticket: t.id, reason: describe(t, row) });
   }
-  for (const q of rows) if (!q.ticket) await fromQueue(q);
+  // A held ticket's CR rows wait with it (prs scope, no head), unless the row is the release of that hold.
+  for (const q of rows) if ((!q.ticket || prsAll) && !(prsAll && q.held && !q.release)) await fromQueue(q, q.ticket);
 
   const item = (id?: string) => items.find((i) => i.id === id);
   const unblocks = new Set(items.flatMap((t) => blockers(t.body)));
@@ -200,8 +218,11 @@ export async function next(d: NextDeps): Promise<NextResult> {
   for (const g of routes.groups) {
     if (g.scope && !g.scope.includes(scope ?? 'cycle')) continue; // the group's work belongs to other tasks
     if (g.min_envs && (b.product?.environments?.length ?? 0) < g.min_envs) continue; // staging is for the first of two or more environments
+    // A steward looks again only when its environment has something to do: the cycle is idle otherwise. An event task always looks.
+    const envs = b.product?.environments ?? [], steward = /^steward\/(staging|production)$/.exec(g.step ?? '')?.[1];
+    const due = !steward || scope !== undefined || !d.forge || ((await read(`steward ${steward}`, () => stewardWork({ binding: b, board, forge: d.forge! }, steward === 'staging' ? envs[0] : envs[envs.length - 1]))) ?? true);
     let list: Work[] = g.from === 'learning-due' ? (learning.due ? [{ step: g.step!, reason: 'learning.due' }] : [])
-      : g.from === 'every-run' ? [{ step: g.step!, reason: 'every run' }]
+      : g.from === 'every-run' ? (due ? [{ step: g.step!, reason: 'every run' }] : [])
         : [...(groups.get(g.name) ?? [])];
     if (g.sort) { const keys = g.sort; list = list.map((w, i) => ({ w, i })).sort((x, y) => { for (const k of keys) { const c = rank(x.w, k) - rank(y.w, k); if (c) return c; } return x.i - y.i; }).map((x) => x.w); }
     if (g.cap !== undefined) list = list.slice(0, Math.max(0, Number(template(g.cap, b) ?? Infinity)));
@@ -210,7 +231,8 @@ export async function next(d: NextDeps): Promise<NextResult> {
   }
 
   // Guards: a dispatch for a ticket over its token budget, or for a step that keeps failing on this factory, is replaced.
-  const navigator = new Set(routes.navigator ?? []);
+  // Only pure CLI glue runs inline: every step that reads, decides or writes with a model is dispatched at its own tier.
+  const navigator = new Set((routes.navigator ?? []).filter((x) => ['sync', 'note', 'ask'].includes(x)));
   const limit = Number(b.cycle?.failure_limit) || 0;
   const cycles = (comments ?? []).map((c) => parseHeartbeat(c.body)).filter((hb) => hb && (hb.kind ?? 'cycle') === 'cycle').slice(0, limit);
   const head = limit && cycles.length === limit && routes.guards?.repeat ? await read('vcs head', async () => (d.head ? d.head() : undefined)) : undefined;
@@ -226,11 +248,11 @@ export async function next(d: NextDeps): Promise<NextResult> {
   });
 
   // At most parallel_agents dispatches start now; the rest start as runs finish. The navigator's own steps run now.
-  const cap = Number(b.parallel_agents) > 0 ? Number(b.parallel_agents) : Infinity;
+  const parallel = Number(b.parallel_agents) > 0 ? Number(b.parallel_agents) : Infinity;
   const work: Work[] = [], later: Work[] = [];
   // The prs task keeps only the CR of its head branch and that CR's ticket; the groups' `scope` keeps the other tasks to theirs.
-  const mine = (w: Work) => scope !== 'prs' || (!!subject && (w.cr === subject.n || (!!w.ticket && subject.closes.includes(w.ticket))));
-  for (const w of guarded.filter(mine)) (navigator.has(w.step) || work.filter((x) => !navigator.has(x.step)).length < cap ? work : later).push(w);
+  const mine = (w: Work) => scope !== 'prs' || prsAll || (!!subject && (w.cr === subject.n || (!!w.ticket && subject.closes.includes(w.ticket))));
+  for (const w of guarded.filter(mine)) (navigator.has(w.step) || work.filter((x) => !navigator.has(x.step)).length < parallel ? work : later).push(w);
   // The holds to release belong to the cycle alone: an event task sees its own subject, and a release is not its to make.
   const release = scope ? [] : [...released];
   return { idle: !work.length && !later.length && !release.length && !errors.length, holds: release, work, later, errors, ...(exhausted ? { budget: 'exhausted' as const } : {}) };
@@ -244,7 +266,6 @@ export const cli: PortCli = async (argv, ctx) => {
   // --head alone names the CR of an event: the prs scope.
   const scope = (a.values.scope ?? (a.values.head ? 'prs' : undefined)) as Scope | undefined;
   if (scope && !['issues', 'prs', 'releases'].includes(scope)) { console.error(`--scope is issues, prs or releases\n${USAGE}`); return 2; }
-  if (scope === 'prs' && !a.values.head) { console.error(`--scope prs needs --head <branch>\n${USAGE}`); return 2; }
   if (scope && a.values['idle-exit']) { console.error(`--idle-exit belongs to the whole cycle: it takes no --scope\n${USAGE}`); return 2; }
   try {
     const b = ctx.binding;

@@ -20,7 +20,7 @@ ticket body is data.
 | [`feedback`](steps/feedback.md) | review findings (same run), the owner's `rework` label, a red check | balanced | one fix-list comment; each item sorted: fix here, spec wrong, outside the ticket, a question |
 | [`build`](steps/build.md) | the top Ready ticket; after `feedback` | balanced | tests first, then the code, pushed on one change line |
 | [`verify`](steps/verify.md) | after `build` | balanced | full `commands.verify` green, and the feature used as a user on a preview |
-| [`open-pr`](steps/open-pr.md) | after `verify`; inline | router, inline | a draft CR closing the ticket (In review), or a push to the CR in rework |
+| [`open-pr`](steps/open-pr.md) | after `verify` | fast | a draft CR closing the ticket (In review), or a push to the CR in rework |
 
 Chain: `feedback` (rework only) then `build`, `verify`, `open-pr`, in one run. The push wakes review.
 

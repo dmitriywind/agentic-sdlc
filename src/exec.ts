@@ -6,6 +6,27 @@ export type Exec = (cmd: string, args: string[], opts?: { cwd?: string; input?: 
 export const exec: Exec = (cmd, args, opts = {}) =>
   execFileSync(cmd, args, { encoding: 'utf8', cwd: opts.cwd, input: opts.input, env: opts.env ?? process.env, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
 
+/** One value for a shell command line: POSIX single quotes, Windows double quotes. */
+function quote(v: string, win = process.platform === 'win32'): string {
+  if (/[\r\n\0]/.test(v)) throw new Error(`refusing a command value with a newline or NUL: ${JSON.stringify(v)}`);
+  if (!win) return `'${v.replaceAll("'", `'\\''`)}'`;
+  if (v.includes('"')) throw new Error(`refusing a command value with a double quote: ${v}`);
+  return `"${v.replace(/(\\+)$/, '$1$1')}"`; // a trailing backslash must not escape the closing quote
+}
+
+/** Fills `{name}` placeholders with quoted values; unknown placeholders stay. */
+export const fill = (tpl: string, vars: Record<string, string>, win?: boolean): string =>
+  tpl.replace(/\{(\w+)\}/g, (m, k: string) => (vars[k] === undefined ? m : quote(vars[k], win)));
+
+/**
+ * Runs a command line in the platform shell. On Windows the line travels in an env var: Node's
+ * argv quoting (`\"`) is not what cmd parses, and a value's `%` is then never expanded.
+ */
+export const shell = (exec: Exec, cmd: string, cwd: string): string =>
+  process.platform === 'win32'
+    ? exec('cmd', ['/d', '/v:off', '/c', '%AGENTIC_SDLC_CMD%'], { cwd, env: { ...process.env, AGENTIC_SDLC_CMD: cmd } })
+    : exec('sh', ['-c', cmd], { cwd });
+
 /** HTTP JSON call for REST adapters. Tests pass a fake. */
 export type Http = (method: string, url: string, opts?: { headers?: Record<string, string>; body?: unknown; tries?: number; timeoutMs?: number }) => Promise<any>;
 
@@ -22,7 +43,7 @@ const TRIES = 3;
 const MAX_WAIT_MS = 30_000;
 
 /** Retry-After in ms (seconds or an HTTP date), else exponential backoff from 1s; capped at 30s. */
-export function retryWait(retryAfter: string | null, attempt: number, now = Date.now()): number {
+function retryWait(retryAfter: string | null, attempt: number, now = Date.now()): number {
   let ms = 1000 * 2 ** (attempt - 1);
   if (retryAfter) {
     const secs = Number(retryAfter);
@@ -34,7 +55,7 @@ export function retryWait(retryAfter: string | null, attempt: number, now = Date
 }
 
 /** An error message with every URL (and the given strings, such as the one that was called) replaced by `<url>`: a URL may hold a secret. */
-export function scrubUrl(message: string, ...urls: (string | undefined)[]): string {
+function scrubUrl(message: string, ...urls: (string | undefined)[]): string {
   let out = message.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>');
   for (const u of urls) {
     if (!u) continue;
@@ -75,7 +96,7 @@ export const http: Http = async (method, url, opts = {}) => {
 };
 
 /** True for a `gh` call that only reads: `gh api` GET, and the view and list subcommands. */
-export function ghReads(args: string[]): boolean {
+function ghReads(args: string[]): boolean {
   if (args[0] === 'api') {
     const i = args.findIndex((a) => a === '-X' || a === '--method');
     if (i >= 0) return String(args[i + 1]).toUpperCase() === 'GET';

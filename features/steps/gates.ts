@@ -52,6 +52,8 @@ Given('the ancestry of the merges in the deployed revision is:', (w, t: DataTabl
 });
 Given('the forge can search merged CRs by the ticket they close', (w) => { w.gate.searchByTicket = true; });
 Given('the forge search index does not show the merge yet', (w) => { w.gate.indexTrails = true; });
+Given('the merged list does not show the CR of the ticket {string} yet', (w, id: string) => { w.gate.listMisses.push(id); });
+Given('the forge search of the ticket {string} fails', (w, id: string) => { w.gate.searchFails.push(id); });
 Given('a deploy of a later environment sets Shipped of the ticket {string} to {string} while the steward runs', (w, id: string, value: string) => { w.gate.meanwhile.set(id, value); });
 
 // ---- When ----
@@ -75,4 +77,5 @@ Then('one Signal is opened with the labels {string}', (w, labels: string) => {
 Then('the Signal {string} is commented with {string}', (w, id: string, text: string) => { const c = w.gate.commented.filter((x) => x.id === id); assert.equal(c.length, 1, JSON.stringify(w.gate.commented)); assert.ok(c[0].body.includes(text), c[0].body); });
 Then('the Signal body does not mention {string}', (w, text: string) => { assert.ok(w.gate.created.length, 'no Signal was opened'); assert.ok(!w.gate.created.at(-1)!.body.includes(text), w.gate.created.at(-1)!.body); });
 Then('the Signal body mentions {string}', (w, text: string) => assert.ok(w.gate.created.at(-1)?.body.includes(text), String(w.gate.created.at(-1)?.body)));
-Then('the forge was asked about the tickets {string} only', (w, ids: string) => { assert.deepEqual(w.gate.asked, list(ids)); assert.equal(w.gate.listed, 0); });
+Then('the forge was asked about the tickets {string} only', (w, ids: string) => assert.deepEqual(w.gate.asked, list(ids)));
+Then('the merged list was read {int} time', (w, n: number) => assert.equal(w.gate.listed, n));

@@ -250,10 +250,10 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
   <g font-size="10.5" style="font-family: var(--mono); fill: var(--agent)">
     <text x="242" y="511">fast · Haiku</text><text x="442" y="511">deep · Opus</text>
     <text x="242" y="631">balanced · Sonnet</text><text x="442" y="631">deep · Opus</text>
-    <text x="242" y="751">balanced · Sonnet</text><text x="442" y="751">balanced · Sonnet</text><text x="642" y="751">balanced · Sonnet</text><text x="842" y="751">router, inline</text>
-    <text x="242" y="871">balanced · Sonnet</text><text x="442" y="871">router, inline</text>
+    <text x="242" y="751">balanced · Sonnet</text><text x="442" y="751">balanced · Sonnet</text><text x="642" y="751">balanced · Sonnet</text><text x="842" y="751">fast · Haiku</text>
+    <text x="242" y="871">balanced · Sonnet</text><text x="442" y="871">fast · Haiku</text>
     <text x="442" y="991">fast · Haiku</text>
-    <text x="442" y="1111">router, inline</text>
+    <text x="442" y="1111">fast · Haiku</text>
     <text x="442" y="1231">fast · Haiku</text>
     <text x="442" y="1351">fast · Haiku</text>
     <text x="442" y="1471">fast · Haiku</text>
@@ -281,7 +281,7 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
       <tr><td><code>signal</code></td><td>monitoring, product code, you</td><td>a problem to triage</td><td>sdlc-issues (Issue opened)</td></tr>
       <tr><td><code>idea</code></td><td><code>learn/propose</code></td><td>an SDLC improvement for you to approve or close</td><td>nothing</td></tr>
       <tr><td><code>needs-you</code></td><td>the agent</td><td>a question or an approval waits for you; your reply comment releases it on the next hourly run</td><td>nothing</td></tr>
-      <tr><td><code>approved</code></td><td>you</td><td>on an idea: build it. On a PR: merge it. A new commit removes it</td><td>sdlc-issues or sdlc-prs (labeled)</td></tr>
+      <tr><td><code>approved</code></td><td>you</td><td>on an idea: build it. On a PR: the board page adds it with your <code>approve</code> comment for the head commit; only that comment counts, and a new commit makes it stale</td><td>sdlc-issues or sdlc-prs (labeled)</td></tr>
       <tr><td><code>rework</code></td><td>you</td><td>send a PR back with your comments</td><td>sdlc-prs (labeled)</td></tr>
       <tr><td><code>release</code></td><td>the board page's Release button</td><td>your go-ahead for one release, with the commit it covers</td><td>sdlc-issues (Issue opened)</td></tr>
     </tbody>
@@ -299,7 +299,7 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
       <tr><td class="stage">sdlc-issues</td><td>GitHub · Issue · opened<br>GitHub · Issue · labeled</td><td>none exists for issues; <code>next</code> finds nothing due on other labels</td><td><code>intake/triage</code> → <code>plan/groom</code> · an approved idea to Backlog · <code>ship/cut</code></td><td>yes: several triggers on one task</td></tr>
       <tr><td class="stage">sdlc-prs</td><td>GitHub · Pull request · opened<br>GitHub · Pull request · synchronized<br>GitHub · Pull request · labeled</td><td>Head branch starts with <code>feature/</code>, on each trigger</td><td><code>review/review</code> → <code>review/ready</code> · <code>build/feedback</code> → build → verify → push · <code>merge/land</code></td><td>yes</td></tr>
       <tr><td class="stage">sdlc-releases</td><td>GitHub · Release · published</td><td>none</td><td><code>steward/production</code></td><td>yes</td></tr>
-      <tr><td class="stage">sdlc-cycle</td><td>Schedule · hourly</td><td>—</td><td><code>steward/pr</code>, <code>steward/staging</code>, <code>plan/shape</code> → <code>build/build</code>, <code>learn/propose</code>, replies to <code>needs-you</code>, and any step whose event was missed</td><td>yes: one hour is the shortest schedule</td></tr>
+      <tr><td class="stage">sdlc-cycle</td><td>Schedule · hourly</td><td>—</td><td><code>steward/pr</code>, <code>steward/staging</code> and <code>steward/production</code> (only when a deployment needs attention), <code>plan/shape</code> → <code>build/build</code>, <code>learn/propose</code>, replies to <code>needs-you</code>, and any step whose event was missed</td><td>yes: one hour is the shortest schedule</td></tr>
     </tbody>
   </table>
   </div>
@@ -311,14 +311,15 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
   <div class="cols">
     <ul>
       <li><strong>GitHub enforces the checks.</strong> The product's trunk ruleset requires its own CI checks. A merge over REST fails while they are red, whoever asks.</li>
-      <li><strong>Fast lane.</strong> <code>review/ready</code> marks the PR ready and picks the lane. On the fast lane, <code>merge/land</code> waits in the same session for CI and merges when it is green. If CI takes longer than the run's time budget, <code>sdlc-cycle</code> merges it on the next hour.</li>
-      <li><strong>Other lanes.</strong> The agent adds <code>needs-you</code>. You add <code>approved</code>, which wakes <code>sdlc-prs</code>, and <code>merge/land</code> merges once CI is green.</li>
+      <li><strong>Fast lane.</strong> <code>review/ready</code> marks the PR ready and picks the lane. Only a PR that the factory's own account opened can take the fast lane; the lane and size in an untrusted issue author's state line are ignored, so that PR is Full. On the fast lane, <code>merge/land</code> waits in the same session for CI and merges when it is green. If CI takes longer than the run's time budget, <code>sdlc-cycle</code> merges it on the next hour.</li>
+      <li><strong>Other lanes.</strong> The agent adds <code>needs-you</code>. You press Approve on the board page: it adds <code>approved</code> and posts your <code>approve</code> comment for the PR's head commit. The label wakes <code>sdlc-prs</code>, and <code>merge/land</code> merges once CI is green. The label alone does not count: <code>merge/land</code> is blocked with "approve on the board page".</li>
     </ul>
     <ul>
-      <li><strong>A new commit cancels the approval.</strong> <code>approved</code> counts only when you added it after the newest push, so an approval covers only the commit you saw. Add it again after a new push.</li>
-      <li><strong>Solo owner.</strong> A cloud task acts as your own GitHub account, so when you are the only owner an <code>approved</code> label cannot be told from the agent's; only the guard hook, which refuses to add it, stands between them.</li>
-      <li><strong>Rework stops after three rounds.</strong> The fourth time, the agent adds <code>needs-you</code> instead of building again.</li>
-      <li><strong>No auto-merge.</strong> <code>forge land</code> merges over REST, pinned to the head it checked, and arms nothing. GitHub auto-merge needs GraphQL, which the proxy refuses today. If step zero shows it works from a cloud task, it could replace the wait in <code>merge/land</code>.</li>
+      <li><strong>An approval binds to a commit.</strong> Your <code>approve</code> comment names the head commit you saw (<code>&lt;!-- approve &lt;sha&gt; --&gt;</code>). A new push changes the head, so the approval no longer counts; approve again on the board page.</li>
+      <li><strong>Agents cannot approve.</strong> The CLI refuses to post an <code>approve</code> comment, and the guard hook refuses it for Bash, <code>gh</code> and <code>curl</code>, and the MCP comment tools.</li>
+      <li><strong>Solo owner.</strong> A cloud task acts as your own GitHub account, so when you are the only owner <code>owners.bots</code> may name you (<code>validate</code> warns). An <code>approve</code> comment then cannot be told from the agent's; only the guard hook, which refuses to write it, stands between them.</li>
+      <li><strong>Rework stops after three rounds.</strong> Failed reviews and PRs closed without a merge both count against <code>cycle.max_rework</code> for the ticket. After that, the agent adds <code>needs-you</code> (an escalation, Repeat) instead of building again.</li>
+      <li><strong>No auto-merge.</strong> <code>forge land</code> merges over REST, pinned to the head it checked, and arms nothing. GitHub auto-merge needs GraphQL, which the proxy refuses today.</li>
     </ul>
   </div>
 </section>
@@ -338,16 +339,16 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
       <tr><td class="stage">3 Build</td><td><code>build/feedback</code></td><td><span class="pill agent">balanced · Sonnet</span></td><td>review findings (same run); <code>rework</code> from you; red CI (hourly)</td><td>one fix-list comment. Each item: fix here; the spec is wrong (close the PR, back to Plan); outside the ticket (a Signal); a question (<code>needs-you</code>)</td></tr>
       <tr><td></td><td><code>build/build</code></td><td><span class="pill agent">balanced · Sonnet</span></td><td>hourly: the top Ready ticket; after build/feedback</td><td>tests first, then the code, on <code>feature/&lt;ticket&gt;-&lt;name&gt;</code></td></tr>
       <tr><td></td><td><code>build/verify</code></td><td><span class="pill agent">balanced · Sonnet</span></td><td>after build/build</td><td>full <code>commands.verify</code> green, and the feature used through its UI or API on a preview</td></tr>
-      <tr><td></td><td><code>build/open-pr</code></td><td><span class="pill agent">router, inline</span></td><td>after build/verify</td><td>a new draft PR with <code>Closes #n</code>, or a push to the PR in rework</td></tr>
+      <tr><td></td><td><code>build/open-pr</code></td><td><span class="pill agent">fast · Haiku</span></td><td>after build/verify</td><td>a new draft PR with <code>Closes #n</code>, or a push to the PR in rework</td></tr>
       <tr><td class="stage">4 Review</td><td><code>review/review</code></td><td><span class="pill agent">balanced · Sonnet</span></td><td>PR opened or synchronized, as a draft</td><td>a verdict against the spec; findings go to build/feedback in the same run</td></tr>
-      <tr><td></td><td><code>review/ready</code></td><td><span class="pill agent">router, inline</span></td><td>a pass verdict</td><td>the PR marked ready and the lane picked; other lanes add <code>needs-you</code></td></tr>
+      <tr><td></td><td><code>review/ready</code></td><td><span class="pill agent">fast · Haiku</span></td><td>a pass verdict</td><td>the PR marked ready and the lane picked; other lanes add <code>needs-you</code></td></tr>
       <tr><td class="stage">5 Checks</td><td>product CI</td><td><span class="pill product">product</span></td><td>PR marked ready</td><td>the checks that the product's ruleset requires</td></tr>
       <tr><td></td><td><code>steward/pr</code></td><td><span class="pill agent">fast · Haiku</span></td><td>hourly: CI red on a ready PR</td><td>the failed check named, then build/feedback in the same run</td></tr>
       <tr><td class="stage">6 Merge</td><td>approve PR</td><td><span class="pill owner">you</span></td><td>—</td><td><code>approved</code> on the PR (other lanes only)</td></tr>
-      <tr><td></td><td><code>merge/land</code></td><td><span class="pill agent">router, inline</span></td><td>fast lane: right after review/ready. Other lanes: <code>approved</code></td><td>waits for green CI on the current head, then a squash merge. GitHub closes the issue</td></tr>
+      <tr><td></td><td><code>merge/land</code></td><td><span class="pill agent">fast · Haiku</span></td><td>fast lane: right after review/ready. Other lanes: <code>approved</code></td><td>waits for green CI on the current head, then a squash merge. GitHub closes the issue</td></tr>
       <tr><td class="stage">7 Staging</td><td>product CD</td><td><span class="pill product">product</span></td><td>merge to the trunk</td><td>a deployment to the <code>staging</code> environment, then e2e and smoke tests</td></tr>
       <tr><td></td><td><code>steward/staging</code></td><td><span class="pill agent">fast · Haiku</span></td><td>hourly</td><td>nothing when green; a Signal when the deploy or its tests are red</td></tr>
-      <tr><td class="stage">8 Release</td><td>Release button</td><td><span class="pill owner">you</span></td><td>on the board page, open only when the release rule holds</td><td>an issue labeled <code>release</code> that names the commit and its tickets</td></tr>
+      <tr><td class="stage">8 Release</td><td>Release button</td><td><span class="pill owner">you</span></td><td>on the board page, open only when the release rule holds: every Done ticket merged by that commit is on the first environment (staging-like), and that environment's newest deployment is green on it</td><td>an issue labeled <code>release</code> that names the commit and its tickets</td></tr>
       <tr><td></td><td><code>ship/cut</code></td><td><span class="pill agent">fast · Haiku</span></td><td>Issue opened with <code>release</code></td><td>the rule checked again on that commit; <code>release/&lt;version&gt;</code> and a GitHub Release on it; the issue closed. A changed commit stops the cut</td></tr>
       <tr><td class="stage">9 Production</td><td>product CD</td><td><span class="pill product">product</span></td><td>the release branch or the Release, as the product sets it up</td><td>a deployment to the <code>production</code> environment</td></tr>
       <tr><td></td><td><code>steward/production</code></td><td><span class="pill agent">fast · Haiku</span></td><td>Release published; then hourly until the deploy ends</td><td>nothing when green; a Signal when red</td></tr>
@@ -359,7 +360,7 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
 <section>
   <h2>No ticket gets stuck</h2>
   <ul>
-    <li><strong>You close a PR without a merge.</strong> The hourly run does not rebuild it. It adds <code>needs-you</code> to the issue and asks what you want.</li>
+    <li><strong>You close a PR without a merge.</strong> The hourly run does not rebuild it. It adds <code>needs-you</code> to the issue and asks what you want. Each such PR counts as a rework against <code>cycle.max_rework</code>.</li>
     <li><strong>The spec is wrong.</strong> <code>build/feedback</code> closes the draft PR and sends the ticket back to Plan. The next spec gets a new PR.</li>
     <li><strong>You answer a question.</strong> A comment is not an event, so the hourly run reads your reply and removes <code>needs-you</code>.</li>
     <li><strong>A P0 fix.</strong> The Release button offers the newest trunk commit whose tickets are all on staging, so a P0 fix can ship when the tickets before it are ready, even if newer tickets are not.</li>
@@ -395,7 +396,8 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
     <div>
       <h3>Setup does itself</h3>
       <ol>
-        <li>It writes <code>.agents/binding.yml</code>: the trunk, the branch pattern, the CI check names, the environment names and the model for each tier.</li>
+        <li>It writes <code>.agents/binding.yml</code>: the trunk, the branch pattern, the CI check names, at least two environment names (the first staging-like, the last production) and the model for each tier.</li>
+        <li>It opens a pull request with the binding, which you merge before the tasks run.</li>
         <li>It creates the six labels and the ledger issue.</li>
         <li>It creates the four Claude tasks with <code>/schedule</code> and attaches their triggers and filters (Claude Code 2.1.225 or later).</li>
         <li>It publishes the board page and gives you its link.</li>
@@ -417,13 +419,11 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
 </section>
 
 <section>
-  <h2>Still open: step zero tests these first</h2>
+  <h2>Limits</h2>
   <ol>
-    <li>Whether a label or a push that the agent makes wakes a task. The task acts as your GitHub account, and the docs do not say. The design needs it only for <code>synchronized</code> after a rework push; without it, review waits for the next hour.</li>
-    <li>Whether auto mode works when the task runs on a cheap model. The router is a CLI call, so the task itself can run on Sonnet if Haiku stalls.</li>
-    <li>Whether the plugin's agents, with their <code>model</code> field, run as subagents in a cloud task.</li>
-    <li>Whether a draft PR can be marked ready, and a GitHub Release made, over REST behind the proxy.</li>
-    <li>The hourly cap on GitHub events for each task; events over the cap are dropped.</li>
+    <li>Each task has an hourly cap on GitHub events; events over the cap are dropped. The hourly run reads what an event missed.</li>
+    <li>A review after a rework push may wait for the next hourly run.</li>
+    <li>A comment is not an event. The hourly run reads your reply.</li>
   </ol>
 </section>
 </main>

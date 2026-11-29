@@ -27,12 +27,12 @@ and each Scenario, and each row of an Examples table, to an `it` on `node:test`.
 
 Layout:
 
-- `features/<area>/<thing>.feature`. Areas: bench, binding, board, cli, comments, cycle, dispatch, forge, gates,
+- `features/<area>/<thing>.feature`. Areas: binding, board, cli, comments, cycle, dispatch, forge, gates,
   guard, install, ledger, mcp, plugin, skills, vcs.
 - `features/steps/<area>.ts` holds the step definitions of that area; `features/steps/common.ts` holds the
   vocabulary every area reuses. All steps are global: a step phrase means one thing everywhere.
 - `features/support/` is the machinery: `gherkin.ts` (parser), `steps.ts` (`Given`, `When`, `Then`),
-  `world.ts` (the per-scenario World), `fakes.ts` (in-memory board and forge for gates), `run.ts`.
+  `world.ts` (the per-scenario World), `fakes.ts` (in-memory board and forge, the test board among them), `run.ts`.
 
 Rules:
 

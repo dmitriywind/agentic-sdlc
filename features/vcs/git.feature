@@ -1,19 +1,13 @@
 # Owner: src/vcs/git.ts. Real git repositories in a temp folder, driven through the vcs port.
 Feature: The git vcs port
-  A change line is a worktree under .agents/work on a branch of its own. The port starts it, reports what it
-  changed from the trunk, publishes it and removes it, and it refuses any name, revision or path that git
-  could read as an option.
+  A change line is a worktree under .agents/work on a branch of its own. The port starts it, publishes it and cuts
+  a release line from it, and it refuses any name or revision that git could read as an option.
 
-  Rule: A change line runs from start to drop
+  Rule: A change line is cut into a release line
 
     Background:
       Given a trunk with one commit, pushed to an origin
       And the change line "claude/feature/t-1-x" is started
-
-    Scenario: Changed lists the files the line changed from the trunk
-      When the line "claude/feature/t-1-x" commits the file "b.txt" containing "2"
-      Then the files the line "claude/feature/t-1-x" changed are "b.txt"
-      And the base of the line "claude/feature/t-1-x" is the trunk tip
 
     Scenario: Cut puts a release branch on the origin at the given commit
       Given the line "claude/feature/t-1-x" commits the file "b.txt" containing "2"
@@ -42,26 +36,23 @@ Feature: The git vcs port
       When the change line "claude/feature/t-2-x" is started again
       Then the line "claude/feature/t-2-x" is at the commit the other clone pushed
 
-  Rule: A snapshot is a detached tree that holds no later commit
-
-    Background:
-      Given a repository with a commit, and a later commit that adds "later.txt"
-      And a snapshot is taken of the first commit
-
-    Scenario: Changed sees edits, adds and deletes in the snapshot
-      When the snapshot gets the file "a.txt" containing "2"
-      And the snapshot gets the file "new.txt" containing "n"
-      And the snapshot loses the file "gone.txt"
-      Then the files the snapshot changed are "a.txt, gone.txt, new.txt"
-
   Rule: A name, revision or path that git could read as an option is refused
 
-    Scenario Outline: A revision, tag name or path cannot be an option
+    Scenario Outline: A name or revision cannot be an option
       Given a repository with a commit, and a later commit that adds "later.txt"
       When I try the vcs verb "<verb>" with "<first>" and "<second>"
       Then the call fails saying "not allowed"
 
       Examples:
         | verb           | first          | second |
-        | checkout-tests | HEAD           | -f     |
+        | cut            | -f             | 1      |
+        | cut            | HEAD           | -f     |
         | start          | 7-x            |        |
+
+  Rule: Tags are listed newest first, with the commit each points at
+
+    Scenario: A prefix keeps only the tags that start with it
+      Given a trunk with one commit, pushed to an origin
+      And the trunk has the tags "v1.0, v1.1, other"
+      When the tags with the prefix "v" are listed
+      Then the tags listed are "v1.1, v1.0"

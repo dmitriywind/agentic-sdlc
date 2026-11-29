@@ -15,7 +15,7 @@ Every step follows the [contract](../sdlc/references/contract.md).
 | Step | Runs on | Tier | Ends with |
 |---|---|---|---|
 | [`review`](steps/review.md) | a CR the queue lists with action `review` | balanced | a verdict for the head; findings go to `build/feedback` in the same run |
-| [`ready`](steps/ready.md) | a pass verdict; inline | router, inline | the CR ready and the lane picked; a lane that needs approval adds `needs-you` |
+| [`ready`](steps/ready.md) | a pass verdict | fast | the CR ready and the lane picked; a lane that needs approval adds `needs-you` |
 
 Rules for every step:
 

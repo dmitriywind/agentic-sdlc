@@ -2,8 +2,7 @@
 @cli:forge
 Feature: forge land merges only when the agent-side safety holds on the head
   `forge land <n> [--wait <minutes>]` squash-merges a CR only when, on its current head, it is not a draft, every
-  forge.required_checks entry is green, a trusted verdict comment passes, and a lane that needs a human has a fresh
-  `approved` label. It waits (bounded) only for a check still running. It never arms auto-merge and never merges a draft.
+  forge.required_checks entry is green, a trusted verdict comment passes, and a lane that needs a human has an `approve` comment from a product owner for exactly that head. It waits (bounded) only for a check still running. It never arms auto-merge and never merges a draft.
 
   Background:
     Given the forge requires the checks "ci"
@@ -32,6 +31,19 @@ Feature: forge land merges only when the agent-side safety holds on the head
         | ready | ci=success | mallory: pass for h1, 1m ago     | blocked | verdict=missing   | a stranger's verdict does not count   |
         | ready | ci=success | bot: pass for h1, 9m ago; bot: fail for h1, 2m ago | blocked | verdict=fail | the newest verdict decides |
 
+    Scenario Outline: A required name counts green only when every entry with that name succeeds
+      Given the CR "5" is "ready" with the checks "<checks>"
+      And the CR "5" has the comments "bot: pass for h1, 1m ago"
+      When the CR "5" is landed
+      Then the land state is "<state>"
+      And the checks blocking the land are "<blocking>"
+
+      Examples:
+        | checks               | state   | blocking   | why                                    |
+        | ci=success, ci=success | merged  | none       | both entries succeed                   |
+        | ci=success, ci=failure | blocked | ci=failure | one entry of the name is red           |
+        | ci=success, ci=pending | waiting | ci=pending | one entry of the name still runs       |
+
     Scenario: A merge is one squash of exactly the head that was checked
       Given the CR "5" is "ready" with the checks "ci=success"
       And the CR "5" has the comments "bot: pass for h1, 1m ago"
@@ -44,7 +56,7 @@ Feature: forge land merges only when the agent-side safety holds on the head
       When the CR "5" is landed
       Then nothing was merged
 
-  Rule: A lane that needs a human also needs a fresh approval label
+  Rule: A lane that needs a human also needs the owner's approval of this head
 
     Background:
       Given the approval class of every CR is "product-full", owned by "po"
@@ -56,48 +68,44 @@ Feature: forge land merges only when the agent-side safety holds on the head
       Then the land state is "blocked"
       And the checks blocking the land are "approval=missing"
       And the land needs a human of "po"
+      And the land asks to "approve on the board page"
       And nothing was merged
 
-    Scenario: An approval after the head was pushed lands the CR
-      Given the approval label was applied 2 minutes ago on the CR "5"
+    Scenario: An approval of this head lands the CR
+      Given "po" approved the head "h1" of the CR "5" 2 minutes ago
       When the CR "5" is landed
       Then the land state is "merged"
       And the CR "5" was merged at its head
 
-    Scenario Outline: Only a product owner's label is an approval
-      Given the label "approved" was applied by "<actor>" 2 minutes ago on the CR "5"
+    Scenario Outline: Only a product owner's approval comment counts
+      Given "<actor>" approved the head "h1" of the CR "5" 2 minutes ago
       When the CR "5" is landed
       Then the land state is "<state>"
 
       Examples:
-        | actor   | state   | why                         |
-        | po      | merged  | the product owner           |
-        | bot     | blocked | a bot's label is not it     |
-        | mallory | blocked | a stranger's label is not it |
+        | actor   | state   | why                              |
+        | po      | merged  | the product owner                |
+        | bot     | blocked | the factory's own account        |
+        | mallory | blocked | a stranger                       |
 
     Scenario: A solo owner whose login is also in owners.bots approves
       Given the binding sets "owners.bots" to the list "bot, po"
-      And the approval label was applied 2 minutes ago on the CR "5"
+      And "po" approved the head "h1" of the CR "5" 2 minutes ago
       When the CR "5" is landed
       Then the land state is "merged"
 
-    Scenario: A GitHub App account never approves, even under an owner's login
-      Given the binding sets "owners.bots" to the list "bot, po"
-      And the label "approved" was applied by the app "po" 2 minutes ago on the CR "5"
-      When the CR "5" is landed
-      Then the land state is "blocked"
-
-    Scenario: An approval from before the head was pushed is stale, so it is absent
-      Given the approval label was applied 10 minutes ago on the CR "5"
+    Scenario: The label alone is not an approval
+      Given the approval label was applied 2 minutes ago on the CR "5"
       When the CR "5" is landed
       Then the land state is "blocked"
       And the checks blocking the land are "approval=missing"
+      And the land asks to "approve on the board page"
 
-    Scenario: An approval that was removed is absent
-      Given the approval label was applied 4 minutes ago on the CR "5"
-      And the approval label was removed 2 minutes ago on the CR "5"
+    Scenario: An approval of another head is absent
+      Given "po" approved the head "h0" of the CR "5" 2 minutes ago
       When the CR "5" is landed
       Then the land state is "blocked"
+      And the checks blocking the land are "approval=missing"
 
     Scenario Outline: forge.human_approval says which lanes need it
       Given the forge asks human approval "<mode>"
@@ -127,7 +135,7 @@ Feature: forge land merges only when the agent-side safety holds on the head
         | checks |
         |        |
 
-  Rule: A Fast lane needs a small ticket
+  Rule: A Fast lane needs a small ticket, opened by the factory's own bot
 
     Scenario Outline: The lane is Fast only for a ticket marked Fast whose size is within fast_lane_max_size
       When the lane of a CR that closes a ticket of the Lane "<lane>" and the size "<size>" is decided
@@ -140,3 +148,13 @@ Feature: forge land merges only when the agent-side safety holds on the head
         | Fast | L    | product-full | over the limit               |
         | Fast |      | product-full | no size                      |
         | Full | S    | product-full | the Lane field says Full     |
+
+    Scenario Outline: Only a CR authored by an owners.bots login can be Fast
+      When the lane of a CR by "<author>" that closes a ticket of the Lane "Fast" and the size "S" is decided
+      Then the lane is "<class>"
+
+      Examples:
+        | author  | class        | why                      |
+        | bot     | product-fast | the factory's own bot    |
+        | mallory | product-full | a stranger               |
+        | po      | product-full | a person, even an owner  |

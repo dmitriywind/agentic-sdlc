@@ -1,7 +1,6 @@
 # Mark the CR ready
 
-Follow the [contract](../../sdlc/references/contract.md). Inline: the router runs it in its own
-session after a pass verdict for the head. Marking ready starts the product's CI.
+Follow the [contract](../../sdlc/references/contract.md). A dispatched step, after a pass verdict for the head. Marking ready starts the product's CI.
 
 1. **Check.** `forge comments <n> --kind verdict --last 1 --trusted` passes for the current head
    (`forge view <n>`). A newer head, or a fail, stops the step. Done when the verdict is a pass for
@@ -10,8 +9,8 @@ session after a pass verdict for the head. Marking ready starts the product's CI
    Done when you name it.
 3. **Ready.** `forge ready <n>`. Done when the CR is no longer a draft.
 4. **Approval.** When the lane needs the owner (`forge.human_approval`: `full-lane` and the lane is
-   Full, or `always`): run `escalate` (Sign-off) for the ticket, the ask saying "label the CR
-   `<forge.approval_label>` after CI is green to merge it". Never apply that label. The hold is the
+   Full, or `always`): run `escalate` (Sign-off) for the ticket, the ask saying "approve the CR on
+   the board page after CI is green to merge it". Never apply the label. The hold is the
    `needs-you` label; a CR with no ticket asks on the CR and the heartbeat ticket. Done when the
    hold is posted, or the lane needs none.
 
@@ -22,5 +21,5 @@ session after a pass verdict for the head. Marking ready starts the product's CI
 
 ## Next
 
-Fast lane, or an approval already given: `merge/land` on the same CR, in this session. Otherwise
+Fast lane, or an approval already given: `merge/land` on the same CR. Otherwise
 none: the owner's `approved` label starts `merge/land`.

@@ -15,42 +15,48 @@ Fields, lanes, sub-issues: [board.md](references/board.md).
 |---|---|---|
 | `intake` | `triage` (fast) | a Signal |
 | `plan` | `groom` (balanced), `shape` (deep) | a new Backlog ticket; an approved idea; hourly |
-| `build` | `feedback`, `build`, `verify` (balanced), `open-pr` (inline) | review findings, `rework`, red CI; the top Ready ticket |
-| `review` | `review` (balanced), `ready` (inline) | a draft CR; a pass verdict |
+| `build` | `feedback`, `build`, `verify` (balanced), `open-pr` (fast) | review findings, `rework`, red CI; the top Ready ticket |
+| `review` | `review` (balanced), `ready` (fast) | a draft CR; a pass verdict |
 | `steward` | `pr`, `staging`, `production` (fast) | red CI on a ready CR; hourly; a published Release |
-| `merge` | `land` (inline) | the fast lane after `review/ready`; the owner's `approved` |
+| `merge` | `land` (fast) | the fast lane after `review/ready`; the owner's `approved` |
 | `ship` | `cut` (fast) | a release issue |
 | `learn` | `propose` (deep) | `learning.due` |
-| `escalate` | one, run inside the calling step | any step |
+| `escalate` | one (balanced) | any step |
 
 The routes are data: [routes.yml](routes.yml). Which step a ticket or a CR takes, the order, the caps
 and the guards live there and nowhere else.
 
+Every step has its own tier in its skill metadata: fast is haiku, balanced is sonnet, deep is opus
+(agents `sdlc-fast`, `sdlc-balanced`, `sdlc-deep`). The binding can override the model per tier
+(`models`) and per step (`executors.<skill>/<step>.model`); `dispatch` prints the model it resolved.
+The router only routes: it does no step's work.
+
 ## One pass
 
 A task wakes this skill and is not told what woke it; it names a scope (`issues`, `prs`, `releases`,
-or none for the cycle). Run one pass and stop. On a fresh runner run `commands.install` first.
+or none for the cycle). Run one pass and stop. The cycle's `next` call is `agentic-sdlc next --idle-exit`. On a fresh runner run `commands.install` first.
 
 1. **Claim** (cycle only). `dispatch sdlc --ticket <heartbeat.ticket>`; on `{ skipped: true }` stop and
    write nothing. The event scopes take no global lock: each entry below is claimed on its own
    subject by `dispatch`.
-2. **Next.** `agentic-sdlc next` with the task's scope (`--scope issues`, `--scope prs --head
-   <the checked-out branch>`, `--scope releases`, none for the cycle), saved as `next.json`. Cycle
+2. **Next.** `agentic-sdlc next` with the task's scope (`--scope issues`, `--scope prs`, adding `--head
+   <the checked-out branch>` only when that branch is not the trunk, `--scope releases`, none for the cycle), saved as `next.json`. Cycle
    only: an `idle: true` result has posted the heartbeat; stop. Done when you hold its output.
 3. **Release holds** (cycle only). `board release <id>` for every id in `holds`.
-4. **Stale approval.** Leave `forge.approval_label` on the CR: `forge land` and the board page count
-   it only when a product owner added it after the head's push, so a stale one is already absent.
+4. **Approval.** Leave `forge.approval_label` on the CR. An approval binds to a commit: the board page's
+   Approve button adds the label and posts an owner comment of kind `approve` whose ref is the head sha;
+   `forge land` counts only that pair for the current head. A label alone is not an approval.
 5. **Work.** Act on each `work` entry in order; start the next `later` entry as a run finishes.
-   - An inline step (`merge/land`, `build/open-pr`, `review/ready`, `sync`, `note`, `escalate`, `ask`):
-     follow its file in this session. `sync` is `forge sync <cr>`; `note` is one `forge comment <cr>
+   - CLI glue, run in this session (`sync`, `note`, `ask`; no model step): `sync` is `forge sync <cr>`; `note` is one `forge comment <cr>
      --kind note --ref <head>` asking the CR's author to update it; `ask` is one `board comment
      <heartbeat.ticket> --kind ask` to `owners.factory`.
-   - Any other step: `dispatch <step>` with the entry's `--ticket` and `--cr`; run the task it prints
-     as a subagent of the step's tier (`sdlc-fast`, `sdlc-balanced`, `sdlc-deep`; `review/review` on
-     `sdlc-reviewer`) in a fresh context with its own scratch folder. On `{ skipped: true }` leave the
+   - Every other step: `dispatch <step>` with the entry's `--ticket` and `--cr`; run the task it prints
+     as a subagent of the tier it prints (`sdlc-fast`, `sdlc-balanced`, `sdlc-deep`; `review/review` on
+     `sdlc-reviewer`) in a fresh context with its own scratch folder. With no plugin agent, use a general subagent with the
+     model `dispatch` prints. On `{ skipped: true }` leave the
      entry alone and list it as skipped, not as an error.
-   - **Hand-off.** When a step ends, run the step its file names under **Next**, on the same ticket and
-     CR, in this session. A step that names none ends the entry. A failed step goes in `errors`; the
+   - **Hand-off.** When a step ends, `dispatch` the step its file names under **Next**, on the same ticket and
+     CR, as a subagent of that step's tier. A step that names none ends the entry. A failed step goes in `errors`; the
      pass goes on.
    Done when every entry is acted on, or `cycle.time_budget_minutes` is spent.
 6. **Report.** Write `report.json`: `runs` (one row per run started: `id`, `skill` as

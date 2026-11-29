@@ -1,8 +1,8 @@
 // The plugin's CLI shim, bin/agentic-sdlc, run as a process, and the reviewer agent's tool boundary.
 // State on w.state: agent (the frontmatter of the agent file being asked about).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { Given, When, Then } from '../support/steps.ts';
 import { REPO, type World } from '../support/world.ts';
 
@@ -19,6 +19,34 @@ When('bin/agentic-sdlc runs with --version in a project that pins no build', (w)
   w.env.CLAUDE_PROJECT_DIR = join(REPO, 'test');
   w.last = w.spawn([join(REPO, 'bin/agentic-sdlc'), '--version']);
 });
+// A build stub: prints where it ran and with what, then echoes its stdin. Stands for dist/bin.js of a project or of a plugin.
+const stubBuild = (name: string) => `console.log(JSON.stringify({ build: '${name}', cwd: process.cwd(), argv: process.argv.slice(2) }));\nprocess.stdin.pipe(process.stdout);\n`;
+const put = (file: string, text: string) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
+/** A copy of the plugin's launcher at <root>/plugin/<rel>, with a package.json so it loads as a module, and no dist/ beside it. */
+const pluginCopy = (w: World, rel: string) => {
+  put(w.path('plugin', 'package.json'), '{"type":"module"}');
+  mkdirSync(w.path('plugin', dirname(rel)), { recursive: true });
+  copyFileSync(join(REPO, rel), w.path('plugin', rel));
+  return w.path('plugin', rel);
+};
+Given('a project that pins its own build', (w) => { put(w.path('proj', 'node_modules', 'agentic-sdlc', 'dist', 'bin.js'), stubBuild('project')); });
+Given('a plugin with a build of its own', (w) => { put(w.path('plugin', 'dist', 'bin.js'), stubBuild('plugin')); });
+Given('a plugin with no build', () => {});
+When('the launcher {string} runs with {string} for the project', (w, rel: string, args: string) => {
+  const file = pluginCopy(w, rel);
+  w.env.CLAUDE_PROJECT_DIR = w.path('proj');
+  mkdirSync(w.path('proj'), { recursive: true });
+  w.last = w.spawn([file, ...args.split(' ')], 'ping\n', w.root);
+});
+Then('the build that ran is the {word} build', (w, which: string) => assert.equal(JSON.parse(w.last.stdout.split('\n')[0]).build, which, w.last.output));
+Then('the build ran in the project folder with the arguments {string}', (w, args: string) => {
+  const out = JSON.parse(w.last.stdout.split('\n')[0]);
+  assert.equal(realpathSync(out.cwd), realpathSync(w.path('proj')));
+  assert.deepEqual(out.argv, args.split(' '));
+});
+Then('the build got the standard input {string}', (w, text: string) => assert.equal(w.last.stdout.split('\n')[1], text));
+Then('the launcher says {string}', (w, text: string) => assert.ok(w.last.stderr.includes(text), w.last.stderr));
+
 Then('it prints the package version', (w) => assert.equal(w.last.stdout.trim(), JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version));
 
 // ---- the session-start hook (hooks/session-start.mjs), run as a process on a project ----

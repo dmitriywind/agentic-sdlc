@@ -1,10 +1,9 @@
 import type { AdapterContext, Binding, Board, Comment, Hold, Item, LogicalField, PortCli } from '../ports.ts';
 import { ownersFor } from '../ports.ts';
 import { UNRESOLVED, validateBinding } from '../binding.ts';
-import { isFactoryComment, isMarked, matches, parseKind, parseWritableKind, selectComments, stamp, stampBody } from '../comments.ts';
+import { isFactoryComment, isMarked, matches, parseKind, parseWritableKind, refusePlainMarker, selectComments, stamp, stampBody } from '../comments.ts';
 import { UsageError, bodyFile, parseStrict, type VerbSpec } from '../forge/util.ts';
 import { createGithubIssuesBoard, HEARTBEAT } from './github-issues.ts';
-import { createLocalBoard } from './local.ts';
 import { boardPage } from './page.ts';
 import { createForge } from '../forge/index.ts';
 import { createVcs } from '../vcs/index.ts';
@@ -12,8 +11,11 @@ import { packageRoot } from '../install.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+/** The board adapters by name. The product ships github-issues; a test adds its fake board here (features/support/fakes.ts). */
+export const BOARD_ADAPTERS: Record<string, (ctx: AdapterContext) => Board> = { 'github-issues': createGithubIssuesBoard };
+
 export function createBoard(ctx: AdapterContext): Board {
-  const make = { 'github-issues': createGithubIssuesBoard, local: createLocalBoard }[ctx.binding.board.adapter];
+  const make = BOARD_ADAPTERS[ctx.binding.board.adapter];
   if (!make) throw new Error(`unknown board adapter '${ctx.binding.board.adapter}'`);
   // The same required-option check `validate` runs: a missing key fails here, not as `gh ... undefined`.
   const missing = validateBinding({ ...ctx.binding, board: { ...ctx.binding.board, options: ctx.options } } as Binding)
@@ -117,9 +119,6 @@ export const VERBS: Record<string, VerbSpec> = {
   close: { value: ['reason'] },
   child: {},
   bootstrap: {},
-  milestones: {},
-  'milestone-create': { value: ['due'] },
-  'milestone-delete': {},
   page: { value: ['out', 'connector'] },
 };
 
@@ -133,7 +132,6 @@ const USAGE = `usage: agentic-sdlc board <verb>
   comments <id> [--last <n>] [--kind <kind> [--ref <value>] | --marker <text>] [--author <a>]... [--trusted]
   hold <id> --kind <trigger> --body-file <f>    holds    release <id>
   close <id> --reason completed|not_planned    child <parent> <child>
-  milestones   milestone-create <title> [--due <YYYY-MM-DD>]   milestone-delete <title>   (github-issues)
   bootstrap   (the labels and the heartbeat ticket the binding needs; idempotent)
   page --out <dir> [--connector <name>]   (the owner's read-only board page and its data file, to publish on claude.ai)`;
 
@@ -179,7 +177,7 @@ export const cli: PortCli = async (argv, base) => {
         need(1);
         if (a.has('ref') && !a.has('kind')) throw new Usage('board comment: --ref needs --kind');
         if (a.get('kind') === 'heartbeat') { let f: unknown; try { f = JSON.parse(body()).factory; } catch { /* not JSON: the ledger skips it */ } if (f !== undefined && !(typeof f === 'string' && /^[0-9a-f]{7,40}$/.test(f))) throw new Usage('board comment: heartbeat factory must be a hex sha (the sha field of vcs head)'); }
-        out = await board.comment(id, a.has('kind') ? stampBody(body(), parseWritableKind(a.get('kind')!), a.get('ref'), { specMarker: base.binding.spec_marker }) : body());
+        out = await board.comment(id, a.has('kind') ? stampBody(body(), parseWritableKind(a.get('kind')!), a.get('ref'), { specMarker: base.binding.spec_marker }) : refusePlainMarker(body(), { specMarker: base.binding.spec_marker }));
         break;
       }
       case 'hold': need(1); out = await hold(board, base.binding, id, req('kind'), body()); break;
@@ -211,14 +209,6 @@ export const cli: PortCli = async (argv, base) => {
         break;
       case 'child': need(2); out = await board.child(id, a.pos[1]); break;
       case 'bootstrap': out = await bootstrap(board, base.binding); break;
-      case 'milestones': case 'milestone-create': case 'milestone-delete': {
-        const m = { milestones: board.milestones, 'milestone-create': board.milestoneCreate, 'milestone-delete': board.milestoneDelete }[verb];
-        if (!m) throw new Error(`board ${verb}: this board has no milestones`);
-        if (verb !== 'milestones') need(1);
-        if (a.has('due') && !/^d{4}-d{2}-d{2}$/.test(a.get('due')!)) throw new Usage('board milestone-create: --due is YYYY-MM-DD');
-        out = verb === 'milestones' ? await board.milestones!() : verb === 'milestone-create' ? await board.milestoneCreate!(id, a.get('due')) : await board.milestoneDelete!(id);
-        break;
-      }
       case 'page': {
         if (!a.has('out')) throw new Usage('board page: --out <dir>');
         const dir = resolve(base.root, req('out'));

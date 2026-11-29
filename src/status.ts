@@ -7,6 +7,7 @@ import { BINDING_PATH, bindingWarnings, unresolved } from './binding.ts';
 import type { Binding, Board, CR, Forge, PortCli } from './ports.ts';
 import { holds } from './board/index.ts';
 import { next } from './next.ts';
+import { approved } from './forge/flow.ts';
 import { headSha, parseHeartbeat, readLedger } from './ledger.ts';
 import { ownersFor } from './ports.ts';
 
@@ -34,6 +35,7 @@ export function personSteps(b: Binding, trunkLines: string[]): Person[] {
       where: `https://github.com/${repo}/settings/rules > New ruleset: require the product's CI checks on ${b.vcs?.trunk ?? 'the trunk'}`,
       verified: trunkLines.some((l) => l.startsWith('ok   trunk protection')) ? true : trunkLines.some((l) => /^(warn: trunk protection|fail trunk protection)/.test(l)) ? false : null,
     },
+    { step: 'Merge the binding PR', where: `https://github.com/${repo}/pulls: the pull request that carries .agents/binding.yml (/agentic-sdlc:setup opens it); the tasks need it on ${b.vcs?.trunk ?? 'the trunk'}`, verified: null },
     b.board?.page
       ? { step: 'Open the board page', where: b.board.page, verified: true }
       : { step: 'For the board page: add the custom connector GitHub on claude.ai, then install its GitHub app on the repo owner', where: 'https://claude.ai/customize/connectors (name GitHub, URL https://api.githubcopilot.com/mcp/); https://github.com/apps/claude-github-mcp-connector/installations/new', verified: null },
@@ -42,8 +44,8 @@ export function personSteps(b: Binding, trunkLines: string[]): Person[] {
 }
 
 /**
- * The open CRs that wait for the owner's approval label: a lane that needs approval (`classOf` names who may give it) and no
- * label applied after the head was pushed (the same rule `forge land` applies). Apply the label to approve.
+ * The open CRs that wait for the owner's approval: a lane that needs approval (`classOf` names who may give it) and no owner
+ * `approve` comment for the current head (the same rule `forge land` applies). The board page's Approve button posts it.
  */
 async function approvals(crs: CR[], b: Binding, classOf: (cr: CR) => Promise<{ class: string; who: string[] }>, forge?: Forge) {
   const out: Waiting[] = [];
@@ -52,8 +54,7 @@ async function approvals(crs: CR[], b: Binding, classOf: (cr: CR) => Promise<{ c
     if (cr.draft) continue;
     const { class: klass, who } = await classOf(cr);
     if (!who.length) continue;
-    const ev = forge ? (await forge.labelEvents(cr.n)).filter((e) => e.label.toLowerCase() === label.toLowerCase()).at(-1) : undefined;
-    if (ev?.action === 'labeled' && !!cr.pushedAt && Date.parse(ev.at) > Date.parse(cr.pushedAt)) continue;
+    if (forge && (await approved(forge, b, cr))) continue;
     out.push({ kind: 'approval', cr: cr.n, url: cr.url, ...(cr.closes[0] ? { ticket: cr.closes[0] } : {}), class: klass, who, label });
   }
   return out;

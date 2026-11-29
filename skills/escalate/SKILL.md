@@ -3,12 +3,12 @@ name: escalate
 description: Use when a step is unsure of its authority, meets an escalation trigger, or needs a product ruling, a sign-off, a credential or a device.
 user-invocable: false
 metadata:
-  tier: fast
+  tier: balanced
 ---
 
 # Escalate
 
-Follow the [contract](../sdlc/references/contract.md). It runs inside the calling step, at any
+Follow the [contract](../sdlc/references/contract.md). It is a dispatched step the calling step hands to, at any
 working status; it is never a status and calls no other skill.
 
 1. **Search first.** Read `paths.importance_doc` and its pointers, then every file in

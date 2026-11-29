@@ -90,7 +90,7 @@ VIZ.cycle = function cycle(el) {
     'In review: each PR\'s queue action (rework, land, sync), except review', 'Tickets In progress',
     'Ready from the top, at most <code>cycle.max_implementations</code> new', 'Backlog: grooming for no Priority, then shaping while fewer than <code>cycle.min_ready</code> are Ready'];
   const COLS = ['Signals', 'Backlog', 'Ready', 'In progress', 'In review', 'Done'];
-  const TIER = { 'intake/triage': 'fast', 'ship/cut': 'fast', 'steward/staging': 'fast', 'steward/pr': 'fast', 'build/build': 'balanced', 'build/feedback': 'balanced', 'plan/groom': 'balanced', 'plan/shape': 'deep', 'review/review': 'balanced' };
+  const TIER = { 'intake/triage': 'fast', 'ship/cut': 'fast', 'steward/staging': 'fast', 'steward/pr': 'fast', 'steward/production': 'fast', 'build/open-pr': 'fast', 'review/ready': 'fast', 'merge/land': 'fast', 'build/build': 'balanced', 'build/feedback': 'balanced', 'plan/groom': 'balanced', 'plan/shape': 'deep', 'review/review': 'balanced' };
   const BOARD = [
     ['24', 'Signals', 'User report: upload hangs', ['signal']],
     ['20', 'Backlog', 'Release: 2026.11.2', ['release (off the board)']],
@@ -110,7 +110,7 @@ VIZ.cycle = function cycle(el) {
   ];
   const IDLE_BOARD = [
     ['7', 'Backlog', 'Let users export their data', ['needs-you', 'no reply']],
-    ['10', 'In review', 'Audit log', ['waits for approved']],
+    ['10', 'In review', 'Audit log', ['waits for your approval']],
     ['9', 'Done', 'Add a farewell message', ['On production']],
     ['14', 'Done', 'Fix: sign-in fails on Safari', ['P0', 'On production']],
   ];
@@ -164,8 +164,8 @@ VIZ.cycle = function cycle(el) {
     + '<div class="cy-order"><h4 id="cy-order-h">Route: the order</h4><ol id="cy-order" aria-labelledby="cy-order-h">' + ORDER.map((t) => '<li>' + t + '</li>').join('') + '</ol></div></div>'
     + '<div id="cy-hb" aria-live="polite"></div>'
     + '<div class="cy-cmds"><p>Read the heartbeats back as the run ledger:</p>'
-    + ['agentic-sdlc ledger summary', 'agentic-sdlc ledger stale --max-hours 3'].map((c) => '<div class="codeblock"><pre><code>' + esc(c) + '</code></pre><button class="btn copy" type="button">Copy</button></div>').join('')
-    + '<p><code>ledger stale</code> is the silence check: it fails when no heartbeat arrived in the last 3 hours.</p></div>';
+    + ['agentic-sdlc status', 'agentic-sdlc ledger summary'].map((c) => '<div class="codeblock"><pre><code>' + esc(c) + '</code></pre><button class="btn copy" type="button">Copy</button></div>').join('')
+    + '<p><code>status</code> shows the age of the last heartbeat: a stopped task is silent, so watch it.</p></div>';
 
   const board = $('#cy-board', el), now = $('#cy-now', el), hb = $('#cy-hb', el), playBtn = $('#cy-play', el);
   let sc = 'normal', steps = plan(sc), i = 0, timer = null;
