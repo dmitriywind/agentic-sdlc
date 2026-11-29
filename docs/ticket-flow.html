@@ -54,7 +54,6 @@ td.stage { font-weight: 600; white-space: nowrap; }
 .pill.agent { color: var(--agent); border-color: var(--agent); }
 .pill.owner { color: var(--owner); border-color: var(--owner); }
 .pill.product { color: var(--product); border-color: var(--product); border-style: dashed; }
-.new { font-family: var(--mono); font-size: 0.7rem; color: var(--loop); margin-left: 6px; }
 ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75ch; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; }
 .cols > * { min-width: 0; }
@@ -127,7 +126,7 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
   <g font-size="11" style="font-family: var(--sans); fill: var(--muted)">
     <text x="32" y="106">opens a signal issue</text><text x="32" y="164">comments, 4 action labels</text><text x="32" y="222">every ticket, every run</text>
     <text x="312" y="94">issues: the board, 6 labels</text>
-    <text x="312" y="116">the ledger: one line per run</text>
+    <text x="312" y="116">the ledger: the hourly heartbeat</text>
     <text x="312" y="138">pull requests: draft, ready, merged</text>
     <text x="312" y="160">product CI/CD and its deployments</text>
     <text x="312" y="182">releases</text>
@@ -318,39 +317,39 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
     <ul>
       <li><strong>A new commit cancels the approval.</strong> Each synchronized event removes <code>approved</code> before the new review, so an approval counts only for the commit you saw.</li>
       <li><strong>Rework stops after three rounds.</strong> The fourth time, the agent adds <code>needs-you</code> instead of building again.</li>
-      <li><strong>If GitHub auto-merge works from a cloud task</strong> (it needs GraphQL, which the proxy refuses today), it replaces the wait in <code>merge/land</code>. Step zero tests it.</li>
+      <li><strong>No auto-merge.</strong> <code>forge land</code> merges over REST, pinned to the head it checked, and arms nothing. GitHub auto-merge needs GraphQL, which the proxy refuses today. If step zero shows it works from a cloud task, it could replace the wait in <code>merge/land</code>.</li>
     </ul>
   </div>
 </section>
 
 <section>
   <h2>Each step, what starts it, what it leaves</h2>
-  <p class="lead"><span class="new">new</span> marks a step that does not exist in this form today. "Router, inline" means a single CLI call in the router's own session, with no subagent.</p>
+  <p class="lead">"Router, inline" means a single CLI call in the router's own session, with no subagent. A step that ends names the next step in its file, and the router runs it in the same session.</p>
   <div class="scroll" style="margin-top:14px">
   <table>
     <thead><tr><th>Stage</th><th>Step</th><th>Model</th><th>Starts on</th><th>Ends with</th></tr></thead>
     <tbody>
-      <tr><td class="stage">1 Intake</td><td><code>intake/triage</code><span class="new">new name</span></td><td><span class="pill agent">fast · Haiku</span></td><td>Issue opened with <code>signal</code></td><td>Backlog (then groom in the same run), or closed as noise or a duplicate</td></tr>
-      <tr><td></td><td><code>learn/propose</code><span class="new">new</span></td><td><span class="pill agent">deep · Opus</span></td><td>hourly, when learning is due</td><td>an issue labeled <code>idea</code> with its evidence. Replaces learn/judge and learn/improve</td></tr>
+      <tr><td class="stage">1 Intake</td><td><code>intake/triage</code></td><td><span class="pill agent">fast · Haiku</span></td><td>Issue opened with <code>signal</code></td><td>Backlog (then groom in the same run), or closed as noise or a duplicate</td></tr>
+      <tr><td></td><td><code>learn/propose</code></td><td><span class="pill agent">deep · Opus</span></td><td>hourly, when learning is due</td><td>an issue labeled <code>idea</code> with its evidence. Replaces learn/judge and learn/improve</td></tr>
       <tr><td></td><td>approve idea</td><td><span class="pill owner">you</span></td><td>—</td><td><code>approved</code> on the idea, or you close it as not planned</td></tr>
       <tr><td class="stage">2 Plan</td><td><code>plan/groom</code></td><td><span class="pill agent">balanced · Sonnet</span></td><td>after triage; an approved idea</td><td>priority set, large items split</td></tr>
       <tr><td></td><td><code>plan/shape</code></td><td><span class="pill agent">deep · Opus</span></td><td>hourly</td><td>a spec comment: the ticket is Ready</td></tr>
-      <tr><td class="stage">3 Build</td><td><code>build/feedback</code><span class="new">new</span></td><td><span class="pill agent">balanced · Sonnet</span></td><td>review findings (same run); <code>rework</code> from you; red CI (hourly)</td><td>one fix-list comment. Each item: fix here; the spec is wrong (close the PR, back to Plan); outside the ticket (a Signal); a question (<code>needs-you</code>)</td></tr>
+      <tr><td class="stage">3 Build</td><td><code>build/feedback</code></td><td><span class="pill agent">balanced · Sonnet</span></td><td>review findings (same run); <code>rework</code> from you; red CI (hourly)</td><td>one fix-list comment. Each item: fix here; the spec is wrong (close the PR, back to Plan); outside the ticket (a Signal); a question (<code>needs-you</code>)</td></tr>
       <tr><td></td><td><code>build/build</code></td><td><span class="pill agent">balanced · Sonnet</span></td><td>hourly: the top Ready ticket; after build/feedback</td><td>tests first, then the code, on <code>feature/&lt;ticket&gt;-&lt;name&gt;</code></td></tr>
-      <tr><td></td><td><code>build/verify</code><span class="new">new</span></td><td><span class="pill agent">balanced · Sonnet</span></td><td>after build/build</td><td>full <code>commands.verify</code> green, and the feature used through its UI or API on a preview</td></tr>
-      <tr><td></td><td><code>build/open-pr</code><span class="new">new</span></td><td><span class="pill agent">router, inline</span></td><td>after build/verify</td><td>a new draft PR with <code>Closes #n</code>, or a push to the PR in rework</td></tr>
+      <tr><td></td><td><code>build/verify</code></td><td><span class="pill agent">balanced · Sonnet</span></td><td>after build/build</td><td>full <code>commands.verify</code> green, and the feature used through its UI or API on a preview</td></tr>
+      <tr><td></td><td><code>build/open-pr</code></td><td><span class="pill agent">router, inline</span></td><td>after build/verify</td><td>a new draft PR with <code>Closes #n</code>, or a push to the PR in rework</td></tr>
       <tr><td class="stage">4 Review</td><td><code>review/review</code></td><td><span class="pill agent">balanced · Sonnet</span></td><td>PR opened or synchronized, as a draft</td><td>a verdict against the spec; findings go to build/feedback in the same run</td></tr>
-      <tr><td></td><td><code>review/ready</code><span class="new">new</span></td><td><span class="pill agent">router, inline</span></td><td>a pass verdict</td><td>the PR marked ready and the lane picked; other lanes add <code>needs-you</code></td></tr>
+      <tr><td></td><td><code>review/ready</code></td><td><span class="pill agent">router, inline</span></td><td>a pass verdict</td><td>the PR marked ready and the lane picked; other lanes add <code>needs-you</code></td></tr>
       <tr><td class="stage">5 Checks</td><td>product CI</td><td><span class="pill product">product</span></td><td>PR marked ready</td><td>the checks that the product's ruleset requires</td></tr>
-      <tr><td></td><td><code>steward/pr</code><span class="new">new</span></td><td><span class="pill agent">fast · Haiku</span></td><td>hourly: CI red on a ready PR</td><td>the failed check named, then build/feedback in the same run</td></tr>
+      <tr><td></td><td><code>steward/pr</code></td><td><span class="pill agent">fast · Haiku</span></td><td>hourly: CI red on a ready PR</td><td>the failed check named, then build/feedback in the same run</td></tr>
       <tr><td class="stage">6 Merge</td><td>approve PR</td><td><span class="pill owner">you</span></td><td>—</td><td><code>approved</code> on the PR (other lanes only)</td></tr>
       <tr><td></td><td><code>merge/land</code></td><td><span class="pill agent">router, inline</span></td><td>fast lane: right after review/ready. Other lanes: <code>approved</code></td><td>waits for green CI on the current head, then a squash merge. GitHub closes the issue</td></tr>
       <tr><td class="stage">7 Staging</td><td>product CD</td><td><span class="pill product">product</span></td><td>merge to the trunk</td><td>a deployment to the <code>staging</code> environment, then e2e and smoke tests</td></tr>
-      <tr><td></td><td><code>steward/staging</code><span class="new">new</span></td><td><span class="pill agent">fast · Haiku</span></td><td>hourly</td><td>nothing when green; a Signal when the deploy or its tests are red</td></tr>
+      <tr><td></td><td><code>steward/staging</code></td><td><span class="pill agent">fast · Haiku</span></td><td>hourly</td><td>nothing when green; a Signal when the deploy or its tests are red</td></tr>
       <tr><td class="stage">8 Release</td><td>Release button</td><td><span class="pill owner">you</span></td><td>on the board page, open only when the release rule holds</td><td>an issue labeled <code>release</code> that names the commit and its tickets</td></tr>
       <tr><td></td><td><code>ship/cut</code></td><td><span class="pill agent">fast · Haiku</span></td><td>Issue opened with <code>release</code></td><td>the rule checked again on that commit; <code>release/&lt;version&gt;</code> and a GitHub Release on it; the issue closed. A changed commit stops the cut</td></tr>
       <tr><td class="stage">9 Production</td><td>product CD</td><td><span class="pill product">product</span></td><td>the release branch or the Release, as the product sets it up</td><td>a deployment to the <code>production</code> environment</td></tr>
-      <tr><td></td><td><code>steward/production</code><span class="new">new</span></td><td><span class="pill agent">fast · Haiku</span></td><td>Release published; then hourly until the deploy ends</td><td>nothing when green; a Signal when red</td></tr>
+      <tr><td></td><td><code>steward/production</code></td><td><span class="pill agent">fast · Haiku</span></td><td>Release published; then hourly until the deploy ends</td><td>nothing when green; a Signal when red</td></tr>
     </tbody>
   </table>
   </div>
@@ -374,8 +373,8 @@ ul, ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 75c
       <h3>What you see</h3>
       <ul>
         <li><strong>The board.</strong> One column per stage, found from GitHub's own state (the grey text in the diagram). Each card shows the current step and who it waits for.</li>
-        <li><strong>Every run.</strong> Each step writes one ledger line on the ledger issue: the time, the task, the step, the model and the result. The page lists them per ticket and for the whole repo.</li>
-        <li><strong>Health.</strong> The last run of each task, failed runs, and every <code>needs-you</code>.</li>
+        <li><strong>Every run.</strong> Every run ends with a done line on its ticket. The hourly run writes one heartbeat on the ledger issue, with a line for each run it started: the time, the step, the model and the result. The page lists the newest runs.</li>
+        <li><strong>Health.</strong> The age of the last heartbeat, failed runs, and every <code>needs-you</code>.</li>
       </ul>
     </div>
     <div>

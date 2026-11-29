@@ -1,55 +1,72 @@
 # GitHub and Claude: the details
 
 What the [guide](guide/1-what-it-is.md) leaves out and the [contract](../references/architecture.md)
-does not state as a rule: one-time settings, limits, and the trade-offs behind them. Cloud routine
-facts (limits, setup script, triggers) are in
-[`templates/runner/claude-routine.md`](../templates/runner/claude-routine.md).
+does not state as a rule: one-time settings, limits, and the trade-offs behind them. The design of the
+flow is [the ticket flow](ticket-flow.html).
 
 The GitHub adapter is tested by executable features against a fake process runner. Its behaviour
 behind the Claude cloud proxy on real GitHub is not proven yet (see the [roadmap](roadmap.md)).
 
 ## GitHub
 
+**Nothing of ours runs in your repo.** agentic-sdlc adds no workflow, ruleset, issue form or hook to the
+product. What merges is decided by your own CI and your trunk ruleset; `forge land` is the agent-side
+second line (a pass verdict for the head, and the owner's approval where the lane needs it).
+
+**The trunk ruleset.** Require the product's CI checks, and list the same names in `forge.required_checks`.
+A merge over REST then fails while one is red, whoever asks. The routine acts as you, an admin: a ruleset
+that lets admins bypass limits the agent only as far as it stays inside its tools. The ruleset is the real
+boundary.
+
 **Private repo on GitHub Free.** No draft pull requests and no enforced ruleset. A draft is a pull
 request with the `draft` label, and `forge land` merges once the pull request is ready and every
 required check is green. No rule can block that merge, so the review is the last check. `doctor`
 warns.
 
-**Admin bypass.** The shipped trunk ruleset lets repo admins bypass in a pull request. The routine
-pushes and merges as you, the admin, so the ruleset limits what reaches the trunk only as far as
-the agent stays inside its tools. That is also how you merge a factory change by hand when no other
-account can approve it.
+**Deployments.** The steward reads GitHub deployments and their statuses, so your CD must record them: use
+GitHub environments named in `product.environments` (`staging` and `production`). A deploy that records
+nothing is invisible to the board and to the release rule.
 
-**Pinned actions.** Every installed workflow pins its actions by commit SHA with the version in a
-comment. Keep them fresh with Dependabot's `github-actions` ecosystem; `doctor` warns on a `uses:`
-that is not a SHA.
+**Release.** `ship/cut` pushes `release/<version>` and creates a GitHub Release over REST. Start your
+production deploy from the `release/*` branch or from the published Release; the Release event also wakes
+`sdlc-releases`.
 
-**Release lines** (`product.delivery: release-line` only). Create the Environment `agentic-release`
-with yourself as required reviewer and deployment branches limited to the trunk, and store
-`AGENTIC_RELEASE_TOKEN` there: the release bot, a bypass actor of `.github/rulesets/release.json`. A
-required reviewer on a private repo needs GitHub Enterprise, so below it the go-ahead is not enforced.
-
-**The implementer's token.** Give the implementer a fine-grained `AGENTIC_FORGE_TOKEN` with
-"Commit statuses: no access" and no admin or bypass right; `doctor` warns on a classic token with
-`repo` or `repo:status`. The shipped ruleset pins every required check to GitHub Actions, which posts them.
+**The approval label.** GitHub refuses a review of a pull request by its own author, so the owner approves
+with a label. The label counts only when its latest event is `labeled` after the head's last push. No agent
+tool applies it (the guard hook and both `label` verbs refuse); an agent that reached GitHub another way
+still could, so it is a deliberate act of the owner, not a second person.
 
 ## Claude Code
 
-**Plugin or copy.** On your computer the plugin gives the skills as `agentic-sdlc:<skill>`. A cloud
-session loads no repo plugin, only `.claude/skills/`, so `init --no-plugin` copies them there as
-`sdlc-<skill>`, with the reviewer agent and the hooks. `CLAUDE.md` gets an `@AGENTS.md` import, since
-Claude Code reads a plain `AGENTS.md` only when there is no `CLAUDE.md`.
+**Plugin.** The plugin carries the skills, the tier agents and the reviewer, the hooks and the MCP server. The
+owner adds it to the claude.ai account, so a cloud task loads it; nothing is copied into the repo. The skills are
+`agentic-sdlc:<skill>`. The cloud environment's setup script
+([`templates/runner/environment-setup.sh`](../templates/runner/environment-setup.sh)) installs the CLI the
+skills call; it refuses to start when `ANTHROPIC_API_KEY` is set, since that key outranks the subscription
+login and bills the API.
 
-**Headless runs.** `claude -p` starts in a mode that denies tool calls nothing has allowed, so a run can
-exit 0 having done nothing: pass the permission mode and the allowed tools. The full command is in
-[`templates/runner/local.md`](../templates/runner/local.md) (your own machine) and
-[`templates/runner/github-actions-claude.yml`](../templates/runner/github-actions-claude.yml) (CI with
-a `claude setup-token` OAuth token in `CLAUDE_CODE_OAUTH_TOKEN`).
+**The four tasks.** `sdlc-issues`, `sdlc-prs`, `sdlc-releases` and `sdlc-cycle` are created with `/schedule`
+(Claude Code 2.1.225 or later), each with its prompt from [`templates/runner/`](../templates/runner/task-cycle.md)
+and its triggers (the contract, section 10). Facts that shape the design (source: code.claude.com/docs/en/routines,
+checked on 29 November 2026):
 
-**Subscription only.** No path bills a metered API key; `runner-setup.sh` refuses to start when
-`ANTHROPIC_API_KEY` is set, since it outranks the subscription login. Anthropic does not allow
-third-party products to offer claude.ai login or rate limits; your own repo on your own subscription is
-not that case, but the Pro and Max limits assume ordinary, individual use
-([Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview)). Zero Data Retention,
-HIPAA and CMEK organizations cannot use cloud sessions
+- A run is not told which event or label woke it. The router asks `agentic-sdlc next` what is due.
+- Every filter on a trigger must match, so each pull request trigger carries its own filter: head branch
+  starts with `feature/`.
+- A schedule runs at most once an hour. Each task has an hourly cap on GitHub events; events over the cap are
+  dropped, so the hourly task reads everything an event may have missed.
+- A comment is not an event: the hourly task reads the owner's reply and releases the hold. There is no
+  trigger on a closed pull request; GitHub closes the issue of a merged pull request with `Closes <id>`.
+- Whether the agent's own pushes and labels wake a task is not documented: step zero tests it (the
+  [roadmap](roadmap.md)). Without it, a review after a rework push waits for the next hour.
+
+**Cloud session.** The proxy refuses GraphQL and every route outside `repos/{owner}/{repo}/…`, so the board and
+the forge use REST. A cloud session loads the plugin from the account, not from the repo. Auto-merge needs
+GraphQL, so `forge land` waits for green checks in the session (up to `cycle.land_wait_minutes`) and merges; a
+check that takes longer is merged by `sdlc-cycle` on a later hour.
+
+**Subscription only.** No path bills a metered API key. Anthropic does not allow third-party products to offer
+claude.ai login or rate limits; your own repo on your own subscription is not that case, but the Pro and Max
+limits assume ordinary, individual use ([Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview)).
+Zero Data Retention, HIPAA and CMEK organizations cannot use cloud sessions
 ([Claude Code on the web](https://code.claude.com/docs/en/claude-code-on-the-web)).

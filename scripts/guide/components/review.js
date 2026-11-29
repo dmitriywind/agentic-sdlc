@@ -2,7 +2,7 @@
 {
   const LANES = [
     ['impl', 'build', 'agent'],
-    ['ci', 'CI gates', 'ci'],
+    ['ci', 'Your CI', 'ci'],
     ['rev', 'review/review', 'agent'],
     ['you', 'You / a human', 'you'],
     ['gh', 'GitHub', 'world'],
@@ -14,42 +14,36 @@
   // Each step: [key, from, to, text, note]. The key stays when only the wording around it stays; a new key or text is a change.
   function steps(lane) {
     const s = [
-      ['open', 'impl', 'gh', 'Opens a draft change request'],
-      ['run', 'gh', 'ci', 'Runs CI: Required (tests, no secrets), proofs-on-base, ticket-linkage'],
-      ['ci-done', 'ci', 'gh', 'Posts Required, proofs-on-base, ticket-linkage'],
-      ['read', 'rev', 'gh', 'Reads the diff, the criteria and the CI results', 'It never runs the change\'s code.'],
+      ['open', 'impl', 'gh', 'build/open-pr opens a draft pull request that closes the ticket'],
+      ['read', 'rev', 'gh', 'Reads the diff, the spec and the criteria', 'It never runs the change\'s code.'],
+      ['post', 'rev', 'gh', 'forge verdict posts the report with Verdict: PASS for this head',
+        'No status, no approval: a cloud session cannot write statuses, and GitHub refuses an approval from the change\'s author.'],
+      ['ready', 'rev', 'gh', 'review/ready: forge ready marks the pull request ready'],
+      ['run', 'gh', 'ci', 'Runs the product\'s required checks on the ready pull request'],
+      ['ci-done', 'ci', 'gh', 'Posts each check'],
     ];
-    s.push(['post', 'rev', 'gh', 'forge verdict posts the report with Verdict: PASS, and no status, no approval',
-      'GitHub refuses an approval from the change\'s author; a cloud session cannot write statuses.']);
-    s.push(['ready', 'rev', 'gh', 'forge ready marks the change request ready']);
-    s.push(['gate', 'gh', 'ci', 'The review gate reads the report']);
-    s.push(['status', 'ci', 'gh', 'Posts review = success']);
     if (lane === 'full') {
-      s.push(['wait', 'ci', 'gh', 'human-approval waits for a human']);
-      s.push(['land', 'rev', 'gh', 'forge land: only human-approval is missing, so it reports who must approve',
-        'escalate asks that person and holds the ticket.']);
-      s.push(['human', 'you', 'gh', 'An owner outside owners.bots adds the approval label after the latest push, or a collaborator approves the head']);
-      s.push(['ha', 'ci', 'gh', 'Posts human-approval = success']);
-      s.push(['merge', 'gh', 'gh', 'The next cycle\'s forge land merges: all six checks are green']);
+      s.push(['hold', 'rev', 'gh', 'review/ready puts needs-you on the ticket: label the pull request approved after CI is green',
+        'A Full-lane change waits for you.']);
+      s.push(['human', 'you', 'gh', 'You add the approved label after the latest push']);
+      s.push(['land', 'rev', 'gh', 'merge/land: forge land sees green checks, a pass verdict for this head and a fresh approval, and merges (squash)',
+        'The label wakes sdlc-prs.']);
     } else {
-      s.push(['ha', 'ci', 'gh', 'human-approval passes with no human']);
-      s.push(['land', 'rev', 'gh', 'forge land sees every check green and turns on auto-merge',
-        'It waits up to cycle.land_wait_minutes; if a check is still pending, the queue says land next cycle.']);
-      s.push(['merge', 'gh', 'gh', 'Auto-merges when all six checks are green']);
+      s.push(['land', 'rev', 'gh', 'merge/land: forge land waits for the checks, then merges (squash)',
+        'It waits up to cycle.land_wait_minutes; if a check is still running, sdlc-cycle lands it on a later hour.']);
     }
+    s.push(['merge', 'gh', 'gh', 'Merged. GitHub closes the issue through Closes #n, and the board reads Done']);
     return s;
   }
   function checks(lane) {
     return [
-      ['Required', 'CI job, no secrets'],
-      ['proofs-on-base', 'CI gate'],
-      ['ticket-linkage', 'CI gate'],
-      ['review', 'CI review gate, from the report'],
-      ['human-approval', 'approval gate, ' + (lane === 'full' ? 'after a human approves' : 'no human needed')],
-      ['skill-regression', 'CI gate'],
+      ['Not a draft', 'review/ready marked it ready'],
+      ['forge.required_checks', 'your CI, each check green on the head'],
+      ['Verdict PASS', 'review/review, for this head'],
+      ['Approval label', lane === 'full' ? 'you, after the latest push' : 'not needed in the Fast lane'],
     ];
   }
-  const PROVES = 'The review is a separate agent context. Your account does everything, so GitHub cannot prove that no agent posted its own review status.';
+  const PROVES = 'The review is a separate agent context. Your account does everything, so nothing can prove that no agent posted its own verdict. Your trunk ruleset, which requires your CI checks, is what stops a bad merge.';
 
   VIZ.review = function review(el) {
     addStyle('review', `
@@ -106,7 +100,7 @@
       + '<ul class="rv-lanes" id="rv-lanes" aria-label="Lanes"></ul>'
       + '<ol class="rv-steps" id="rv-steps"></ol>'
       + '<div class="callout rule" id="rv-proves" aria-live="polite"></div>'
-      + '<p class="rv-h">The six required checks, and who posts each</p><ul class="rv-checks" id="rv-checks"></ul>'
+      + '<p class="rv-h">What forge land checks, and who provides each</p><ul class="rv-checks" id="rv-checks"></ul>'
       + '</div>';
     const form = $('#rv-ctl', el);
     let prevSteps = null, prevChecks = null;
@@ -115,7 +109,7 @@
     function draw() {
       const lane = form.elements['rv-lane'].value;
       $('#rv-lanes', el).innerHTML = LANES.map(([k, n, c]) => '<li><span class="actor ' + c + '">' + esc(n) + '</span>'
-        + (k === 'rev' ? '<small>in the cycle</small>' : '') + '</li>').join('');
+        + (k === 'rev' ? '<small>in sdlc-prs</small>' : '') + '</li>').join('');
       const list = steps(lane);
       $('#rv-steps', el).innerHTML = list.map(([key, from, to, text, note], i) => {
         const a = COL[from], b = COL[to], lo = Math.min(a, b), hi = Math.max(a, b), self = a === b;
