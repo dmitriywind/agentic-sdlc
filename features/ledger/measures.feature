@@ -9,15 +9,14 @@ Feature: The delivery measures and the error budget
 
     Background:
       Given the environments "staging, production"
-      And the bug label is "bug"
       And the binding sets "owners.bots" to the list "bot"
       And the change failure rate may be at most "0.5" over 30 days
       And these tickets, with times in hours before 2026-11-14:
         | id | status  | labels        | fields                                       | created | changed |
         | 1  | Done    |               | shipped=On production; release_version=1.0   | 58      | 10      |
         | 2  | Done    |               | shipped=On production; release_version=1.0   | 110     | 10      |
-        | 3  | Done    | bug           | priority=P0; shipped=On production           | 30      | 20      |
-        | 4  | Signals | signal:deploy |                                              | 5       | 5       |
+        | 3  | Done    |               | kind=bug; priority=P0; shipped=On production | 30      | 20      |
+        | 4  | Signals |               | source=deploy                                | 5       | 5       |
         | 5  | Ready   |               |                                              | 500     | 10      |
       And the merged CRs:
         | cr | closes |
@@ -38,13 +37,12 @@ Feature: The delivery measures and the error budget
 
     Background:
       Given the environments "staging, production"
-      And the bug label is "bug"
       And the change failure rate may be at most "0.5" over 30 days
 
     Scenario: Failures and nothing shipped have no rate, and the budget is exhausted
       Given these tickets, with times in hours before 2026-11-14:
         | id | status  | labels        | fields | created | changed |
-        | 9  | Signals | signal:deploy |        | 24      | 0       |
+        | 9  | Signals |               | source=deploy | 24      | 0       |
       When I measure the last 30 days
       Then the JSON result has these values:
         | path                   | value |

@@ -117,7 +117,8 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
       const words = (q.search ?? '').toLowerCase().split(/\s+/).filter(Boolean);
       // Open issues only, with no body: the list is read every cycle. state 'all' adds the closed ones (Done, Cancelled).
       return (await all(`issues?state=${q.state === 'all' ? 'all' : 'open'}`))
-        .filter(boarded)
+        // A release issue is off the board; asking for its label lists it (`next` routes it to ship/cut).
+        .filter((i) => boarded(i) || (q.label?.toLowerCase() === releaseLabel && has(i, releaseLabel) && !i.pull_request && !heartbeat(i)))
         .filter((i) => words.every((w) => `${i.title}\n${stripState(i.body)}`.toLowerCase().includes(w)))
         .map((i) => toItem(i, false))
         .filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));

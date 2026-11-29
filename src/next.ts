@@ -16,14 +16,13 @@ type Cond = { [k: string]: unknown; not?: Cond };
 type Row = Cond & { step?: string; group?: string };
 type Action = { step?: string; group?: string; no_ticket?: boolean; by_person?: string };
 type Sort = string | { label: string };
-type Group = { name: string; step?: string; from?: 'learning-due'; sort?: Sort[]; cap?: unknown; fill?: { status: string; to: unknown }; skip_when_budget_exhausted?: string };
+type Group = { name: string; step?: string; from?: 'learning-due' | 'every-run'; scope?: string[]; sort?: Sort[]; cap?: unknown; fill?: { status: string; to: unknown } };
 type Guard = { step: string; trigger: string; no_ticket?: string };
 export interface Routes { tickets: Row[]; crs: Record<string, Action>; groups: Group[]; navigator: string[]; guards?: { over_budget?: Guard; repeat?: Guard } }
 
 export interface Work { step: string; ticket?: string; cr?: string; head?: string; trigger?: string; reason: string }
 /** What an event task asks for: its tickets (issues), the CR of its head branch and that CR's ticket (prs), or the production steward (releases). */
 export type Scope = 'issues' | 'prs' | 'releases';
-const PRODUCTION = 'steward/production';
 export type Problem = { step: string; id?: string; msg: string };
 export interface NextResult { idle: boolean; holds: string[]; work: Work[]; later: Work[]; errors: Problem[]; budget?: 'exhausted' }
 
@@ -105,6 +104,11 @@ export async function next(d: NextDeps): Promise<NextResult> {
 
   // The board: open tickets; the full item (body, children) where a row reads them; the status of each child and blocker.
   const items = (await board.list({})).filter((i) => i.id !== hbTicket);
+  // A release issue is kept off the board: ask for its label, and the routes send it to ship/cut.
+  const releaseLabel = b.board.labels?.release;
+  if (releaseLabel && scope !== 'prs' && scope !== 'releases') {
+    for (const i of (await read('board list release', () => board.list({ label: releaseLabel }))) ?? []) if (i.id !== hbTicket && !items.some((x) => x.id === i.id)) items.push(i);
+  }
   const statusOf = new Map(items.map((i) => [i.id, i.status]));
   const deep = new Set(routes.tickets.filter((r) => r.children !== undefined || r.blocked !== undefined).flatMap((r) => [r.status].flat() as string[]));
   for (const [n, t] of items.entries()) if (deep.has(t.status)) items[n] = (await read(`board get ${t.id}`, () => board.get(t.id))) ?? t;
@@ -194,11 +198,11 @@ export async function next(d: NextDeps): Promise<NextResult> {
 
   const ordered: Work[] = [];
   for (const g of routes.groups) {
+    if (g.scope && !g.scope.includes(scope ?? 'cycle')) continue; // the group's work belongs to other tasks
     let list: Work[] = g.from === 'learning-due' ? (learning.due ? [{ step: g.step!, reason: 'learning.due' }] : [])
-      : [...(groups.get(g.name) ?? [])];
+      : g.from === 'every-run' ? [{ step: g.step!, reason: 'every run' }]
+        : [...(groups.get(g.name) ?? [])];
     if (g.sort) { const keys = g.sort; list = list.map((w, i) => ({ w, i })).sort((x, y) => { for (const k of keys) { const c = rank(x.w, k) - rank(y.w, k); if (c) return c; } return x.i - y.i; }).map((x) => x.w); }
-    const skip = exhausted && g.skip_when_budget_exhausted ? template(g.skip_when_budget_exhausted, b) : undefined;
-    if (skip) list = list.filter((w) => !item(w.ticket)?.labels.includes(skip));
     if (g.cap !== undefined) list = list.slice(0, Math.max(0, Number(template(g.cap, b) ?? Infinity)));
     if (g.fill) list = list.slice(0, Math.max(0, Number(template(g.fill.to, b) ?? 0) - items.filter((i) => i.status === g.fill!.status).length));
     ordered.push(...list);
@@ -223,10 +227,8 @@ export async function next(d: NextDeps): Promise<NextResult> {
   // At most parallel_agents dispatches start now; the rest start as runs finish. The navigator's own steps run now.
   const cap = Number(b.parallel_agents) > 0 ? Number(b.parallel_agents) : Infinity;
   const work: Work[] = [], later: Work[] = [];
-  // An event task keeps only its own subject (the filter runs after the routes, so each route stays data).
-  const mine = (w: Work) => scope === 'issues' ? !!w.ticket && !w.cr && !w.step.startsWith('steward/')
-    : scope === 'prs' ? !!subject && (w.cr === subject.n || (!!w.ticket && subject.closes.includes(w.ticket)))
-      : scope === 'releases' ? w.step === PRODUCTION : true;
+  // The prs task keeps only the CR of its head branch and that CR's ticket; the groups' `scope` keeps the other tasks to theirs.
+  const mine = (w: Work) => scope !== 'prs' || (!!subject && (w.cr === subject.n || (!!w.ticket && subject.closes.includes(w.ticket))));
   for (const w of guarded.filter(mine)) (navigator.has(w.step) || work.filter((x) => !navigator.has(x.step)).length < cap ? work : later).push(w);
   const release = [...released].filter((id) => !scope || scope === 'issues' || (scope === 'prs' && !!subject?.closes.includes(id)));
   return { idle: !work.length && !later.length && !release.length && !errors.length, holds: release, work, later, errors, ...(exhausted ? { budget: 'exhausted' as const } : {}) };

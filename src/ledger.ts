@@ -334,7 +334,7 @@ export function changeFailures(items: Item[], b: Binding, days: number, now: num
   const inWin = (t?: string) => t !== undefined && Date.parse(t) >= from && Date.parse(t) <= now;
   const last = b.product.environments.at(-1);
   const changes = items.filter((x) => x.status === 'Done' && x.fields.shipped === `On ${last}` && inWin(x.updatedAt));
-  const failures = items.filter((x) => inWin(x.createdAt) && (x.fields.source === 'deploy' || (x.fields.priority === 'P0' && x.fields.kind === 'bug'));
+  const failures = items.filter((x) => inWin(x.createdAt) && (x.fields.source === 'deploy' || (x.fields.priority === 'P0' && x.fields.kind === 'bug')));
   return { changes, failures, rate: changes.length ? failures.length / changes.length : null };
 }
 

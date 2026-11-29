@@ -8,7 +8,7 @@ import { createLocalBoard } from '../../src/board/local.ts';
 import { cli } from '../../src/dispatch.ts';
 import { Given, When } from '../support/steps.ts';
 import { Outcome, splitArgs, type World } from '../support/world.ts';
-import { packFiles, writePack } from '../support/skillfix.ts';
+import { usePack } from '../support/skillfix.ts';
 
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -23,13 +23,12 @@ const setPath = (w: World, key: string, value: unknown) => {
 const board = (w: World) => createLocalBoard(w.adapterContext() as Any);
 
 // ---- the project ----
-Given('the installed skill pack', (w) => writePack(w.path('.agents', 'skills'), packFiles('sdlc-')));
+Given('the skill pack of the CLI package', (w) => usePack(w));
 Given('the executor {string} is {string}', (w, name: string, json: string) => w.binding({ executors: { [name]: JSON.parse(json) } }));
 Given('the binding has {string} set to the JSON {string}', (w, key: string, json: string) => setPath(w, key, JSON.parse(json)));
 Given('the runner sets {string} to {string}', (w, name: string, value: string) => { w.env[name] = value; });
 Given('the dedupe window is {string} minutes', (w, n: string) => w.binding({ cycle: { dedupe_minutes: Number(n) } }));
 Given('the models are fast {string}, balanced {string} and deep {string}', (w, fast: string, balanced: string, deep: string) => w.binding({ models: { fast, balanced, deep } }));
-Given('the judge tier is {string}', (w, tier: string) => w.binding({ learning: { judge_tier: tier } }));
 Given('the local board holds a ticket at Ready as ticket 1 and the heartbeat ticket 2', async (w) => {
   w.binding({ heartbeat: { ticket: '2' }, owners: { bots: ['local'] } });
   const b = board(w);

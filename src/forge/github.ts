@@ -63,7 +63,7 @@ export function github(ctx: AdapterContext): Forge {
           .map((c: any) => ({ name: c.name, state: runState(c) })),
         ...statuses.map((s: any) => ({ name: s.context, state: statusState(s) })),
       ],
-      body: p.body ?? '', author: p.user?.login ?? '',
+      body: p.body ?? '', author: p.user?.login ?? '', labels: (p.labels ?? []).map((l: any) => l.name),
       ...(pushedAt ? { pushedAt } : {}),
     };
   };
@@ -73,7 +73,7 @@ export function github(ctx: AdapterContext): Forge {
     headSha: p.head.sha, baseSha: p.base.sha, draft: !!p.draft || labelled(p),
     state: p.merged_at ? 'merged' : p.state === 'open' ? 'open' : 'closed',
     behind: false, mergeSha: p.merged_at ? p.merge_commit_sha : undefined, closes: parseCloses(p.body ?? ''),
-    checks: [], body: p.body ?? '', author: p.user?.login ?? '',
+    checks: [], body: p.body ?? '', author: p.user?.login ?? '', labels: (p.labels ?? []).map((l: any) => l.name),
   });
   return {
     async open(o) {
@@ -140,6 +140,7 @@ export function github(ctx: AdapterContext): Forge {
       await gh(['api', '-X', 'PUT', `${api}/pulls/${n}/merge`, '-f', 'merge_method=squash', '-f', `sha=${hex(sha)}`]);
       return view(n);
     },
+    async close(n) { n = num(n); await gh(['api', '-X', 'PATCH', `${api}/pulls/${n}`, '-f', 'state=closed']); return view(n); },
     async label(n, op, name) { n = num(n);
       if (op === 'add') await post(`issues/${n}/labels`, { labels: [name] });
       else {

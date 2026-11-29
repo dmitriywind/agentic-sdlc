@@ -18,7 +18,7 @@ export const VERBS: Record<string, VerbSpec> = {
   view: { value: ['sha'] },
   diff: {},
   list: { value: ['state', 'limit', 'since'], bool: ['checks'], num: ['limit'] },
-  ready: {}, draft: {}, sync: {}, cut: {},
+  ready: {}, draft: {}, sync: {}, cut: {}, close: {},
   label: {},
   release: { value: ['target'] },
   deployments: { value: ['env', 'limit'], num: ['limit'] },
@@ -57,6 +57,7 @@ export const cli: PortCli = (argv, ctx) =>
       case 'ready': return f.ready(n());
       case 'draft': return f.draft(n());
       case 'sync': return f.sync(n());
+      case 'close': return f.close(n());
       case 'cut': {
         if (!a.pos[1]) throw new UsageError('forge cut <revision> <version>');
         return f.cut(a.pos[0] ?? '', a.pos[1]);

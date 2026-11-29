@@ -12,6 +12,7 @@ import { lfSha } from '../../src/pristine.ts';
 import { Given, When, Then, type DataTable } from '../support/steps.ts';
 import { BIN, REPO, merge, splitArgs, type World } from '../support/world.ts';
 import { capture } from './ledger.ts';
+import { packFiles } from '../support/skillfix.ts';
 
 type Obj = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const nl = (s: string) => s.replace(/\\r/g, '\r').replace(/\\n/g, '\n');
@@ -19,24 +20,7 @@ const put = (dir: string, rel: string, text: string) => { mkdirSync(dirname(join
 const pkgOf = (w: World): string => w.state.pkg;
 
 // ---- the package fixture ----
-const fm = (name: string, meta: string, extra = '') => `---\nname: ${name}\ndescription: d\n${extra}metadata:\n${meta}---\nbody\n`;
-const pack = (): Record<string, string> => ({
-  'sdlc/SKILL.md': fm('sdlc', '  tier: fast\n'),
-  'plan/SKILL.md': fm('plan', '  steps:\n    triage: { tier: fast }\n    groom: { tier: balanced }\n    shape: { tier: deep }\n') + 'see [the contract](../sdlc/references/contract.md)\n',
-  'plan/steps/triage.md': 'triage\n',
-  'plan/steps/groom.md': 'groom\n',
-  'plan/steps/shape.md': 'shape, then [escalate](../../escalate/SKILL.md)\n',
-  'build/SKILL.md': fm('build', '  tier: deep\n'),
-  'review/SKILL.md': fm('review', '  steps:\n    review: { tier: balanced }\n    verify: { tier: balanced }\n'),
-  'review/steps/review.md': 'review\n',
-  'review/steps/verify.md': 'verify\n',
-  'ship/SKILL.md': fm('ship', '  tier: balanced\n', 'disable-model-invocation: true\n'),
-  'learn/SKILL.md': fm('learn', '  steps:\n    judge: { tier: fast }\n    improve: { tier: deep }\n'),
-  'learn/steps/judge.md': 'judge\n',
-  'learn/steps/improve.md': 'improve\n',
-  'escalate/SKILL.md': fm('escalate', '  tier: fast\n'),
-  'sdlc/references/contract.md': 'contract\n',
-});
+const pack = packFiles;
 
 Given('an installable package at version {string}', (w, version: string) => {
   const pkg = mkdtempSync(join(tmpdir(), 'pkg-'));

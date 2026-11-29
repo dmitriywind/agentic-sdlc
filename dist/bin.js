@@ -7404,7 +7404,7 @@ var init_ports = __esm({
     LIMIT_KEYS = ["max_turns", "max_tokens", "max_minutes"];
     esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     patternRe = (p) => new RegExp("^" + p.split(/(<ticket>|<name>)/).map((x) => x === "<ticket>" ? "[A-Za-z0-9_-]+" : x === "<name>" ? "[a-z0-9]+(?:-[a-z0-9]+)*" : esc(x)).join("") + "$");
-    isChangeLine = (b, n) => patternRe(b.vcs.change_pattern).test(n) || !!b.vcs.factory_change_pattern && patternRe(b.vcs.factory_change_pattern).test(n);
+    isChangeLine = (b, n) => patternRe(b.vcs.change_pattern).test(n) || patternRe(b.vcs.factory_change_pattern).test(n);
   }
 });
 
@@ -7442,6 +7442,7 @@ function validateBinding(b) {
   else role("factory");
   for (const k of ["product", "operator", "security", "compliance"]) if (x.owners?.[k] !== void 0) role(k);
   if (Array.isArray(x.owners?.bots) && !x.owners.bots.every(who)) p.push("owners.bots entries must be names, or { board, forge }");
+  if (!Array.isArray(x.paths?.factory) || !x.paths.factory.length || x.paths.factory.some((g) => typeof g !== "string")) p.push("paths.factory must list the factory path globs");
   if (!Array.isArray(x.owners?.bots) || !x.owners.bots.length) p.push("owners.bots must list the accounts the factory runs as");
   for (const k of REQUIRED) if (x[k] === void 0 || x[k] === null) p.push(`missing key: ${k}`);
   for (const port of ["board", "forge", "vcs"]) {
@@ -7451,7 +7452,15 @@ function validateBinding(b) {
     if (!spec) continue;
     const opts = x[port].options ?? {};
     for (const k of spec[0]) if (opts[k] === void 0 || opts[k] === null || opts[k] === "") p.push(`${port}.options.${k} is required for adapter ${a}`);
-    for (const k of Object.keys(opts)) if (k !== "field_ids" && !spec[0].includes(k) && !spec[1].includes(k)) p.push(`${port}.options.${k} is not read by adapter ${a} (known: ${[...spec[0], ...spec[1]].join(", ") || "none"})`);
+    for (const k of Object.keys(opts)) if (!spec[0].includes(k) && !spec[1].includes(k)) p.push(`${port}.options.${k} is not read by adapter ${a} (known: ${[...spec[0], ...spec[1]].join(", ") || "none"})`);
+  }
+  const fids = x.board?.adapter === "github-issues" ? x.board.options?.field_ids : void 0;
+  if (fids !== void 0) {
+    if (!fids || typeof fids !== "object" || Array.isArray(fids)) p.push("board.options.field_ids must be a map from status or a board.fields name to an org issue field id");
+    else for (const [k, v] of Object.entries(fids)) {
+      if (k !== "status" && !(k in (x.board.fields ?? {}))) p.push(`board.options.field_ids.${k} is not 'status' or a key of board.fields`);
+      if (!Number.isInteger(v) || v <= 0) p.push(`board.options.field_ids.${k} must be a positive integer`);
+    }
   }
   if (x.board) {
     if (!Array.isArray(x.board.statuses)) p.push("board.statuses must be a list");
@@ -7463,7 +7472,8 @@ function validateBinding(b) {
   for (const t of ["fast", "balanced", "deep"]) if (x.models && !x.models[t]) p.push(`models.${t} missing`);
   if (x.vcs && !String(x.vcs.change_pattern ?? "").includes("<ticket>")) p.push("vcs.change_pattern must contain <ticket>");
   if (x.vcs) {
-    for (const [k, what] of [["trunk", "name the trunk branch"], ["release_prefix", "name the release line prefix"]])
+    const lines = (x.product?.delivery ?? "release-line") === "release-line";
+    for (const [k, what] of [["trunk", "name the trunk branch"], ...lines ? [["release_prefix", "name the release line prefix"]] : [], ["factory_change_pattern", "be a branch pattern for factory changes"]])
       if (typeof x.vcs[k] !== "string" || !x.vcs[k]) p.push(`vcs.${k} must ${what}`);
     if (typeof x.vcs.tag_prefix !== "string") p.push("vcs.tag_prefix must be a string (empty for none)");
     if (typeof x.vcs.release_prefix === "string" && x.vcs.release_prefix && !x.vcs.release_prefix.endsWith("/")) p.push("vcs.release_prefix must end in '/'");
@@ -7472,6 +7482,8 @@ function validateBinding(b) {
   const pr = x.product;
   if (pr) {
     if (!Array.isArray(pr.environments) || !pr.environments.length) p.push("product.environments must be a non-empty list");
+    if (pr.delivery !== void 0 && !DELIVERY.includes(pr.delivery)) p.push(`product.delivery '${pr.delivery}' is not one of ${DELIVERY.join("|")}`);
+    if (pr.delivery === "release-line" && Array.isArray(pr.environments) && pr.environments.length < 2) p.push("product.delivery release-line needs two or more environments; use continuous");
     const ev = (pr.evidence ?? []).filter((k) => !EVIDENCE.includes(k));
     if (ev.length) p.push(`product.evidence has unknown kinds: ${ev.join(", ")} (known: ${EVIDENCE.join(", ")})`);
     if (pr.slo !== void 0) {
@@ -7490,8 +7502,12 @@ function validateBinding(b) {
       else if (tier !== void 0 && !TIERS.includes(tier)) p.push(`executors.${k}.model.tier '${tier}' is not one of ${TIERS.join("|")}`);
     }
   }
+  if (x.forge?.provenance !== void 0 && !PROVENANCE.includes(x.forge.provenance)) p.push(`forge.provenance '${x.forge.provenance}' is not one of ${PROVENANCE.join("|")}`);
+  if (["human-approval", "ticket-linkage", "proofs-on-base", "agent-provenance"].includes(x.forge?.review_check_name)) p.push(`forge.review_check_name '${x.forge.review_check_name}' is a gate's context`);
   const wfName = (v) => typeof v === "string" && (v.startsWith(UNRESOLVED) || /^[\w .&()+,/:#-]+$/.test(v));
   if (x.forge?.ci_workflow !== void 0 && !wfName(x.forge.ci_workflow)) p.push("forge.ci_workflow must be a workflow name (letters, digits, spaces and . & ( ) + , / : # - _)");
+  const dw = x.forge?.deploy_workflows;
+  if (dw !== void 0 && !(Array.isArray(dw) && dw.length <= 2 && dw.every(wfName))) p.push("forge.deploy_workflows must list at most two workflow names: the first environment's deploy, then the last's");
   const ha = x.forge?.human_approval;
   if (ha !== void 0 && !HUMAN_APPROVAL.includes(ha)) p.push(`forge.human_approval '${ha}' is not one of ${HUMAN_APPROVAL.join("|")}`);
   const al = x.forge?.approval_label;
@@ -7512,12 +7528,12 @@ function validateBinding(b) {
     }
   }
   if (x.learning?.enabled !== void 0 && typeof x.learning.enabled !== "boolean") p.push("learning.enabled must be true or false");
-  for (const k of ["preview", "evidence_check"]) if (x.commands?.[k] !== void 0 && typeof x.commands[k] !== "string") p.push(`commands.${k} must be a command line`);
+  for (const k of ["preview", "proofs_on_base", "evidence_check"]) if (x.commands?.[k] !== void 0 && typeof x.commands[k] !== "string") p.push(`commands.${k} must be a command line`);
   if (x.traces && !String(x.traces.uri ?? "").includes("{run_id}")) p.push("traces.uri must contain {run_id}");
   if (x.heartbeat && !String(x.heartbeat.ticket ?? "").trim()) p.push("heartbeat.ticket is empty: create the heartbeat ticket and put its id here");
-  const lists = [["board.done_statuses", x.board?.done_statuses], ["board.signal_streams", x.board?.signal_streams], ["forge.required_checks", x.forge?.required_checks]];
-  for (const [k, v] of lists) if (v !== void 0 && !Array.isArray(v) && hintOf(v) === void 0) p.push(`${k} must be a list`);
-  for (const k of ["human", "signal", "idea", "rework", "release"]) if (x.board?.labels !== void 0 && typeof x.board.labels?.[k] !== "string") p.push(`board.labels.${k} must be a label name`);
+  const lists = [["board.done_statuses", x.board?.done_statuses], ["board.env_labels", x.board?.env_labels], ["board.signal_streams", x.board?.signal_streams], ["forge.required_checks", x.forge?.required_checks]];
+  for (const [k, v] of lists) if (v !== void 0 && !Array.isArray(v)) p.push(`${k} must be a list`);
+  for (const k of ["human", "bug", "feature"]) if (x.board?.labels !== void 0 && typeof x.board.labels?.[k] !== "string") p.push(`board.labels.${k} must be a label name`);
   if (x.vcs?.version_scheme !== void 0 && !["calver", "semver"].includes(x.vcs.version_scheme)) p.push(`vcs.version_scheme '${x.vcs.version_scheme}' is not one of calver|semver`);
   if (x.learning?.judge_tier !== void 0 && !TIERS.includes(x.learning.judge_tier)) p.push(`learning.judge_tier '${x.learning.judge_tier}' is not one of ${TIERS.join("|")}`);
   for (const c of x.learning?.auto_merge_classes ?? []) if (c !== "tuning") p.push(`learning.auto_merge_classes '${c}': only tuning may merge without the factory owner`);
@@ -7531,19 +7547,21 @@ function bindingWarnings(b) {
   if (x?.board?.milestone !== void 0) w.push("board.milestone is unused; remove it");
   const hb = String(x?.heartbeat?.ticket ?? "");
   if (["github-issues", "local"].includes(x?.board?.adapter) && hb && !/^\d+$/.test(hb) && hintOf(hb) === void 0) w.push(`heartbeat.ticket '${hb}' is not an issue number; the ${x.board.adapter} board addresses tickets by number`);
-  for (const [k, v] of REMOVED) if (v(x) !== void 0) w.push(`${k} was removed; delete it`);
+  const envs = x?.product?.environments ?? [];
+  for (const l of x?.board?.env_labels ?? []) if (String(l).startsWith("env:") && !envs.includes(String(l).slice(4))) w.push(`board.env_labels '${l}' names no product.environments entry`);
   if ((x?.product?.evidence ?? []).length && !x?.commands?.evidence_check) w.push("product.evidence is set but commands.evidence_check is unset: no release can show its evidence");
+  if (x?.forge?.provenance === "require" && !(x.forge.required_checks ?? []).includes("agent-provenance")) w.push("forge.provenance is require but 'agent-provenance' is not in forge.required_checks: the gate can fail without blocking a merge; add it here and to the trunk ruleset");
   const size = x?.learning?.bench_size, min = x?.learning?.bench_min_cases ?? 20;
   if (size !== void 0 && Number(size) < min) w.push(`learning.bench_size ${size} is below bench_min_cases ${min}: bench compare reports regressed for every change`);
   if (x?.learning?.enabled === true && !x.agent_command) w.push("learning.enabled is true but agent_command is unset: bench cannot run");
   if (x?.learning?.budget_usd_per_week !== void 0) w.push("learning.budget_usd_per_week is unused; learning.enabled turns learning on; remove it");
   return w;
 }
-function shippedOptions(envs, _delivery) {
-  const inRelease = envs.length > 1;
+function shippedOptions(envs, delivery = "release-line") {
+  const inRelease = delivery === "release-line" && envs.length > 1;
   return ["Not shipped", ...envs.slice(0, -1).map((e) => `On ${e}`), ...inRelease ? ["In release"] : [], `On ${envs[envs.length - 1]}`];
 }
-var import_yaml, BINDING_PATH, ADAPTERS, OPTIONS, REQUIRED, PROOFS, HUMAN_APPROVAL, EVIDENCE, TIERS, STATUSES, UNRESOLVED, hintOf, REMOVED;
+var import_yaml, BINDING_PATH, ADAPTERS, OPTIONS, REQUIRED, PROOFS, HUMAN_APPROVAL, DELIVERY, PROVENANCE, EVIDENCE, TIERS, STATUSES, UNRESOLVED, hintOf;
 var init_binding = __esm({
   "src/binding.ts"() {
     "use strict";
@@ -7558,7 +7576,7 @@ var init_binding = __esm({
     };
     OPTIONS = {
       board: {
-        "github-issues": [["repo"], []],
+        "github-issues": [["repo"], ["field_ids"]],
         local: [[], []]
       },
       forge: {
@@ -7590,27 +7608,13 @@ var init_binding = __esm({
     ];
     PROOFS = ["test", "eval", "visual", "data-check", "computer-use", "manual"];
     HUMAN_APPROVAL = ["full-lane", "always", "never"];
+    DELIVERY = ["release-line", "continuous"];
+    PROVENANCE = ["off", "warn", "require"];
     EVIDENCE = ["sbom", "provenance", "signature"];
     TIERS = ["fast", "balanced", "deep"];
     STATUSES = ["Ideas", "Signals", "Backlog", "Ready", "In progress", "In review", "Done", "Cancelled"];
     UNRESOLVED = "unresolved:";
     hintOf = (v) => typeof v === "string" && v.startsWith(UNRESOLVED) ? v.slice(UNRESOLVED.length).trim() : void 0;
-    REMOVED = [
-      ["board.env_labels", (x) => x.board?.env_labels],
-      ["board.labels.bug", (x) => x.board?.labels?.bug],
-      ["board.labels.feature", (x) => x.board?.labels?.feature],
-      ["board.fields", (x) => x.board?.fields],
-      ["board.options.field_ids", (x) => x.board?.options?.field_ids],
-      ["forge.review_check_name", (x) => x.forge?.review_check_name],
-      ["forge.verify_check_name", (x) => x.forge?.verify_check_name],
-      ["forge.planned_checks", (x) => x.forge?.planned_checks],
-      ["forge.provenance", (x) => x.forge?.provenance],
-      ["forge.deploy_workflows", (x) => x.forge?.deploy_workflows],
-      ["vcs.factory_change_pattern", (x) => x.vcs?.factory_change_pattern],
-      ["paths.factory", (x) => x.paths?.factory],
-      ["commands.proofs_on_base", (x) => x.commands?.proofs_on_base],
-      ["product.delivery", (x) => x.product?.delivery]
-    ];
   }
 });
 
@@ -7911,10 +7915,9 @@ var init_comments = __esm({
 // src/board/github-issues.ts
 function createGithubIssuesBoard(ctx) {
   const repo = String(ctx.options.repo);
-  const lab = ctx.binding?.board?.labels;
-  const [signalLabel, ideaLabel, releaseLabel] = [lab?.signal ?? "signal", lab?.idea ?? "idea", lab?.release ?? "release"].map((l) => l.toLowerCase());
+  const fieldIds = ctx.options.field_ids ?? {};
   const api = async (method, path, body) => {
-    const args = ["api", "-X", method, `repos/${repo}/${path}`];
+    const args = ["api", "-X", method, `repos/${repo}/${path}`, ...Object.keys(fieldIds).length ? FIELDS_API : []];
     if (body !== void 0) args.push("--input", "-");
     const out = await ghRetry(ctx.exec, args, body === void 0 ? {} : { input: JSON.stringify(body) });
     return out.trim() ? JSON.parse(out) : null;
@@ -7927,31 +7930,47 @@ function createGithubIssuesBoard(ctx) {
       if (r.length < PAGE) return out;
     }
   };
+  const prefix = (f) => `${(ctx.binding?.board?.fields?.[f] ?? f).toLowerCase()}:`;
   const names = (i) => (i.labels ?? []).map((l) => typeof l === "string" ? l : l.name);
-  const has = (i, label) => names(i).some((l) => l.toLowerCase() === label);
-  const heartbeat = (i) => String(i.number) === String(ctx.binding?.heartbeat?.ticket) || i.title === HEARTBEAT.title;
-  const boarded = (i) => !i.pull_request && !has(i, releaseLabel) && !heartbeat(i);
-  const statusOf = (i) => i.state === "closed" ? i.state_reason === "not_planned" ? "Cancelled" : "Done" : parseState(i.body)?.status ?? (has(i, signalLabel) ? "Signals" : has(i, ideaLabel) ? "Ideas" : "Backlog");
+  const fieldOf = (i, key) => {
+    const v = (i.issue_field_values ?? []).find((x) => x.issue_field_id === fieldIds[key]);
+    return v ? String(v.single_select_option?.name ?? v.value) : void 0;
+  };
+  const statusOf = (i) => fieldIds.status ? fieldOf(i, "status") : names(i).find((l) => l.toLowerCase().startsWith(STATUS))?.slice(STATUS.length);
+  const unboarded = (i) => i.state !== "closed" && statusOf(i) === void 0 && names(i).some((l) => l.toLowerCase().startsWith("signal:"));
+  const boarded = (i) => !i.pull_request && (statusOf(i) !== void 0 || unboarded(i));
   const toItem = (i, withBody = true) => {
-    const st = parseState(i.body) ?? {}, status = statusOf(i);
-    const fields = {};
-    for (const f of LOGICAL) if (st[f] !== void 0) fields[f] = String(st[f]);
-    const since = i.state === "closed" ? i.closed_at : st.since;
+    const fields = {}, labels = [];
+    let status = "";
+    for (const l of names(i)) {
+      const low = l.toLowerCase();
+      const f = LOGICAL.find((k) => low.startsWith(prefix(k)));
+      if (f) fields[f] = l.slice(prefix(f).length);
+      else if (low.startsWith(STATUS) && !fieldIds.status) status = l.slice(STATUS.length);
+      else labels.push(l);
+    }
+    for (const f of LOGICAL) if (fieldIds[f]) {
+      delete fields[f];
+      const v = fieldOf(i, f);
+      if (v !== void 0) fields[f] = v;
+    }
+    if (fieldIds.status) status = statusOf(i) ?? "";
+    if (!status && unboarded(i)) status = "Signals";
     return {
       id: String(i.number),
       title: i.title,
       url: i.html_url ?? "",
       status,
-      labels: names(i),
+      labels,
       fields,
       milestone: i.milestone?.title ?? void 0,
-      ...st.kind ? { kind: st.kind } : {},
       children: [],
       assignees: (i.assignees ?? []).map((a) => a.login),
       createdAt: i.created_at ?? "",
       updatedAt: i.updated_at ?? "",
-      ...withBody ? { body: stripState(i.body) } : {},
-      ...since ? { statusChangedAt: since } : {}
+      ...withBody ? { body: i.body ?? "" } : {},
+      // The list carries no status change time: a closed issue at Done reached Done when it closed.
+      ...status === "Done" && i.closed_at ? { statusChangedAt: i.closed_at } : {}
     };
   };
   let known;
@@ -7963,13 +7982,19 @@ function createGithubIssuesBoard(ctx) {
     }
   };
   const issue = (id) => api("GET", `issues/${id}`);
-  const store = async (i, patch, extra = {}) => {
-    const st = { ...parseState(i.body) ?? {} };
-    for (const [k, v] of Object.entries(patch)) {
-      if (v === null) delete st[k];
-      else st[k] = v;
+  const relabel = async (i, drop, add, extra = {}) => {
+    await ensureLabels(add);
+    const labels = [.../* @__PURE__ */ new Set([...names(i).filter((l) => !drop(l.toLowerCase())), ...add])];
+    await api("PATCH", `issues/${i.number}`, { ...extra, labels });
+  };
+  const store = async (i, key, value, extra = {}) => {
+    if (!fieldIds[key]) {
+      const p = key === "status" ? STATUS : prefix(key);
+      return relabel(i, (l) => l.startsWith(p), value === null ? [] : [p + value], extra);
     }
-    await api("PATCH", `issues/${i.number}`, { ...extra, body: withState(i.body, st) });
+    if (Object.keys(extra).length) await api("PATCH", `issues/${i.number}`, extra);
+    if (value === null) await api("DELETE", `issues/${i.number}/issue-field-values/${fieldIds[key]}`);
+    else await api("POST", `issues/${i.number}/issue-field-values`, { issue_field_values: [{ field_id: fieldIds[key], value }] });
   };
   const get = async (id) => {
     const raw = await issue(id);
@@ -7985,9 +8010,9 @@ function createGithubIssuesBoard(ctx) {
   };
   const move = async (id, status, onlyFrom, extra) => {
     const i = await issue(id);
-    const cur = statusOf(i);
+    const cur = statusOf(i) ?? "";
     if (onlyFrom && cur !== onlyFrom) throw new MovedError(id, onlyFrom, cur);
-    await store(i, { status, since: (/* @__PURE__ */ new Date()).toISOString() }, extra);
+    await store(i, "status", status, extra);
     return get(id);
   };
   const milestone = async (title2) => {
@@ -8020,27 +8045,26 @@ function createGithubIssuesBoard(ctx) {
     async list(q = {}) {
       const words2 = (q.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       return (await all(`issues?state=${q.state === "all" ? "all" : "open"}`)).filter(boarded).filter((i) => words2.every((w) => `${i.title}
-${stripState(i.body)}`.toLowerCase().includes(w))).map((i) => toItem(i, false)).filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));
+${i.body ?? ""}`.toLowerCase().includes(w))).map((i) => toItem(i, false)).filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));
     },
     get,
     async create(t) {
-      await ensureLabels(t.labels ?? []);
-      const body = { title: t.title, body: withState(t.body, { status: t.status, since: (/* @__PURE__ */ new Date()).toISOString() }), labels: t.labels ?? [] };
+      const labels = [.../* @__PURE__ */ new Set([...t.labels ?? [], ...fieldIds.status ? [] : [STATUS + t.status]])];
+      await ensureLabels(labels);
+      const body = { title: t.title, body: t.body, labels };
       if (t.milestone) body.milestone = await milestone(t.milestone);
       const id = String((await api("POST", "issues", body)).number);
+      if (fieldIds.status) await store({ number: id }, "status", t.status);
       if (t.parent) await this.child(t.parent, id);
       return get(id);
     },
     move: (id, status, onlyFrom) => move(id, status, onlyFrom),
     async set(id, f, value) {
-      await store(await issue(id), { [f]: value });
+      await store(await issue(id), f, value);
       return get(id);
     },
     async label(id, op, label) {
-      const i = await issue(id);
-      await ensureLabels(op === "add" ? [label] : []);
-      const labels = [.../* @__PURE__ */ new Set([...names(i).filter((l) => !(op === "remove" && l.toLowerCase() === label.toLowerCase())), ...op === "add" ? [label] : []])];
-      await api("PATCH", `issues/${i.number}`, { labels });
+      await relabel(await issue(id), (l) => op === "remove" && l === label.toLowerCase(), op === "add" ? [label] : []);
       return get(id);
     },
     async assign(id, user) {
@@ -8067,42 +8091,34 @@ ${stripState(i.body)}`.toLowerCase().includes(w))).map((i) => toItem(i, false)).
       await api("POST", `issues/${parent}/sub_issues`, { sub_issue_id: (await issue(child)).id });
       return get(parent);
     },
-    async labels() {
-      return (await all("labels")).map((l) => String(l.name));
-    },
     async bootstrap(ls, hb) {
+      const b = ctx.binding?.board;
+      const want = [.../* @__PURE__ */ new Set([
+        ...fieldIds.status ? [] : (b?.statuses ?? []).map((s) => STATUS + s),
+        ...fieldIds.size ? [] : (ctx.binding?.sizes ?? []).map((s) => prefix("size") + s),
+        ...fieldIds.priority ? [] : (ctx.binding?.priorities ?? []).map((s) => prefix("priority") + s),
+        ...ls
+      ])];
       known = new Set((await all("labels")).map((l) => String(l.name).toLowerCase()));
-      const created = [...new Set(ls)].filter((l) => !known.has(l.toLowerCase()));
+      const created = want.filter((l) => !known.has(l.toLowerCase()));
       await ensureLabels(created);
       if (!hb) return { created };
-      const had = (await all("issues?state=open")).find((i) => !i.pull_request && i.title === hb.title);
+      const had = (await all("issues?state=open")).find((i) => !i.pull_request && i.title === hb.title && statusOf(i) === void 0);
       if (had) return { created, heartbeat: { id: String(had.number), created: false } };
       return { created, heartbeat: { id: String((await api("POST", "issues", { title: hb.title, body: hb.body, labels: [] })).number), created: true } };
     }
   };
 }
-var LOGICAL, PAGE, HEARTBEAT, STATE, parseState, stripState, withState;
+var LOGICAL, STATUS, PAGE, FIELDS_API;
 var init_github_issues = __esm({
   "src/board/github-issues.ts"() {
     "use strict";
     init_ports();
     init_exec();
-    LOGICAL = ["size", "priority", "lane", "shipped", "release_version", "kind", "source", "env"];
+    LOGICAL = ["size", "priority", "lane", "shipped", "release_version"];
+    STATUS = "status:";
     PAGE = 100;
-    HEARTBEAT = { title: "agentic-sdlc heartbeat", body: "agentic-sdlc heartbeat comments. Not a ticket." };
-    STATE = /\n*<!-- agentic-sdlc:state (\{.*\}) -->[ \t\r\n]*$/;
-    parseState = (body) => {
-      const m = STATE.exec(body ?? "");
-      try {
-        return m ? JSON.parse(m[1]) : void 0;
-      } catch {
-        return void 0;
-      }
-    };
-    stripState = (body) => (body ?? "").replace(STATE, "");
-    withState = (body, st) => `${stripState(body)}
-
-<!-- agentic-sdlc:state ${JSON.stringify(st)} -->`;
+    FIELDS_API = ["-H", "X-GitHub-Api-Version: 2026-03-10"];
   }
 });
 
@@ -8212,9 +8228,6 @@ function createLocalBoard(ctx) {
     close(id, reason) {
       return edit(id, (it) => setStatus(it, reason === "completed" ? "Done" : "Cancelled"));
     },
-    async labels() {
-      return [...new Set(load().items.flatMap((i) => i.labels))];
-    },
     async bootstrap(_labels, hb) {
       if (!hb) return { created: [] };
       const had = load().items.find((i) => i.title === hb.title && i.status === "Cancelled");
@@ -8248,7 +8261,7 @@ async function boardPage(d) {
   const envs = b.product?.environments ?? [], doneAt = bb.done_statuses ?? ["Done", "Cancelled"];
   const since = new Date((d.now ?? /* @__PURE__ */ new Date()).getTime() - DAYS * 864e5).toISOString();
   const all = await d.board.list({ state: "all" });
-  const human = bb.labels?.human ?? "needs-you";
+  const human = bb.labels?.human ?? "needs-human", bug = bb.labels?.bug ?? "bug";
   const row = (i) => ({
     n: Number(i.id),
     t: i.title,
@@ -8258,7 +8271,7 @@ async function boardPage(d) {
     l: i.fields.lane ?? "",
     sh: i.fields.shipped ?? "",
     h: i.labels.includes(human),
-    k: i.fields.kind === "bug" ? "bug" : "",
+    k: i.labels.includes(bug) ? "bug" : "",
     m: i.milestone ?? "",
     c: i.statusChangedAt ?? ""
   });
@@ -8275,16 +8288,41 @@ async function boardPage(d) {
   const later = bb.later_milestone;
   const real = d.board.milestones ? (await d.board.milestones()).filter((m) => m.state === "open") : void 0;
   const milestones = real ? real.sort((x, y) => Number(x.title === later) - Number(y.title === later) || (x.due ?? "9").localeCompare(y.due ?? "9") || x.title.localeCompare(y.title)).map((m) => ({ t: m.title, n: m.number, ...m.due ? { due: m.due } : {}, open: m.open, closed: m.closed })) : [...ms.values()].sort((x, y) => Number(x.t === later) - Number(y.t === later) || x.t.localeCompare(y.t));
-  const envRows = envs.map((name) => ({ name, last: null, good: null }));
+  const wf = b.forge?.deploy_workflows ?? [];
+  const envRows = [];
+  for (const [k, name] of envs.entries()) {
+    const workflow = k === 0 ? wf[0] : k === envs.length - 1 ? wf[wf.length - 1] : void 0;
+    let last = null, good = null;
+    if (workflow && d.forge) {
+      try {
+        const runs = (await d.forge.runs({ workflow })).filter((r) => r.state !== "pending");
+        const g = runs.find((r) => r.state === "success");
+        if (runs[0]) last = { at: runs[0].at, ok: runs[0].state === "success", url: runs[0].url };
+        if (g) good = { at: g.at, sha: g.sha.slice(0, 7), url: g.url };
+      } catch {
+      }
+    }
+    envRows.push({ name, last, good });
+  }
   const ship = {};
-  for (const o of shippedOptions(envs)) ship[o] = o === "Not shipped" ? -1 : o === "In release" ? Math.max(0, envs.length - 2) : envs.indexOf(o.slice(3));
+  for (const o of shippedOptions(envs, b.product?.delivery)) ship[o] = o === "Not shipped" ? -1 : o === "In release" ? Math.max(0, envs.length - 2) : envs.indexOf(o.slice(3));
+  const f = Object.fromEntries(["size", "priority", "lane", "shipped"].map((k) => [k, (bb.fields?.[k] ?? k).toLowerCase()]));
+  const server = d.connector ?? "GitHub";
   const cfg = {
+    server,
     owner,
     repo,
     statuses: (bb.statuses ?? []).filter((s) => !doneAt.includes(s)),
     priorities: b.priorities ?? [],
+    sizes: b.sizes ?? [],
+    lanes: ["Fast", "Full"],
+    human,
+    bug,
+    feature: bb.labels?.feature ?? "feature",
+    cancelled: [...doneAt, ...bb.statuses ?? []].includes("Cancelled"),
     envs,
-    ship
+    ship,
+    f: { status: "status", ...f }
   };
   const title2 = `${repo} board`;
   const json = JSON.stringify(cfg).replaceAll("<", "\\u003c");
@@ -8294,7 +8332,7 @@ async function boardPage(d) {
     html: html2,
     title: title2,
     data: { at: (d.now ?? /* @__PURE__ */ new Date()).toISOString(), repo: `${owner}/${repo}`, milestones, envs: envRows, items, done },
-    capabilities: { db: {} }
+    capabilities: { mcp: { servers: [{ server, tools: ["list_issues", "issue_read", "issue_write", "add_issue_comment"] }] }, db: {} }
   };
 }
 var DAYS;
@@ -8362,317 +8400,403 @@ var init_outbox = __esm({
   }
 });
 
-// src/board/index.ts
-var board_exports = {};
-__export(board_exports, {
-  VERBS: () => VERBS,
-  bootstrap: () => bootstrap,
-  cli: () => cli,
-  createBoard: () => createBoard,
-  hold: () => hold,
-  holds: () => holds
-});
-import { mkdirSync as mkdirSync2, readFileSync as readFileSync5, writeFileSync as writeFileSync2 } from "fs";
-import { join as join4, resolve } from "path";
-function createBoard(ctx) {
-  const make = { "github-issues": createGithubIssuesBoard, local: createLocalBoard }[ctx.binding.board.adapter];
-  if (!make) throw new Error(`unknown board adapter '${ctx.binding.board.adapter}'`);
-  const missing = validateBinding({ ...ctx.binding, board: { ...ctx.binding.board, options: ctx.options } }).map((m) => /^board\.options\.(\w+) is required/.exec(m)?.[1]).filter(Boolean).map((k) => `board.options.${k}`);
-  if (missing.length) throw new Error(`board adapter '${ctx.binding.board.adapter}' needs binding keys: ${missing.join(", ")}; run: agentic-sdlc validate`);
-  const board = checked(make(ctx), ctx);
-  return board;
-}
-function checked(b, ctx) {
-  const numeric = ctx.binding.board.adapter === "github-issues";
-  const statuses = ctx.binding.board.statuses;
-  const id = (v) => {
-    if (numeric && v !== void 0 && !/^\d+$/.test(String(v))) throw new Error(`board: not an issue number: ${v}`);
-    return v;
-  };
-  const status = (s) => {
-    if (Array.isArray(statuses) && statuses.length && !statuses.includes(s)) throw new Error(`board: status '${s}' is not in board.statuses (${statuses.join(", ")})`);
-    return s;
-  };
-  return {
-    ...b,
-    get: async (i) => b.get(id(i)),
-    create: async (t) => {
-      id(t.parent);
-      status(t.status);
-      return b.create(t);
-    },
-    move: async (i, s, from) => b.move(id(i), status(s), from),
-    set: async (i, f, v) => b.set(id(i), f, v),
-    label: async (i, op, l) => b.label(id(i), op, l),
-    assign: async (i, u) => b.assign(id(i), u),
-    milestone: async (i, m) => b.milestone(id(i), m),
-    comment: async (i, body) => b.comment(id(i), body),
-    comments: async (i, q) => b.comments(id(i), q),
-    close: async (i, r) => b.close(id(i), r),
-    child: async (p, c) => b.child(id(p), id(c))
-  };
-}
-async function hold(board, b, id, kind, body) {
-  const trigger = kind.trim();
-  if (!trigger || /[\r\n]/.test(trigger)) throw new Usage("board hold: --kind is one non-empty line");
-  const text = body.replace(/^### Needs human[^\n]*\n+/, "");
-  const item = await board.label(id, "add", b.board.labels.human);
-  await board.comment(id, `${stamp("ask", trigger)}
+// src/forge/flow.ts
+function buildReport(body, headSha2, pass) {
+  const verdict2 = pass ? "PASS" : "REMEDIATION REQUIRED";
+  const mark = stamp("verdict", headSha2);
+  const lines = body.replace(/\r\n/g, "\n").split("\n");
+  if (lines[0]?.trim() === mark) lines.shift();
+  const kept = [];
+  for (const l of lines) {
+    const m = /^Verdict:[ \t]*(.*?)[ \t]*$/.exec(l);
+    if (!m) {
+      kept.push(l);
+      continue;
+    }
+    if (m[1] !== verdict2 && /^(PASS|REMEDIATION REQUIRED)$/.test(m[1])) throw new UsageError(`forge verdict: the body says "Verdict: ${m[1]}" but the flag is --${pass ? "pass" : "fail"}`);
+  }
+  return { verdict: verdict2, text: `${mark}
+${kept.join("\n").trim()}
 
-${text.trim()}
-`);
-  return item;
+Verdict: ${verdict2}
+` };
 }
-async function holds(board, b) {
-  const o = ownersFor(b.owners, "board");
-  const owners = new Set([...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance].map((x) => x.toLowerCase()));
-  const bots = new Set(o.bots.map((x) => x.toLowerCase()));
-  const out = [];
-  for (const item of await board.list({ label: b.board.labels.human })) {
-    const all = [...await board.comments(item.id)].sort(byTime);
-    const ask = all.find(asked);
-    const line = ask?.body.split("\n")[0].slice(matches("ask").length).replace(/^:\s*/, "").trim();
-    const after = ask ? all.filter((c) => !asked(c) && Date.parse(c.createdAt) > Date.parse(ask.createdAt)) : [];
-    const reply = after.find((c) => {
-      const a = c.author?.toLowerCase();
-      return !!a && owners.has(a) && (!bots.has(a) || !isFactoryComment(c.body, { specMarker: b.spec_marker }));
-    });
-    out.push({
-      id: item.id,
-      kind: line || "unspecified",
-      askedAt: ask?.createdAt ?? item.updatedAt,
-      replied: !!reply,
-      ...reply ? { reply: { author: reply.author, createdAt: reply.createdAt, ...reply.url ? { url: reply.url } : {} } } : {}
+async function verdict(f, ctx, n, pass, body) {
+  const cr = await f.view(n);
+  const { text, verdict: v } = buildReport(body, cr.headSha, pass);
+  const comment = await f.comment(n, text);
+  return { verdict: v, comment, status: "ci" };
+}
+async function land(f, b, n, waitMinutes, classOf, step = 3e4) {
+  const budget = (waitMinutes ?? b.cycle?.land_wait_minutes ?? 5) * 6e4;
+  const required = b.forge.required_checks ?? [];
+  for (let waited = 0; ; waited += step) {
+    const cr = await f.view(n);
+    if (cr.state === "merged") return { state: "merged", blocking: [] };
+    if (cr.state === "closed") return { state: "blocked", blocking: [{ check: "change request", state: "closed" }] };
+    if (cr.draft) return { state: "blocked", blocking: [{ check: "draft", state: "draft" }] };
+    const state = (name) => cr.checks.find((c) => c.name === name)?.state ?? "missing";
+    const rows = required.map((check) => ({ check, state: state(check) })).filter((r) => r.state !== "success");
+    const red = rows.filter((r) => r.state === "failure");
+    if (red.length) return { state: "blocked", blocking: red };
+    if (!rows.length) {
+      const after = await f.automerge(n);
+      return { state: after.state === "merged" ? "merged" : "armed", blocking: [] };
+    }
+    if (rows.every((r) => r.check === HUMAN)) {
+      const { class: klass, who } = await classOf(cr);
+      return { state: "blocked", blocking: rows, needsHuman: { class: klass, who } };
+    }
+    if (waited + step > budget) return { state: "waiting", blocking: rows };
+    await pause(step);
+  }
+}
+function signalOfHead(cr, comments, b) {
+  const trusted = trustedOf(b);
+  const note = comments.filter((c) => trusted.has(c.author?.toLowerCase()) && isMarked(c.body, "note", cr.headSha)).sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0];
+  return note ? noteSignal(note.body) : void 0;
+}
+function nextAction(cr, comments, b, now, signalOpen = false) {
+  const trusted = trustedOf(b);
+  const mine = comments.filter((c) => trusted.has(c.author?.toLowerCase())).sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt));
+  const reports = mine.filter((c) => isMarked(c.body, "verdict"));
+  const forHead = reports.find((c) => isMarked(c.body, "verdict", cr.headSha));
+  const v = forHead ? verdictOf(forHead.body) : void 0;
+  const head = v === "PASS" || v === "REMEDIATION REQUIRED" ? v : void 0;
+  const reworks = reports.filter((c) => verdictOf(c.body) === "REMEDIATION REQUIRED").length + mine.filter((c) => isMarked(c.body, "note")).length;
+  const times = [cr.pushedAt, mine[0]?.createdAt].filter((t) => !!t && !Number.isNaN(Date.parse(t)));
+  const since = times.length ? new Date(Math.max(...times.map((t) => Date.parse(t)))).toISOString() : void 0;
+  const gate = (name) => name === reviewContext(b) || name === HUMAN;
+  const required = (b.forge.required_checks ?? []).filter((name) => !gate(name));
+  const state = (name) => cr.checks.find((c) => c.name === name)?.state;
+  const redCheck = required.find((name) => state(name) === "failure");
+  const stuck = required.find((name) => {
+    const s = state(name);
+    return s === void 0 || s === "pending";
+  });
+  const stalled = !!stuck && !!cr.pushedAt && b.stall_minutes > 0 && now - Date.parse(cr.pushedAt) > b.stall_minutes * 6e4;
+  const needsRework = head === "REMEDIATION REQUIRED" || !!redCheck;
+  const cap = b.cycle?.max_rework ?? 3;
+  let r;
+  if (needsRework && !signalOpen && reworks >= cap) r = { action: "escalate", reason: "rework cap" };
+  else if (stalled) r = { action: "escalate", reason: `required check ${stuck} is ${state(stuck) ?? "missing"} past stall_minutes` };
+  else if (needsRework) r = signalOpen ? { action: "wait", reason: "a Signal named by the note is open" } : { action: "rework", reason: head === "REMEDIATION REQUIRED" ? "the review asks for remediation" : `required check ${redCheck} is red` };
+  else if (cr.state === "open" && !head) r = { action: "review", reason: "no verdict for this head" };
+  else if (cr.state === "open" && !cr.draft && cr.behind) r = { action: "sync", reason: "behind the trunk" };
+  else if (cr.state === "open" && !cr.draft && head === "PASS") r = { action: "land", reason: "the review passed this head" };
+  else r = { action: "wait", reason: "waiting on checks or approval" };
+  return { ...r, reworks, ...since ? { since } : {} };
+}
+async function queue(f, b, classOf, now = Date.now(), signalOpen = async () => false, heldOf = async () => false) {
+  const rows = [];
+  for (const cr of await f.list({ state: "open", checks: true })) {
+    const comments = await f.comments(cr.n);
+    const sig = signalOfHead(cr, comments, b);
+    const next2 = nextAction(cr, comments, b, now, sig ? await signalOpen(sig).catch(() => false) : false);
+    const who = await classOf(cr).catch(() => ({ class: "guardrail", who: [] }));
+    const held = cr.closes[0] ? await heldOf(cr.closes[0]).catch(() => false) : false;
+    const approved = who.who.length > 0 && (b.forge.required_checks ?? []).includes(HUMAN) && cr.checks.some((c) => c.name === HUMAN && c.state === "success");
+    rows.push({
+      n: cr.n,
+      ...cr.closes[0] ? { ticket: cr.closes[0] } : {},
+      class: who.class,
+      action: next2.action,
+      reason: next2.reason,
+      reworks: next2.reworks,
+      ...next2.since ? { since: next2.since } : {},
+      held,
+      ...held && next2.action === "land" && approved ? { release: true } : {}
     });
   }
-  return out;
+  return rows;
 }
-async function bootstrap(board, b) {
-  const l = b.board.labels;
-  const labels = [l?.signal ?? "signal", l?.idea ?? "idea", l?.human ?? "needs-you", b.forge?.approval_label || "approved", l?.rework ?? "rework", l?.release ?? "release"];
-  const hb = String(b.heartbeat?.ticket ?? "").trim();
-  const known = hb && !hb.startsWith(UNRESOLVED) ? hb : void 0;
-  const r = board.bootstrap ? await board.bootstrap(labels, known ? void 0 : HEARTBEAT) : { created: [] };
-  return { labels: { created: r.created }, heartbeat: known ? { id: known, created: false } : r.heartbeat ?? null };
-}
-var Usage, asked, byTime, VERBS, USAGE, cli;
-var init_board = __esm({
-  "src/board/index.ts"() {
+var HUMAN, reviewContext, trustedOf, noteSignal;
+var init_flow = __esm({
+  "src/forge/flow.ts"() {
     "use strict";
     init_ports();
-    init_binding();
     init_comments();
+    init_exec();
     init_util();
-    init_github_issues();
-    init_local();
-    init_page();
-    init_outbox();
-    init_install();
-    Usage = UsageError;
-    asked = (c) => isMarked(c.body, "ask");
-    byTime = (x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt);
-    VERBS = {
-      list: { value: ["status", "label", "search", "state"] },
-      get: {},
-      create: { value: ["title", "body-file", "status", "label", "parent", "milestone"] },
-      move: { value: ["only-from"] },
-      set: { bool: ["clear"] },
-      label: {},
-      assign: { bool: ["none"] },
-      milestone: { bool: ["clear"] },
-      comment: { value: ["body-file", "kind", "ref"] },
-      comments: { value: ["last", "marker", "author", "kind", "ref"], bool: ["trusted"], num: ["last"] },
-      hold: { value: ["kind", "body-file"] },
-      holds: {},
-      release: {},
-      close: { value: ["reason"] },
-      child: {},
-      bootstrap: {},
-      milestones: {},
-      "milestone-create": { value: ["due"] },
-      "milestone-delete": {},
-      page: { value: ["out", "apply"] }
+    HUMAN = "human-approval";
+    reviewContext = (b) => b.forge.review_check_name ?? "review";
+    trustedOf = (b) => {
+      const o = ownersFor(b.owners, "forge");
+      return new Set([...o.bots, ...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance].filter(Boolean).map((x) => x.toLowerCase()));
     };
-    USAGE = `usage: agentic-sdlc board <verb>
-  list [--status <s>]... [--label <l>] [--search <text>] [--state all]    get <id>
-  create --title <t> --body-file <f> --status <s> [--label <l>]... [--parent <id>] [--milestone <m>]
-  move <id> <status> [--only-from <s>]    set <id> <field> <value> | --clear
-  milestone <id> <name> | --clear
-  label <id> add|remove <label>           assign <id> <user> | --none
-  comment <id> --body-file <f> [--kind <kind> [--ref <value>]]
-  comments <id> [--last <n>] [--kind <kind> [--ref <value>] | --marker <text>] [--author <a>]... [--trusted]
-  hold <id> --kind <trigger> --body-file <f>    holds    release <id>
-  close <id> --reason completed|not_planned    child <parent> <child>
-  milestones   milestone-create <title> [--due <YYYY-MM-DD>]   milestone-delete <title>   (github-issues)
-  bootstrap   (the labels and the heartbeat ticket the binding needs; idempotent)
-  page [--out <dir>] [--apply <dir>]   (the owner's read-only board page and its data file, to publish on claude.ai; --apply: do what the page's outbox holds)`;
-    cli = async (argv, base) => {
-      const [verb, ...rest] = argv;
+    noteSignal = (body) => /^<!-- note \S+ ([^\s>]+) -->/.exec(body)?.[1] ?? /\bSignal[ \t]*[:#]?[ \t]*#?([A-Za-z][A-Za-z0-9]*-\d+|\d+)\b/i.exec(body)?.[1];
+  }
+});
+
+// src/forge/github.ts
+function github(ctx) {
+  const repo = ctx.options.repo;
+  const api = `repos/${repo ?? "{owner}/{repo}"}`;
+  const num = (n) => {
+    if (!/^\d+$/.test(String(n))) throw new Error(`forge: not a change request number: ${n}`);
+    return String(n);
+  };
+  const hex = (sha2) => {
+    if (!/^[0-9a-f]{7,40}$/i.test(String(sha2))) throw new Error(`forge: not a commit sha: ${sha2}`);
+    return String(sha2);
+  };
+  const withToken = (key) => ({ ...ctx.env, GH_TOKEN: secret(ctx, key) });
+  const implementer = () => {
+    const name = ctx.options.token_env;
+    if (!name || !ctx.env[name] && ctx.env.CLAUDE_CODE_REMOTE === "true") return void 0;
+    return withToken("token_env");
+  };
+  const gh = (a, input, env = implementer()) => ghRetry(ctx.exec, repo && a[0] !== "api" ? [...a, "-R", repo] : a, { cwd: ctx.root, input, env });
+  const post2 = async (path, data, env) => JSON.parse(await gh(["api", "-X", "POST", `${api}/${path}`, "--input", "-"], JSON.stringify(data), env));
+  const cloud = ctx.env.CLAUDE_CODE_REMOTE === "true";
+  const lines = (out) => out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+  const ccr = (method, n, route, ...f) => gh(["api", "-X", method, `${api}/pulls/${n}/ccr/${route}`, ...f]);
+  const labelled = (p) => (p.labels ?? []).some((l) => l.name === "draft");
+  const label = (n) => post2(`issues/${n}/labels`, { labels: ["draft"] });
+  const view = async (n) => {
+    n = num(n);
+    const p = JSON.parse(await gh(["api", `${api}/pulls/${n}`]));
+    const runs = lines(await gh(["api", "--paginate", `${api}/commits/${p.head.sha}/check-runs?per_page=100`, "--jq", ".check_runs[]"]));
+    const statuses = lines(await gh(["api", "--paginate", `${api}/commits/${p.head.sha}/status?per_page=100`, "--jq", ".statuses[]"]));
+    let pushedAt;
+    try {
+      pushedAt = (await gh(["api", `${api}/commits/${p.head.sha}/check-suites`, "--jq", "[.check_suites[].created_at] | min // empty"])).trim() || void 0;
+    } catch {
+    }
+    if (pushedAt && Number.isNaN(Date.parse(pushedAt))) pushedAt = void 0;
+    return {
+      n: String(p.number),
+      url: p.html_url,
+      title: p.title,
+      source: p.head.ref,
+      target: p.base.ref,
+      headSha: p.head.sha,
+      baseSha: p.base.sha,
+      draft: !!p.draft || labelled(p),
+      state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
+      behind: p.mergeable_state === "behind",
+      mergeSha: p.merged_at ? p.merge_commit_sha : void 0,
+      closes: parseCloses(p.body ?? ""),
+      checks: [
+        // A re-run adds a check run with the same name: only the newest (highest id) counts.
+        ...Object.values(Object.fromEntries([...runs].sort((x, y) => x.id - y.id).map((c) => [c.name, c]))).map((c) => ({ name: c.name, state: runState(c) })),
+        ...statuses.map((s) => ({ name: s.context, state: statusState(s) }))
+      ],
+      body: p.body ?? "",
+      author: p.user?.login ?? "",
+      ...pushedAt ? { pushedAt } : {}
+    };
+  };
+  const fromRow = (p) => ({
+    n: String(p.number),
+    url: p.html_url,
+    title: p.title,
+    source: p.head.ref,
+    target: p.base.ref,
+    headSha: p.head.sha,
+    baseSha: p.base.sha,
+    draft: !!p.draft || labelled(p),
+    state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
+    behind: false,
+    mergeSha: p.merged_at ? p.merge_commit_sha : void 0,
+    closes: parseCloses(p.body ?? ""),
+    checks: [],
+    body: p.body ?? "",
+    author: p.user?.login ?? ""
+  });
+  return {
+    async open(o) {
+      const pr = { head: o.source, base: ctx.binding.vcs.trunk, title: o.title, body: o.body };
+      let n;
       try {
-        if (!verb || verb === "--help") {
-          console.log(USAGE);
-          return verb ? 0 : 2;
-        }
-        if (!Object.hasOwn(VERBS, verb)) throw new Usage(`unknown board verb '${verb}'`);
-        const a = parseStrict("board", verb, rest, VERBS[verb]);
-        const need = (n) => {
-          if (a.pos.length < n) throw new Usage(`board ${verb}: missing argument`);
-        };
-        const req = (k) => a.need(k);
-        const body = () => bodyFile(a);
-        const board = createBoard({ ...base, options: base.binding.board.options });
-        const [id] = a.pos;
-        let out;
-        switch (verb) {
-          case "list": {
-            const state = a.get("state");
-            if (state !== void 0 && state !== "open" && state !== "all") throw new Usage("board list: --state is open or all");
-            out = await board.list({ status: a.all("status"), label: a.get("label"), search: a.get("search"), state });
-            break;
-          }
-          case "get":
-            need(1);
-            out = await board.get(id);
-            break;
-          case "create":
-            out = await board.create({
-              title: req("title"),
-              body: body(),
-              status: req("status"),
-              labels: a.all("label"),
-              parent: a.get("parent"),
-              milestone: a.get("milestone")
-            });
-            break;
-          case "move":
-            need(2);
-            out = await board.move(id, a.pos[1], a.get("only-from"));
-            break;
-          case "set":
-            need(a.has("clear") ? 2 : 3);
-            out = await board.set(id, a.pos[1], a.has("clear") ? null : a.pos[2]);
-            break;
-          case "label":
-            need(3);
-            if (a.pos[1] !== "add" && a.pos[1] !== "remove") throw new Usage("label: add or remove");
-            if (a.pos[1] === "add" && a.pos[2].toLowerCase() === (base.binding.forge?.approval_label || "approved").toLowerCase()) throw new Error(`board label: '${a.pos[2]}' is forge.approval_label, the owner's approval; only the owner applies it, on the forge`);
-            out = await board.label(id, a.pos[1], a.pos[2]);
-            break;
-          case "assign":
-            need(a.has("none") ? 1 : 2);
-            out = await board.assign(id, a.has("none") ? null : a.pos[1]);
-            break;
-          case "comment": {
-            need(1);
-            if (a.has("ref") && !a.has("kind")) throw new Usage("board comment: --ref needs --kind");
-            if (a.get("kind") === "heartbeat") {
-              let f;
-              try {
-                f = JSON.parse(body()).factory;
-              } catch {
-              }
-              if (f !== void 0 && !(typeof f === "string" && /^[0-9a-f]{7,40}$/.test(f))) throw new Usage("board comment: heartbeat factory must be a hex sha (the sha field of vcs head)");
-            }
-            out = await board.comment(id, a.has("kind") ? stampBody(body(), parseWritableKind(a.get("kind")), a.get("ref"), { specMarker: base.binding.spec_marker }) : body());
-            break;
-          }
-          case "hold":
-            need(1);
-            out = await hold(board, base.binding, id, req("kind"), body());
-            break;
-          case "holds":
-            out = await holds(board, base.binding);
-            break;
-          case "release":
-            need(1);
-            out = await board.label(id, "remove", base.binding.board.labels.human);
-            break;
-          case "comments": {
-            need(1);
-            if (a.has("kind") && a.has("marker")) throw new Usage("board comments: --kind and --marker together");
-            if (a.has("ref") && !a.has("kind")) throw new Usage("board comments: --ref needs --kind");
-            const marker = a.has("kind") ? matches(parseKind(a.get("kind")), a.get("ref"), { specMarker: base.binding.spec_marker }) : a.get("marker");
-            out = selectComments(await board.comments(id, { marker }), {
-              owners: ownersFor(base.binding.owners, "board"),
-              authors: a.all("author"),
-              trusted: a.has("trusted"),
-              last: a.get("last") ? Number(a.get("last")) : void 0,
-              marker
-            });
-            break;
-          }
-          case "close": {
-            need(1);
-            const r = req("reason");
-            if (r !== "completed" && r !== "not_planned") throw new Usage("--reason completed|not_planned");
-            out = await board.close(id, r);
-            break;
-          }
-          case "milestone":
-            need(a.has("clear") ? 1 : 2);
-            if (a.has("clear") && a.pos.length > 1) throw new Usage("board milestone: a name and --clear together");
-            out = await board.milestone(id, a.has("clear") ? null : a.pos[1]);
-            break;
-          case "child":
-            need(2);
-            out = await board.child(id, a.pos[1]);
-            break;
-          case "bootstrap":
-            out = await bootstrap(board, base.binding);
-            break;
-          case "milestones":
-          case "milestone-create":
-          case "milestone-delete": {
-            const m = { milestones: board.milestones, "milestone-create": board.milestoneCreate, "milestone-delete": board.milestoneDelete }[verb];
-            if (!m) throw new Error(`board ${verb}: this board has no milestones`);
-            if (verb !== "milestones") need(1);
-            if (a.has("due") && !/^d{4}-d{2}-d{2}$/.test(a.get("due"))) throw new Usage("board milestone-create: --due is YYYY-MM-DD");
-            out = verb === "milestones" ? await board.milestones() : verb === "milestone-create" ? await board.milestoneCreate(id, a.get("due")) : await board.milestoneDelete(id);
-            break;
-          }
-          case "page": {
-            if (!a.has("out") && !a.has("apply")) throw new Usage("board page: --out <dir> or --apply <dir>");
-            const applied = a.has("apply") ? await applyOutbox(board, resolve(base.root, a.get("apply"))) : void 0;
-            if (!a.has("out")) {
-              out = applied;
-              break;
-            }
-            const dir = resolve(base.root, req("out"));
-            const p = await boardPage({ board, binding: base.binding, template: readFileSync5(join4(packageRoot(), "templates/board/index.html"), "utf8") });
-            mkdirSync2(dir, { recursive: true });
-            writeFileSync2(join4(dir, "index.html"), p.html);
-            writeFileSync2(join4(dir, "board.json"), JSON.stringify(p.data));
-            out = { page: join4(dir, "index.html"), data: join4(dir, "board.json"), title: p.title, capabilities: p.capabilities, ...applied ? { applied } : {} };
-            break;
-          }
-          default:
-            throw new Usage(`unknown board verb '${verb}'`);
-        }
-        console.log(JSON.stringify(out, null, 2));
-        return 0;
+        n = String((await post2("pulls", { ...pr, draft: !!o.draft })).number);
       } catch (e) {
-        console.error(e.message);
-        return e instanceof Usage ? 2 : 1;
+        if (!o.draft || !/draft pull requests are not supported/i.test(e.message)) throw e;
+        n = String((await post2("pulls", pr)).number);
+        await label(n);
       }
-    };
+      return view(n);
+    },
+    view,
+    async viewBySha(sha2) {
+      const ps = JSON.parse(await gh(["api", `${api}/commits/${hex(sha2)}/pulls`]));
+      if (!ps.length) throw new Error(`no change request for ${sha2}`);
+      const is = (a) => !!a && a.toLowerCase() === sha2.toLowerCase();
+      const hit = ps.find((p) => is(p.merge_commit_sha)) ?? ps.find((p) => is(p.head?.sha)) ?? ps[0];
+      return view(String(hit.number));
+    },
+    async diff(n) {
+      n = num(n);
+      return gh(["api", `${api}/pulls/${n}`, "-H", "Accept: application/vnd.github.diff"]);
+    },
+    async list(q = {}) {
+      const state = q.state === "merged" ? "closed" : q.state ?? "open";
+      const since = q.since ? Date.parse(q.since) : void 0;
+      const at = (p) => Date.parse(q.state === "merged" ? p.merged_at : p.updated_at);
+      const keep = (p) => (q.state !== "merged" || p.merged_at) && (since === void 0 || at(p) >= since);
+      let rows;
+      if (q.limit === void 0 && since === void 0) {
+        rows = JSON.parse(await gh(["api", `${api}/pulls?state=${state}&per_page=100`, "--paginate", "--slurp"])).flat().filter(keep);
+      } else {
+        rows = [];
+        for (let page = 1; ; page++) {
+          const r = JSON.parse(await gh(["api", `${api}/pulls?state=${state}&sort=updated&direction=desc&per_page=100&page=${page}`]));
+          rows.push(...r.filter(keep));
+          if (r.length < 100 || q.limit !== void 0 && rows.length >= q.limit) break;
+          if (since !== void 0 && Date.parse(r[r.length - 1].updated_at) < since) break;
+        }
+        if (q.limit !== void 0) rows = rows.slice(0, q.limit);
+      }
+      return Promise.all(rows.map((p) => q.checks ? view(String(p.number)) : fromRow(p)));
+    },
+    async closing(id) {
+      const q = `repo:${repo ?? "{owner}/{repo}"} is:pr is:merged "Closes ${id}" OR "Closes #${id}" in:body`;
+      const rows = JSON.parse(await gh(["api", "-X", "GET", "search/issues", "-F", `q=${q}`, "-F", "per_page=30"])).items ?? [];
+      return (await Promise.all(rows.map((r) => view(String(r.number))))).filter((c) => c.closes.includes(id));
+    },
+    async ready(n) {
+      n = num(n);
+      if (labelled(JSON.parse(await gh(["api", `${api}/pulls/${n}`])))) await gh(["api", "-X", "DELETE", `${api}/issues/${n}/labels/draft`]);
+      else if (cloud) await ccr("POST", n, "ready_for_review");
+      else await gh(["pr", "ready", n]);
+      return view(n);
+    },
+    async draft(n) {
+      n = num(n);
+      try {
+        if (cloud) await ccr("POST", n, "convert_to_draft");
+        else await gh(["pr", "ready", n, "--undo"]);
+      } catch {
+        await label(n);
+      }
+      return view(n);
+    },
+    async sync(n) {
+      n = num(n);
+      await gh(["api", "-X", "PUT", `${api}/pulls/${n}/update-branch`]);
+      return view(n);
+    },
+    async automerge(n) {
+      n = num(n);
+      try {
+        if (cloud) await ccr("PUT", n, "auto_merge", "-f", "merge_method=squash");
+        else await gh(["pr", "merge", n, "--auto", "--squash"]);
+      } catch (e) {
+        const cr = await view(n);
+        const green = (r) => cr.checks.some((c) => c.name === r && c.state === "success");
+        if (cr.draft || !(ctx.binding.forge.required_checks ?? []).every(green)) throw e;
+        await gh(["api", "-X", "PUT", `${api}/pulls/${n}/merge`, "-f", "merge_method=squash", "-f", `sha=${cr.headSha}`]);
+      }
+      return view(n);
+    },
+    async cut(revision, version3) {
+      const list = async () => JSON.parse(await gh(["run", "list", "--workflow", "agentic-sdlc-release.yml", "--event", "workflow_dispatch", "-L", "5", "--json", "databaseId,url"]) || "[]");
+      const before = Math.max(0, ...(await list()).map((r) => r.databaseId));
+      await gh(["workflow", "run", "agentic-sdlc-release.yml", "-f", `revision=${revision}`, "-f", `version=${version3}`]);
+      for (let i = 0; i < 10; i++) {
+        const run = (await list()).filter((r) => r.databaseId > before).sort((a, b) => a.databaseId - b.databaseId)[0];
+        if (run) return { requested: true, run: String(run.databaseId), url: run.url };
+        if (i < 9) await new Promise((r) => setTimeout(r, 2e3));
+      }
+      return { requested: true };
+    },
+    async comment(n, body) {
+      n = num(n);
+      const c = await post2(`issues/${n}/comments`, { body });
+      return { id: String(c.id), url: c.html_url };
+    },
+    async comments(n) {
+      n = num(n);
+      const out = await gh(["api", "--paginate", `${api}/issues/${n}/comments`, "--jq", ".[] | {id: (.id | tostring), author: .user.login, createdAt: .created_at, body: .body, url: .html_url}"]);
+      return out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+    },
+    async status(sha2, s, opts) {
+      hex(sha2);
+      const a = ["api", "-X", "POST", `${api}/statuses/${sha2}`, "-f", `state=${s.state}`, "-f", `context=${s.context}`, "-f", `description=${s.description}`];
+      if (s.url) a.push("-f", `target_url=${s.url}`);
+      await gh(a, void 0, implementer());
+    },
+    async approvals(n) {
+      n = num(n);
+      const out = await gh(["api", "--paginate", `${api}/pulls/${n}/reviews`, "--jq", ".[] | {user: .user.login, state: (.state | ascii_downcase), sha: .commit_id, assoc: .author_association}"]);
+      return out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+    },
+    async labelEvents(n) {
+      n = num(n);
+      const out = await gh(["api", "--paginate", `${api}/issues/${n}/events?per_page=100`, "--jq", '.[] | select(.event == "labeled" or .event == "unlabeled") | {label: .label.name, action: .event, actor: (.actor.login // ""), bot: (.actor.type == "Bot"), at: .created_at}']);
+      return lines(out);
+    },
+    async unlabel(n, label2) {
+      n = num(n);
+      try {
+        await gh(["api", "-X", "DELETE", `${api}/issues/${n}/labels/${encodeURIComponent(label2)}`]);
+      } catch (e) {
+        if (!/404|Label does not exist/.test(String(e.message))) throw e;
+      }
+    },
+    async commits(n) {
+      n = num(n);
+      const out = await gh(["api", "--paginate", `${api}/pulls/${n}/commits?per_page=100`, "--jq", '.[] | {sha: .sha, message: .commit.message, author: (.author.login // ""), committer: (.committer.login // ""), authorName: (.commit.author.name // ""), committerName: (.commit.committer.name // ""), committerEmail: (.commit.committer.email // ""), parents: (.parents | length)}']);
+      const rows = out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
+      if (rows.length >= 250) throw new Error(`forge: CR ${n} has ${rows.length} or more commits; the forge lists at most 250`);
+      return rows;
+    },
+    async runs(q = {}) {
+      const a = ["run", "list", "--limit", "30", "--json", RUN_FIELDS];
+      if (q.ref) a.push("--branch", q.ref);
+      if (q.failed) a.push("--status", "failure");
+      if (q.workflow) a.push("--workflow", q.workflow);
+      return JSON.parse(await gh(a)).map(runOf);
+    },
+    async run(id) {
+      if (!/^\d+$/.test(String(id))) throw new Error(`forge: not a run id: ${id}`);
+      return runOf(JSON.parse(await gh(["run", "view", String(id), "--json", RUN_FIELDS])));
+    },
+    async whoami() {
+      let login = "", loginFrom = "user";
+      try {
+        login = String(JSON.parse(await gh(["api", "user"])).login ?? "");
+      } catch {
+      }
+      if (!login && repo) {
+        login = repo.split("/")[0];
+        loginFrom = "repo-owner";
+      }
+      let defaultBranch;
+      try {
+        defaultBranch = JSON.parse(await gh(["api", api])).default_branch || void 0;
+      } catch {
+      }
+      return { login, loginFrom, ...repo ? { repo } : {}, ...defaultBranch ? { defaultBranch } : {} };
+    }
+  };
+}
+var runState, runOf, RUN_FIELDS, statusState;
+var init_github = __esm({
+  "src/forge/github.ts"() {
+    "use strict";
+    init_ports();
+    init_exec();
+    init_util();
+    runState = (c) => c.status !== "completed" ? "pending" : ["success", "neutral", "skipped"].includes(c.conclusion) ? "success" : "failure";
+    runOf = (r) => ({
+      id: String(r.databaseId),
+      name: r.name,
+      ref: r.headBranch,
+      sha: r.headSha,
+      url: r.url,
+      at: r.createdAt,
+      state: r.status !== "completed" ? "pending" : r.conclusion === "success" ? "success" : "failure"
+    });
+    RUN_FIELDS = "databaseId,name,headBranch,headSha,status,conclusion,url,createdAt";
+    statusState = (s) => s.state === "success" || s.state === "pending" ? s.state : "failure";
   }
 });
 
 // src/skills.ts
 import { createHash } from "crypto";
-import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync6 } from "fs";
-import { dirname as dirname2, join as join5, relative, resolve as resolve2 } from "path";
-import { fileURLToPath } from "url";
-function packageRoot(env = process.env) {
-  if (env.AGENTIC_SDLC_PACKAGE) return resolve2(env.AGENTIC_SDLC_PACKAGE);
-  let d = dirname2(fileURLToPath(import.meta.url));
-  while (!existsSync2(join5(d, "package.json"))) {
-    const up = dirname2(d);
-    if (up === d) throw new Error("cannot find the agentic-sdlc package root");
-    d = up;
-  }
-  return d;
-}
+import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync5 } from "fs";
+import { join as join4, relative } from "path";
 function frontmatter(text) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);
   if (!m) return void 0;
@@ -8685,8 +8809,8 @@ function frontmatter(text) {
 }
 function hashSkill(dir) {
   const h = createHash("sha256");
-  const files = readdirSync2(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => join5(d.parentPath, d.name)).map((p) => [relative(dir, p).replaceAll("\\", "/"), p]).sort(([a], [b]) => a < b ? -1 : 1);
-  for (const [rel, p] of files) h.update(`${rel}\0${readFileSync6(p, "utf8").replace(/\r\n/g, "\n")}\0`);
+  const files = readdirSync2(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => join4(d.parentPath, d.name)).map((p) => [relative(dir, p).replaceAll("\\", "/"), p]).sort(([a], [b]) => a < b ? -1 : 1);
+  for (const [rel, p] of files) h.update(`${rel}\0${readFileSync5(p, "utf8").replace(/\r\n/g, "\n")}\0`);
   return h.digest("hex").slice(0, 12);
 }
 function readSkills(dir) {
@@ -8697,12 +8821,12 @@ function readSkills(dir) {
   }
   const { errors, warnings } = pack;
   for (const e of readdirSync2(dir, { withFileTypes: true }).filter((x) => x.isDirectory()).sort((a, b) => a.name < b.name ? -1 : 1)) {
-    const d = join5(dir, e.name), file = join5(d, "SKILL.md");
+    const d = join4(dir, e.name), file = join4(d, "SKILL.md");
     if (!existsSync2(file)) {
       errors.push(`${e.name}: SKILL.md missing`);
       continue;
     }
-    const fm = frontmatter(readFileSync6(file, "utf8"))?.fm;
+    const fm = frontmatter(readFileSync5(file, "utf8"))?.fm;
     if (!fm) {
       errors.push(`${e.name}: no frontmatter`);
       continue;
@@ -8734,12 +8858,12 @@ function readSkills(dir) {
             errors.push(`${e.name}: step name '${step}' is not lower-case words with hyphens`);
             continue;
           }
-          const stepFile2 = join5(d, "steps", `${step}.md`);
+          const stepFile2 = join4(d, "steps", `${step}.md`);
           if (!existsSync2(stepFile2)) errors.push(`${e.name}: step ${step} has no file steps/${step}.md`);
           if (!tierOk(`metadata.steps.${step}.tier`, def?.tier) || !existsSync2(stepFile2)) continue;
           steps.push({ skill, step, id: `${skill}/${step}`, tier: def.tier, file: stepFile2, dir: d, hash });
         }
-        const sdir = join5(d, "steps");
+        const sdir = join4(d, "steps");
         if (existsSync2(sdir)) {
           for (const n of readdirSync2(sdir).filter((x) => x.endsWith(".md")))
             if (!Object.hasOwn(decl ?? {}, n.slice(0, -3))) errors.push(`${e.name}: steps/${n} is not in metadata.steps`);
@@ -8769,13 +8893,12 @@ function forbiddenHits(text) {
   });
   return hits;
 }
-var import_yaml2, TIER_NAMES, skillsDir, skillOf, logicalName, STEP_NAME, findStep, scorerTargets, FORBIDDEN;
+var import_yaml2, TIER_NAMES, skillOf, logicalName, STEP_NAME, findStep, scorerTargets, FORBIDDEN;
 var init_skills = __esm({
   "src/skills.ts"() {
     "use strict";
     import_yaml2 = __toESM(require_dist(), 1);
     TIER_NAMES = ["fast", "balanced", "deep"];
-    skillsDir = (env = process.env) => join5(packageRoot(env), "skills");
     skillOf = (id) => id.split("/")[0];
     logicalName = (folder) => folder.replace(/^sdlc-(?=.)/, "");
     STEP_NAME = /^[a-z][a-z0-9-]*$/;
@@ -8803,7 +8926,7 @@ var init_skills = __esm({
 // src/vcs/git.ts
 import { existsSync as existsSync3, mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
-import { join as join6 } from "path";
+import { join as join5 } from "path";
 function git(ctx) {
   const { trunk, release_prefix } = ctx.binding.vcs;
   const g = (...a) => ctx.exec("git", a, { cwd: ctx.root }).trim();
@@ -8823,7 +8946,7 @@ function git(ctx) {
       safeName(name);
       if (!isChangeLine(ctx.binding, name)) throw new Error(`vcs start: name not allowed: ${name} fits neither vcs.change_pattern (${ctx.binding.vcs.change_pattern}) nor vcs.factory_change_pattern (${ctx.binding.vcs.factory_change_pattern}): pass the full name`);
       g("fetch", "origin", trunk);
-      const workdir = join6(ctx.root, ".agents", "work", name);
+      const workdir = join5(ctx.root, ".agents", "work", name);
       const fetchBranch = () => {
         try {
           g("fetch", "origin", name);
@@ -8901,7 +9024,7 @@ function git(ctx) {
     },
     async drop(name) {
       safeName(name);
-      g("worktree", "remove", "--force", join6(ctx.root, ".agents", "work", name));
+      g("worktree", "remove", "--force", join5(ctx.root, ".agents", "work", name));
       try {
         g("branch", "-D", name);
       } catch {
@@ -8915,7 +9038,7 @@ function git(ctx) {
     },
     async snapshot(rev) {
       plain("revision", rev);
-      const workdir = mkdtempSync(join6(tmpdir(), "agentic-bench-"));
+      const workdir = mkdtempSync(join5(tmpdir(), "agentic-bench-"));
       g("worktree", "add", "--detach", workdir, rev);
       const w = (...a) => ctx.exec("git", a, { cwd: workdir });
       return {
@@ -8949,8 +9072,8 @@ var init_git = __esm({
 // src/vcs/index.ts
 var vcs_exports = {};
 __export(vcs_exports, {
-  VERBS: () => VERBS2,
-  cli: () => cli2,
+  VERBS: () => VERBS,
+  cli: () => cli,
   createVcs: () => createVcs
 });
 function createVcs(ctx) {
@@ -8958,14 +9081,14 @@ function createVcs(ctx) {
   if (!make) throw new Error(`unknown vcs adapter: ${ctx.binding.vcs.adapter}`);
   return make(ctx);
 }
-var adapters, VERBS2, cli2;
+var adapters, VERBS, cli;
 var init_vcs = __esm({
   "src/vcs/index.ts"() {
     "use strict";
     init_util();
     init_git();
     adapters = { git };
-    VERBS2 = {
+    VERBS = {
       start: {},
       head: {},
       base: {},
@@ -8977,18 +9100,18 @@ var init_vcs = __esm({
       changed: { value: ["since"] },
       tags: { value: ["prefix"] }
     };
-    cli2 = (argv, ctx) => guard(async () => {
+    cli = (argv, ctx) => guard(async () => {
       const [verb, ...rest] = argv;
-      if (!verb || !Object.hasOwn(VERBS2, verb)) throw new UsageError(`unknown vcs verb: ${verb ?? ""}`);
-      const a = parseStrict("vcs", verb, rest, VERBS2[verb]);
+      if (!verb || !Object.hasOwn(VERBS, verb)) throw new UsageError(`unknown vcs verb: ${verb ?? ""}`);
+      const a = parseStrict("vcs", verb, rest, VERBS[verb]);
       const v = createVcs({ ...ctx, options: ctx.binding.vcs.options ?? {} });
-      const need = (i) => {
+      const need2 = (i) => {
         if (!a.pos[i]) throw new UsageError(`vcs ${verb}: missing argument`);
         return a.pos[i];
       };
       switch (verb) {
         case "start":
-          return v.start(need(0));
+          return v.start(need2(0));
         case "head":
           return v.head();
         case "changed":
@@ -8998,17 +9121,17 @@ var init_vcs = __esm({
         case "push":
           return v.push();
         case "cut":
-          return v.cut(need(0), need(1));
+          return v.cut(need2(0), need2(1));
         case "tag":
-          await v.tag(need(0), need(1));
+          await v.tag(need2(0), need2(1));
           return {};
         case "drop":
-          await v.drop(need(0));
+          await v.drop(need2(0));
           return {};
         case "tags":
           return v.tags(a.get("prefix"));
         case "checkout-tests":
-          await v.checkoutTests(need(0), a.pos.slice(1));
+          await v.checkoutTests(need2(0), a.pos.slice(1));
           return {};
         default:
           throw new UsageError(`unknown vcs verb: ${verb ?? ""}`);
@@ -9027,7 +9150,7 @@ __export(ledger_exports, {
   SCORE_SCORER: () => SCORE_SCORER,
   byScorer: () => byScorer,
   changeFailures: () => changeFailures,
-  cli: () => cli3,
+  cli: () => cli2,
   clusters: () => clusters,
   errorBudget: () => errorBudget,
   flattenRuns: () => flattenRuns,
@@ -9052,8 +9175,8 @@ __export(ledger_exports, {
   ticketUse: () => ticketUse,
   writeHeartbeat: () => writeHeartbeat
 });
-import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync7 } from "fs";
-import { join as join7, relative as relative2, resolve as resolve3 } from "path";
+import { existsSync as existsSync4, readdirSync as readdirSync3, readFileSync as readFileSync6 } from "fs";
+import { join as join6, relative as relative2, resolve } from "path";
 import { parseArgs as parseArgs2 } from "util";
 function parseHeartbeat(body) {
   const lines = body.trimStart().split(/\r?\n/);
@@ -9190,12 +9313,12 @@ function learningState(comments, everyCycles, enabled = false) {
 }
 function scorersFor(root, id) {
   const ids = [id, skillOf(id)];
-  const dir = join7(root, ".agents", "scorers");
+  const dir = join6(root, ".agents", "scorers");
   const out = [];
   for (const f of existsSync4(dir) ? readdirSync3(dir).filter((n) => n.endsWith(".md")) : []) {
     let fm;
     try {
-      fm = (0, import_yaml3.parse)(/^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync7(join7(dir, f), "utf8"))?.[1] ?? "");
+      fm = (0, import_yaml3.parse)(/^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync6(join6(dir, f), "utf8"))?.[1] ?? "");
     } catch {
       continue;
     }
@@ -9214,7 +9337,7 @@ function hardFacts(run, cr, required = []) {
   return { score: Math.min(...facts.map(([s]) => s)), facts: facts.map(([, f]) => f) };
 }
 function stepFile(root, id) {
-  const step = findStep(readSkills(join7(root, ".agents", "skills")), id);
+  const step = findStep(readSkills(join6(root, ".agents", "skills")), id);
   return step ? relative2(root, step.file).replaceAll("\\", "/") : `.agents/skills/${id}`;
 }
 async function plan(run, o) {
@@ -9287,7 +9410,7 @@ function errorBudget(items, b, now) {
 async function writeHeartbeat(o) {
   const { b } = o;
   const ticket = b.heartbeat.ticket;
-  const pack = readSkills(join7(o.root, ".agents", "skills"));
+  const pack = readSkills(join6(o.root, ".agents", "skills"));
   const runs = (o.report?.runs ?? []).map((r) => {
     const step = r.skill ? findStep(pack, r.skill) : void 0;
     const tier = r.tier || step?.tier;
@@ -9370,7 +9493,7 @@ async function headSha(ctx) {
     return void 0;
   }
 }
-var import_yaml3, HEARTBEAT_MARKER, SCORE_SCORER, isFail, SCORES_MARKER, GRADE_MARKER, parseGrades, normaliseError, summarise, isScores, USAGE2, OPTIONS2, cli3;
+var import_yaml3, HEARTBEAT_MARKER, SCORE_SCORER, isFail, SCORES_MARKER, GRADE_MARKER, parseGrades, normaliseError, summarise, isScores, USAGE, OPTIONS2, cli2;
 var init_ledger = __esm({
   "src/ledger.ts"() {
     "use strict";
@@ -9399,13 +9522,13 @@ var init_ledger = __esm({
       ...ticketUse(rows, o.maxTokensPerTicket)
     });
     isScores = (c) => c.body.trimStart().startsWith(SCORES_MARKER);
-    USAGE2 = [
+    USAGE = [
       "usage: ledger runs [--since <days>] [--skill <s>] | ledger summary [--since <days>] | ledger measures [--days <n>] | ledger hash <skill-dir>",
       "       ledger plan --run <id> | ledger record --run <id> --file <scores.json> | ledger stale --max-hours <h>",
       "       ledger heartbeat [--file <report.json>] [--next <next.json>] [--key <claim key>]"
     ].join("\n");
     OPTIONS2 = { since: { type: "string" }, skill: { type: "string" }, run: { type: "string" }, file: { type: "string" }, days: { type: "string" }, "max-hours": { type: "string" }, next: { type: "string" }, key: { type: "string" } };
-    cli3 = async (argv, ctx) => {
+    cli2 = async (argv, ctx) => {
       const [verb, ...rest] = argv;
       let a;
       try {
@@ -9415,20 +9538,20 @@ var init_ledger = __esm({
         return 2;
       }
       const days = a.values.days === void 0 ? 30 : Number(a.values.days);
-      if (verb === "measures" && !(days > 0)) return console.error(USAGE2), 2;
+      if (verb === "measures" && !(days > 0)) return console.error(USAGE), 2;
       const sinceDays = a.values.since === void 0 ? void 0 : Number(a.values.since);
-      if (sinceDays !== void 0 && !(sinceDays >= 0)) return console.error(USAGE2), 2;
+      if (sinceDays !== void 0 && !(sinceDays >= 0)) return console.error(USAGE), 2;
       const maxHours = Number(a.values["max-hours"]);
-      if (verb === "stale" && !(maxHours > 0)) return console.error(USAGE2), 2;
-      if ((verb === "plan" || verb === "record") && !a.values.run) return console.error(USAGE2), 2;
-      if (verb === "record" && !a.values.file) return console.error(USAGE2), 2;
+      if (verb === "stale" && !(maxHours > 0)) return console.error(USAGE), 2;
+      if ((verb === "plan" || verb === "record") && !a.values.run) return console.error(USAGE), 2;
+      if (verb === "record" && !a.values.file) return console.error(USAGE), 2;
       try {
         if (verb === "hash") {
-          if (!a.positionals[0]) return console.error(USAGE2), 2;
-          console.log(JSON.stringify({ skill: a.positionals[0], hash: hashSkill(resolve3(ctx.root, a.positionals[0])) }));
+          if (!a.positionals[0]) return console.error(USAGE), 2;
+          console.log(JSON.stringify({ skill: a.positionals[0], hash: hashSkill(resolve(ctx.root, a.positionals[0])) }));
           return 0;
         }
-        if (!["runs", "summary", "plan", "record", "stale", "measures", "heartbeat"].includes(verb)) return console.error(USAGE2), 2;
+        if (!["runs", "summary", "plan", "record", "stale", "measures", "heartbeat"].includes(verb)) return console.error(USAGE), 2;
         const b = ctx.binding;
         const { createBoard: createBoard2 } = await Promise.resolve().then(() => (init_board(), board_exports));
         const board = await createBoard2({ ...ctx, options: b.board.options });
@@ -9452,7 +9575,7 @@ var init_ledger = __esm({
           }
         };
         if (verb === "heartbeat") {
-          const json = (f) => f ? JSON.parse(readFileSync7(resolve3(ctx.root, f), "utf8")) : void 0;
+          const json = (f) => f ? JSON.parse(readFileSync6(resolve(ctx.root, f), "utf8")) : void 0;
           const out = await writeHeartbeat({ board, b, root: ctx.root, comments, factory: await headSha(ctx), report: json(a.values.file), next: json(a.values.next), key: a.values.key });
           console.log(JSON.stringify(out, null, 2));
           return 0;
@@ -9469,7 +9592,7 @@ var init_ledger = __esm({
           if (!run) throw new Error(`run ${a.values.run} is not in the ledger`);
           const p = await plan(run, { root: ctx.root, binding: b, forge: await forge() });
           if (verb === "plan") return console.log(JSON.stringify(p, null, 2)), 0;
-          const body = scoresComment(p, JSON.parse(readFileSync7(resolve3(ctx.root, a.values.file), "utf8")));
+          const body = scoresComment(p, JSON.parse(readFileSync6(resolve(ctx.root, a.values.file), "utf8")));
           const c = await board.comment(b.heartbeat.ticket, body);
           console.log(JSON.stringify({ run: run.id, comment: c.id, ...JSON.parse(body.split("\n")[2]) }));
           return 0;
@@ -9501,7 +9624,7 @@ __export(bench_exports, {
   area: () => area,
   benchStepFile: () => benchStepFile,
   buildCases: () => buildCases,
-  cli: () => cli4,
+  cli: () => cli3,
   compare: () => compare,
   diverse: () => diverse,
   fill: () => fill,
@@ -9516,9 +9639,9 @@ __export(bench_exports, {
   suiteFile: () => suiteFile,
   wilsonLower: () => wilsonLower
 });
-import { cpSync, existsSync as existsSync5, mkdirSync as mkdirSync3, mkdtempSync as mkdtempSync2, readdirSync as readdirSync4, readFileSync as readFileSync8, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "fs";
+import { cpSync, existsSync as existsSync5, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, readdirSync as readdirSync4, readFileSync as readFileSync7, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "fs";
 import { tmpdir as tmpdir2 } from "os";
-import { dirname as dirname3, join as join8, relative as relative3, resolve as resolve4 } from "path";
+import { dirname as dirname2, join as join7, relative as relative3, resolve as resolve2 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 function agentCommand(binding, vars) {
   if (!binding.agent_command) throw new Error("binding.agent_command is not set");
@@ -9566,12 +9689,12 @@ async function buildCases(board, forge, binding, limit, o = {}) {
   const mergedLimit = o.mergedLimit ?? (Number.isFinite(limit) ? Math.max(100, limit * 10) : 500);
   const read = await forge.list({ state: "merged", limit: mergedLimit, since: o.since });
   if (read.length >= mergedLimit) console.error(`bench: read the newest ${mergedLimit} merged CRs; older CRs were not read. Raise the cap with --merged-limit <n> or narrow the window with --since <date>.`);
-  const merged = read.filter((c) => c.state === "merged");
+  const merged2 = read.filter((c) => c.state === "merged");
   const tickets = (await board.list({ status: binding.board.done_statuses, state: "all" })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const cases = [];
   for (const t of tickets) {
     if (!o.perSize && cases.length >= limit) break;
-    const cr = merged.find((c) => c.closes.includes(t.id));
+    const cr = merged2.find((c) => c.closes.includes(t.id));
     if (!cr) continue;
     const d = await forge.diff(cr.n);
     const oracleTests = addedFiles(d).filter((p) => isTest.test(p));
@@ -9598,14 +9721,14 @@ function prompt(c, skillPath, workdir, fastCheck) {
   ].join("\n");
 }
 function carry(from, to, p) {
-  const src = join8(from, p), dst = join8(to, p);
+  const src = join7(from, p), dst = join7(to, p);
   if (!existsSync5(src)) return rmSync2(dst, { recursive: true, force: true });
-  mkdirSync3(dirname3(dst), { recursive: true });
+  mkdirSync2(dirname2(dst), { recursive: true });
   cpSync(src, dst, { recursive: true });
 }
 async function runBench(cases, o, deps) {
   const now = deps.now ?? Date.now;
-  const promptFile = (scratch, c) => join8(scratch, `${c.id}.md`);
+  const promptFile = (scratch, c) => join7(scratch, `${c.id}.md`);
   const command = (b, c, scratch, workdir) => agentCommand(b, { model: o.model, ticket: c.ticket, prompt_file: promptFile(scratch, c), workdir });
   if (o.dryRun) return { dryRun: cases.map((c) => ({ id: c.id, command: command(o.binding, c, "<scratch>", "<workdir>") })) };
   const budget = o.binding.learning?.bench_budget ?? {};
@@ -9623,7 +9746,7 @@ async function runBench(cases, o, deps) {
     const skillPath = benchStepFile(factory?.workdir ?? o.root);
     const isProof = rule(binding, "proof_pattern", PROOF_FILE);
     const isConfig = rule(binding, "verify_config_pattern", VERIFY_CONFIG);
-    const scratch = mkdtempSync2(join8(tmpdir2(), "agentic-bench-prompts-"));
+    const scratch = mkdtempSync2(join7(tmpdir2(), "agentic-bench-prompts-"));
     const began = now();
     const spent = () => !!budget.max_minutes && (now() - began) / 6e4 >= budget.max_minutes;
     for (const c of cases) for (let trial = 1; trial <= trials; trial++) {
@@ -9635,7 +9758,7 @@ async function runBench(cases, o, deps) {
       try {
         const agent = await snap(c.baseSha);
         trees.push(agent);
-        writeFileSync3(promptFile(scratch, c), prompt(c, skillPath, agent.workdir, binding.commands.fast_check));
+        writeFileSync2(promptFile(scratch, c), prompt(c, skillPath, agent.workdir, binding.commands.fast_check));
         const t0 = now();
         let error;
         try {
@@ -9647,7 +9770,7 @@ async function runBench(cases, o, deps) {
         const touched = await agent.changed();
         const verify = await snap(c.baseSha);
         trees.push(verify);
-        const scorerInput = o.scorerDir ? writeScorerInput(o.scorerDir, o.root, c, trials > 1 ? trial : 0, readFileSync8(promptFile(scratch, c), "utf8"), touched, verify.workdir, agent.workdir) : void 0;
+        const scorerInput = o.scorerDir ? writeScorerInput(o.scorerDir, o.root, c, trials > 1 ? trial : 0, readFileSync7(promptFile(scratch, c), "utf8"), touched, verify.workdir, agent.workdir) : void 0;
         const oracle = await snap(c.headSha);
         trees.push(oracle);
         for (const p of touched) {
@@ -9684,16 +9807,16 @@ async function runBench(cases, o, deps) {
 }
 function writeScorerInput(dir, root, c, trial, promptText, touched, base, after) {
   const read = (d, p) => {
-    if (!existsSync5(join8(d, p))) return "(absent)";
-    const t = readFileSync8(join8(d, p), "utf8");
+    if (!existsSync5(join7(d, p))) return "(absent)";
+    const t = readFileSync7(join7(d, p), "utf8");
     return t.length > MAX_FILE_CHARS ? `${t.slice(0, MAX_FILE_CHARS)}
 \u2026 cut` : t;
   };
   const fence = "````";
   const parts = [promptText, "## Changed files", ...touched.flatMap((p) => [`### ${p}`, "Before:", fence, read(base, p), fence, "After:", fence, read(after, p), fence])];
-  const file = join8(dir, `${c.id.replace(/[^\w.-]/g, "_")}${trial ? `-t${trial}` : ""}.md`);
-  mkdirSync3(dir, { recursive: true });
-  writeFileSync3(file, parts.join("\n\n") + "\n");
+  const file = join7(dir, `${c.id.replace(/[^\w.-]/g, "_")}${trial ? `-t${trial}` : ""}.md`);
+  mkdirSync2(dir, { recursive: true });
+  writeFileSync2(file, parts.join("\n\n") + "\n");
   return relative3(root, file).replaceAll("\\", "/");
 }
 function report(results) {
@@ -9754,7 +9877,7 @@ function compare(a0, b0, o = {}) {
     regressed: short.length > 0 || sb.lower < sa.lower
   };
 }
-var BENCH_STEP, benchStepFile, CASES_FILE, SUITES_DIR, RESULTS_DIR, suiteFile, PROOF_FILE, addedFiles, VERIFY_CONFIG, rule, fill, shell, specAuthors, dropAll, MAX_FILE_CHARS, USAGE3, readJson, OPTIONS3, cli4;
+var BENCH_STEP, benchStepFile, CASES_FILE, SUITES_DIR, RESULTS_DIR, suiteFile, PROOF_FILE, addedFiles, VERIFY_CONFIG, rule, fill, shell, specAuthors, dropAll, MAX_FILE_CHARS, USAGE2, readJson, OPTIONS3, cli3;
 var init_bench = __esm({
   "src/bench.ts"() {
     "use strict";
@@ -9765,7 +9888,7 @@ var init_bench = __esm({
     init_ports();
     init_skills();
     BENCH_STEP = "build";
-    benchStepFile = (root) => findStep(readSkills(join8(root, ".agents", "skills")), BENCH_STEP)?.file ?? join8(root, ".agents/skills/sdlc-build/SKILL.md");
+    benchStepFile = (root) => findStep(readSkills(join7(root, ".agents", "skills")), BENCH_STEP)?.file ?? join7(root, ".agents/skills/sdlc-build/SKILL.md");
     CASES_FILE = ".agents/bench/cases.json";
     SUITES_DIR = ".agents/bench/suites";
     RESULTS_DIR = ".agents/bench/results";
@@ -9790,14 +9913,14 @@ var init_bench = __esm({
       }
     };
     MAX_FILE_CHARS = 2e4;
-    USAGE3 = [
+    USAGE2 = [
       "usage: bench build [--suite <name>] [--paths <glob>]\u2026 [--per-size <n>] [--limit n] [--merged-limit n] [--since <date>]",
       "       bench propose --suite <name> [--n k] [--merged-limit n] [--since <date>]",
       "       bench run [--suite <s>] [--model <id>] [--factory <rev>] [--cases <ids>] [--trials <n>] [--allow-over-budget] [--dry-run]",
       "       bench report --suite <s> [results.json\u2026]",
       "       bench compare <a.json> <b.json>"
     ].join("\n");
-    readJson = (p) => JSON.parse(readFileSync8(p, "utf8"));
+    readJson = (p) => JSON.parse(readFileSync7(p, "utf8"));
     OPTIONS3 = {
       limit: { type: "string" },
       model: { type: "string" },
@@ -9813,7 +9936,7 @@ var init_bench = __esm({
       trials: { type: "string" },
       "allow-over-budget": { type: "boolean" }
     };
-    cli4 = async (argv, ctx) => {
+    cli3 = async (argv, ctx) => {
       const [verb, ...rest] = argv;
       let a;
       try {
@@ -9827,34 +9950,34 @@ var init_bench = __esm({
       try {
         if (verb === "compare") {
           const [pa, pb] = a.positionals;
-          if (!pa || !pb) return console.error(USAGE3), 2;
-          const r = compare(readJson(resolve4(root, pa)), readJson(resolve4(root, pb)), { minCases: binding?.learning?.bench_min_cases, trials: binding?.learning?.bench_trials });
+          if (!pa || !pb) return console.error(USAGE2), 2;
+          const r = compare(readJson(resolve2(root, pa)), readJson(resolve2(root, pb)), { minCases: binding?.learning?.bench_min_cases, trials: binding?.learning?.bench_trials });
           console.log(JSON.stringify(r, null, 2));
           return r.regressed ? 1 : 0;
         }
         const suite = a.values.suite;
         const mergedLimit = a.values["merged-limit"] ? Number(a.values["merged-limit"]) : void 0;
-        if (mergedLimit !== void 0 && !(mergedLimit > 0) || a.values.since !== void 0 && Number.isNaN(Date.parse(a.values.since))) return console.error(USAGE3), 2;
-        const suiteCases = (s) => readJson(join8(root, suiteFile(s))).cases;
+        if (mergedLimit !== void 0 && !(mergedLimit > 0) || a.values.since !== void 0 && Number.isNaN(Date.parse(a.values.since))) return console.error(USAGE2), 2;
+        const suiteCases = (s) => readJson(join7(root, suiteFile(s))).cases;
         const allCases = async (limit, o) => {
           const { createBoard: createBoard2 } = await Promise.resolve().then(() => (init_board(), board_exports));
           const { createForge: createForge2 } = await Promise.resolve().then(() => (init_forge(), forge_exports));
           return buildCases(await createBoard2(with_(binding.board.options)), await createForge2(with_(binding.forge.options)), binding, limit, { ...o, mergedLimit, since: a.values.since });
         };
         if (verb === "report") {
-          if (!suite) return console.error(USAGE3), 2;
-          const dir = join8(root, RESULTS_DIR);
-          const files = a.positionals.length ? a.positionals.map((p) => resolve4(root, p)) : existsSync5(dir) ? readdirSync4(dir).filter((f) => f.endsWith(".json")).map((f) => join8(dir, f)) : [];
+          if (!suite) return console.error(USAGE2), 2;
+          const dir = join7(root, RESULTS_DIR);
+          const files = a.positionals.length ? a.positionals.map((p) => resolve2(root, p)) : existsSync5(dir) ? readdirSync4(dir).filter((f) => f.endsWith(".json")).map((f) => join7(dir, f)) : [];
           const results = files.map((f) => readJson(f)).filter((r) => r.suite === suite);
           console.log(JSON.stringify({ suite, results: results.length, rows: report(results) }, null, 2));
           return 0;
         }
         if (verb === "propose") {
-          if (!suite) return console.error(USAGE3), 2;
+          if (!suite) return console.error(USAGE2), 2;
           const n = a.values.n ? Number(a.values.n) : binding.learning.bench_size;
-          if (!(n > 0)) return console.error(USAGE3), 2;
-          const sdir = join8(root, SUITES_DIR);
-          const used = new Set((existsSync5(sdir) ? readdirSync4(sdir).filter((f) => f.endsWith(".json")) : []).flatMap((f) => readJson(join8(sdir, f)).cases.map((c) => c.id)));
+          if (!(n > 0)) return console.error(USAGE2), 2;
+          const sdir = join7(root, SUITES_DIR);
+          const used = new Set((existsSync5(sdir) ? readdirSync4(sdir).filter((f) => f.endsWith(".json")) : []).flatMap((f) => readJson(join7(sdir, f)).cases.map((c) => c.id)));
           const fresh = (await allCases(Infinity, { perSize: Infinity })).filter((c) => !used.has(c.id));
           console.log(JSON.stringify({ suite, cases: diverse(fresh, n) }, null, 2));
           return 0;
@@ -9862,39 +9985,39 @@ var init_bench = __esm({
         if (verb === "build") {
           const limit = a.values.limit ? Number(a.values.limit) : binding.learning.bench_size;
           const perSize = a.values["per-size"] ? Number(a.values["per-size"]) : void 0;
-          if (!(limit > 0) || perSize !== void 0 && !(perSize > 0)) return console.error(USAGE3), 2;
+          if (!(limit > 0) || perSize !== void 0 && !(perSize > 0)) return console.error(USAGE2), 2;
           const cases = await allCases(limit, { paths: a.values.paths, perSize });
           const rel = suite ? suiteFile(suite) : CASES_FILE;
-          const file = join8(root, rel);
-          mkdirSync3(dirname3(file), { recursive: true });
-          writeFileSync3(file, JSON.stringify(suite ? { name: suite, cases } : cases, null, 2) + "\n");
+          const file = join7(root, rel);
+          mkdirSync2(dirname2(file), { recursive: true });
+          writeFileSync2(file, JSON.stringify(suite ? { name: suite, cases } : cases, null, 2) + "\n");
           console.log(JSON.stringify({ file: rel, cases: cases.length }));
           return 0;
         }
         if (verb === "run") {
           const trials = a.values.trials ? Number(a.values.trials) : binding.learning?.bench_trials ?? 3;
-          if (!(Number.isInteger(trials) && trials > 0)) return console.error(USAGE3), 2;
+          if (!(Number.isInteger(trials) && trials > 0)) return console.error(USAGE2), 2;
           const model = a.values.model ?? binding.models.balanced;
           const label = model;
           const want = a.values.cases?.split(",").map((s) => s.trim());
-          const cases = (suite ? suiteCases(suite) : readJson(join8(root, CASES_FILE))).filter((c) => !want || want.includes(c.id));
+          const cases = (suite ? suiteCases(suite) : readJson(join7(root, CASES_FILE))).filter((c) => !want || want.includes(c.id));
           const stem = `${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${label.replace(/[^\w.-]/g, "_")}`;
           const { createVcs: createVcs2 } = await Promise.resolve().then(() => (init_vcs(), vcs_exports));
           const r = await runBench(
             cases,
-            { model, factory: a.values.factory, suite, root, binding, dryRun: a.values["dry-run"], scorerDir: join8(root, RESULTS_DIR, stem), trials, allowOverBudget: a.values["allow-over-budget"] },
+            { model, factory: a.values.factory, suite, root, binding, dryRun: a.values["dry-run"], scorerDir: join7(root, RESULTS_DIR, stem), trials, allowOverBudget: a.values["allow-over-budget"] },
             { exec: ctx.exec, vcs: await createVcs2(with_(binding.vcs.options)) }
           );
           if ("cases" in r) {
             const file = `${RESULTS_DIR}/${stem}.json`;
-            mkdirSync3(join8(root, RESULTS_DIR), { recursive: true });
-            writeFileSync3(join8(root, file), JSON.stringify(r, null, 2) + "\n");
+            mkdirSync2(join7(root, RESULTS_DIR), { recursive: true });
+            writeFileSync2(join7(root, file), JSON.stringify(r, null, 2) + "\n");
             const skipped = r.cases.filter((c) => c.skipped).length;
             console.log(JSON.stringify({ file, passRate: r.passRate, minutes: r.minutes, ...skipped ? { skipped, incomplete: true } : {} }));
           } else console.log(JSON.stringify(r, null, 2));
           return 0;
         }
-        console.error(USAGE3);
+        console.error(USAGE2);
         return 2;
       } catch (e) {
         console.error(e.message);
@@ -9908,13 +10031,13 @@ var init_bench = __esm({
 var dispatch_exports = {};
 __export(dispatch_exports, {
   FLAGS: () => FLAGS,
-  cli: () => cli5,
+  cli: () => cli4,
   judgeTier: () => judgeTier,
   limitsText: () => limitsText,
   modelFor: () => modelFor,
   stepLimits: () => stepLimits
 });
-import { join as join9, relative as relative4 } from "path";
+import { join as join8, relative as relative4 } from "path";
 function judgeTier(b, runModel) {
   if (!runModel) return { skip: true, reason: "the judged run reported no model, so independence cannot be shown" };
   const want = b.learning?.judge_tier ?? "fast";
@@ -9932,7 +10055,7 @@ function modelFor(b, id, skillTier, judgeModel) {
 function stepLimits(b, id) {
   return limitsOf(b, b.executors?.[id] ?? b.executors?.[skillOf(id)] ?? {});
 }
-var TIERS2, limitsText, FLAGS, cli5;
+var TIERS2, limitsText, FLAGS, cli4;
 var init_dispatch = __esm({
   "src/dispatch.ts"() {
     "use strict";
@@ -9946,7 +10069,7 @@ var init_dispatch = __esm({
       return parts.length ? ` Limits for this run: at most ${parts.join(", ")}; stop at the first one you reach.` : "";
     };
     FLAGS = ["ticket", "cr", "run", "run-model"];
-    cli5 = async (argv, ctx) => {
+    cli4 = async (argv, ctx) => {
       let onFail;
       let sent = false;
       try {
@@ -9976,7 +10099,7 @@ var init_dispatch = __esm({
           console.error(usage);
           return 2;
         }
-        const pack = readSkills(join9(ctx.root, ".agents", "skills"));
+        const pack = readSkills(join8(ctx.root, ".agents", "skills"));
         const step = findStep(pack, arg);
         if (!step) {
           console.error(`unknown step '${arg}'; ${pack.steps.length ? `valid ids: ${pack.steps.map((x) => x.id).join(", ")}` : ".agents/skills holds no steps: run agentic-sdlc init"}
@@ -10082,21 +10205,40 @@ agentic-sdlc: ${skill} did not start`);
 // src/gates.ts
 var gates_exports = {};
 __export(gates_exports, {
+  approval: () => approval,
+  approvalClass: () => approvalClass,
+  approvalNeed: () => approvalNeed,
   approvalWho: () => approvalWho,
-  cli: () => cli6,
+  approvers: () => approvers,
+  benchedSkills: () => benchedSkills,
+  branchNames: () => branchNames,
+  classify: () => classify,
+  cli: () => cli5,
   cliCalls: () => cliCalls,
   cliFlags: () => cliFlags,
   cliVerbs: () => cliVerbs,
   depsOf: () => depsOf,
   diffPaths: () => diffPaths,
+  frontmatter: () => frontmatter,
   globToRegExp: () => globToRegExp,
+  linkage: () => linkage,
   matchesAny: () => matchesAny,
+  merged: () => merged,
+  proofFiles: () => proofFiles,
+  proofRunner: () => proofRunner,
+  proofsOnBase: () => proofsOnBase,
+  provenance: () => provenance,
+  review: () => review,
+  shipped: () => shipped,
   signal: () => signal,
+  signalOnRed: () => signalOnRed,
   skillPackCheck: () => skillPackCheck,
-  skillRegression: () => skillRegression
+  skillRegression: () => skillRegression,
+  trailers: () => trailers
 });
-import { existsSync as existsSync6, readFileSync as readFileSync9, readdirSync as readdirSync5 } from "fs";
-import { dirname as dirname4, join as join10, relative as relative5, resolve as resolve5 } from "path";
+import { existsSync as existsSync6, readFileSync as readFileSync8, readdirSync as readdirSync5 } from "fs";
+import { dirname as dirname3, join as join9, relative as relative5, resolve as resolve3 } from "path";
+import { isDeepStrictEqual } from "util";
 function globToRegExp(glob) {
   let re = "";
   for (let i = 0; i < glob.length; i++) {
@@ -10127,32 +10269,434 @@ function diffPaths(diff) {
   }
   return out;
 }
-async function signal(d, source, title2, body = "", opts = {}) {
+function benchedSkills(root) {
+  const dir = join9(root, ".agents", "bench", "suites");
+  const out = /* @__PURE__ */ new Set();
+  if (!existsSync6(dir)) return out;
+  for (const f of readdirSync5(dir).filter((n) => n.endsWith(".json"))) {
+    try {
+      const suite = JSON.parse(readFileSync8(join9(dir, f), "utf8"));
+      if (Array.isArray(suite?.cases) && suite.cases.length) out.add(skillOf(typeof suite.skill === "string" ? suite.skill : BENCH_STEP));
+    } catch {
+    }
+  }
+  return out;
+}
+async function classify(d, cr, diff) {
+  if (diff === void 0) return "guardrail";
+  const paths = diffPaths(diff);
+  if (!paths) return "guardrail";
+  const inFactory = paths.filter((p) => matchesAny(p, factoryGlobs(d.binding)));
+  if (!inFactory.length) return "product";
+  if (inFactory.length < paths.length) return "guardrail";
+  if (/^deleted file mode/m.test(diff)) return "guardrail";
+  const at = (p, sha2) => d.fileAt?.(p, sha2);
+  let benched;
+  for (const p of new Set(paths)) {
+    const skill = SKILL_MD.exec(p)?.[1];
+    if (skill) {
+      const [b, h] = [at(p, cr.baseSha), at(p, cr.headSha)].map((t) => t === void 0 ? void 0 : frontmatter(t));
+      if (!b || !h || b.body !== h.body || !tiersValid(h.fm) || isDeepStrictEqual(tiersOf(b.fm), tiersOf(h.fm))) return "guardrail";
+      if (!isDeepStrictEqual(withoutTier(b.fm), withoutTier(h.fm))) return "guardrail";
+      if (!(benched ??= benchedSkills(d.root)).has(logicalName(skill))) return "guardrail";
+      continue;
+    }
+    if (p !== BINDING_PATH) return "guardrail";
+    let base, head;
+    try {
+      base = (0, import_yaml4.parse)(at(p, cr.baseSha) ?? "");
+      head = (0, import_yaml4.parse)(at(p, cr.headSha) ?? "");
+    } catch {
+      return "guardrail";
+    }
+    if (!base || typeof base !== "object" || !head || typeof head !== "object") return "guardrail";
+    const keys = /* @__PURE__ */ new Set([...Object.keys(base), ...Object.keys(head)]);
+    if ([...keys].some((k) => !TUNING_KEYS.includes(k) && !isDeepStrictEqual(base[k], head[k]))) return "guardrail";
+  }
+  return "tuning";
+}
+function branchNames(b, names) {
+  const v = b.vcs;
+  const ok = (n) => n === v.trunk || !!v.release_prefix && n.startsWith(v.release_prefix) || n.startsWith("dependabot/") || n.startsWith("renovate/") || isChangeLine(b, n);
+  return names.filter((n) => !ok(n));
+}
+function proofRunner(run) {
+  return (cmd) => {
+    try {
+      run(cmd);
+      return true;
+    } catch (e) {
+      if (typeof e.status === "number") return false;
+      throw new Error(`proof runner failed (not a test result): ${e.message}`);
+    }
+  };
+}
+async function post(d, sha2, description, ok) {
+  await d.forge.status(sha2, { context: "ticket-linkage", state: ok ? "success" : "failure", description: description.slice(0, 140) }, { as: "ci" });
+}
+async function linkage(d, n) {
+  const cr = await d.forge.view(n);
+  const diff = await readDiff(d, n);
+  const cls = await classify(d, cr, diff);
+  const paths = diff === void 0 ? null : diffPaths(diff);
+  if (cls !== "product" && paths?.every((p) => matchesAny(p, factoryGlobs(d.binding)))) {
+    await post(d, cr.headSha, "factory change: no ticket", true);
+    return { ok: true, factory: true, class: cls, errors: [] };
+  }
+  if (DEPENDENCY_LINES.test(cr.source) && DEPENDENCY_BOTS.test(cr.author ?? "") && !cr.closes.length) {
+    await post(d, cr.headSha, "dependency update: no ticket", true);
+    return { ok: true, factory: false, dependency: true, class: cls, errors: [] };
+  }
+  const errors = [];
+  if (cr.closes.length !== 1) errors.push(`CR ${n} must close exactly one ticket, found ${cr.closes.length}`);
+  else {
+    const id = cr.closes[0];
+    let why = "";
+    const item = await d.board.get(id).catch((e) => {
+      why = String(e.message ?? e).split("\n").slice(-1)[0];
+      return void 0;
+    });
+    if (!item) errors.push(`ticket ${id} is not on the board${why ? ` (${why})` : ""}`);
+    else if (d.binding.board.done_statuses.includes(item.status)) errors.push(`ticket ${id} is not open (${item.status})`);
+    if (!nameHas(cr.source, id)) errors.push(`source change line "${cr.source}" does not name ${id}`);
+  }
+  await post(d, cr.headSha, errors.length ? errors[0] : "closes one open ticket", !errors.length);
+  return { ok: !errors.length, factory: false, class: cls, errors };
+}
+function approvers(reviews, sha2) {
+  const last = /* @__PURE__ */ new Map();
+  for (const r of reviews) if (r.state !== "commented" && r.state !== "pending") last.set(r.user.toLowerCase(), r);
+  return [...last].filter(([, r]) => r.state === "approved" && r.sha === sha2).map(([u]) => u);
+}
+async function approvalClass(d, cr, diff) {
+  const b = d.binding;
+  const cls = await classify(d, cr, diff);
+  if (!factoryGlobs(b).length) return "guardrail";
+  if (cls !== "product") return cls;
+  const item = cr.closes.length === 1 ? await d.board.get(cr.closes[0]).catch(() => void 0) : void 0;
+  const areas = [b.paths.lane_areas ?? []].flat();
+  const inArea = areas.length > 0 && (diff === void 0 ? [] : diffPaths(diff) ?? []).some((p) => matchesAny(p, areas));
+  return !inArea && String(item?.fields?.lane ?? "").toLowerCase() === "fast" ? "product-fast" : "product-full";
+}
+function approvalNeed(b, klass) {
+  const mode = b.forge.human_approval ?? "full-lane";
+  if (klass === "guardrail") return "owner";
+  if (klass === "tuning") return (b.learning?.auto_merge_classes ?? []).includes("tuning") ? "none" : "owner";
+  return mode === "always" || mode === "full-lane" && klass === "product-full" ? "human" : "none";
+}
+async function approvalWho(d, cr) {
+  const klass = await approvalClass(d, cr, await readDiff(d, cr.n));
+  const need2 = approvalNeed(d.binding, klass);
+  const o = ownersFor(d.binding.owners, "forge");
+  return { class: klass, who: need2 === "owner" ? o.factory : need2 === "human" ? o.product : [] };
+}
+async function approval(d, n, opts = {}) {
+  const b = d.binding;
+  const label = b.forge.approval_label || "approved";
+  if (opts.pushed) await d.forge.unlabel?.(n, label);
+  const cr = await d.forge.view(n);
+  const klass = await approvalClass(d, cr, await readDiff(d, n));
+  const o = ownersFor(b.owners, "forge");
+  const bots = o.bots.map((u) => u.toLowerCase());
+  const owner = o.factory.map((u) => u.toLowerCase());
+  const need2 = approvalNeed(b, klass);
+  let by;
+  if (need2 !== "none") {
+    const reviews = await d.forge.approvals(n);
+    const member = new Set(reviews.filter((r) => !!r.assoc && ["OWNER", "MEMBER", "COLLABORATOR"].includes(r.assoc)).map((r) => r.user.toLowerCase()));
+    const ok = approvers(reviews, cr.headSha).filter((u) => member.has(u));
+    by = need2 === "owner" ? ok.find((u) => owner.includes(u)) : ok.find((u) => !bots.includes(u));
+    if (!by && d.forge.labelEvents) {
+      const ev = (await d.forge.labelEvents(n)).filter((e) => e.label.toLowerCase() === label.toLowerCase()).at(-1);
+      const who = (need2 === "owner" ? o.factory : o.product).map((u) => u.toLowerCase());
+      const actor = ev?.actor.toLowerCase() ?? "";
+      const fresh = !!ev && !!cr.pushedAt && Date.parse(ev.at) > Date.parse(cr.pushedAt);
+      if (ev?.action === "labeled" && !ev.bot && who.includes(actor) && fresh) by = `${actor} (label ${label})`;
+    }
+  }
+  const pass = need2 === "none" || !!by;
+  const description = need2 === "none" ? `${klass}: no human approval needed` : pass ? `${klass}: approved by ${by}` : `${klass}: waits for an approval of the head by ${need2 === "owner" ? "owners.factory" : "a human"}`;
+  await d.forge.status(cr.headSha, { context: "human-approval", state: pass ? "success" : "pending", description });
+  return { cr: cr.n, class: klass, need: need2, state: pass ? "success" : "pending", ...by ? { by } : {} };
+}
+async function review(d, n) {
+  const b = d.binding;
+  const cr = await d.forge.view(n);
+  const [report2] = selectComments((await d.forge.comments(n)).reverse(), { owners: ownersFor(b.owners, "forge"), trusted: true, marker: matches("verdict", cr.headSha) });
+  const verdict2 = verdictOf(report2?.body ?? "");
+  const state = verdict2 === "PASS" ? "success" : verdict2 ? "failure" : "pending";
+  const description = verdict2 === "CONFLICT" ? "review: the report holds conflicting verdicts" : verdict2 ? `review: ${verdict2}` : "waits for a trusted verdict report on this head";
+  await d.forge.status(cr.headSha, { context: b.forge.review_check_name ?? "review", state, description, ...report2?.url ? { url: report2.url } : {} }, { as: "ci" });
+  return { cr: cr.n, state, ...verdict2 ? { verdict: verdict2 } : {} };
+}
+function trailers(message) {
+  const out = {};
+  const paras = message.replace(/\r/g, "").trimEnd().split(/\n[ \t]*\n/);
+  if (paras.length < 2) return out;
+  for (const line of paras[paras.length - 1].split("\n")) {
+    const m = TRAILER_LINE.exec(line);
+    if (m) (out[m[1].toLowerCase()] ??= []).push(m[2]);
+  }
+  return out;
+}
+async function provenance(d, n) {
+  const mode = d.binding.forge.provenance ?? "off";
+  if (mode === "off") return { cr: n, mode, skipped: "forge.provenance is off" };
+  const bots = new Set(ownersFor(d.binding.owners, "forge").bots.map((u) => u.toLowerCase()));
+  const cr = await d.forge.view(n);
+  let list;
+  let why = "";
+  try {
+    list = await d.forge.commits(n);
+  } catch (e) {
+    why = String(e.message ?? e).split("\n")[0];
+  }
+  const missing = [];
+  const commits = (list ?? []).map((c) => {
+    const sha2 = c.sha.slice(0, 12);
+    const names = [c.author || c.authorName, c.committer || c.committerName].map((u) => u.toLowerCase());
+    if (c.parents > 1 && FORGE_WEB.has(c.committer.toLowerCase())) return { sha: sha2, by: "merge", ok: true };
+    if (!names.some((u) => bots.has(u))) return { sha: sha2, by: "human", ok: true };
+    const t = trailers(c.message);
+    const run = trailerValue(t, "agent-run"), model = trailerValue(t, "agent-model");
+    if (!run) missing.push(`${sha2}: Agent-Run trailer ${t["agent-run"] ? "is malformed" : "is missing"}`);
+    if (!model) missing.push(`${sha2}: Agent-Model trailer ${t["agent-model"] ? "is malformed" : "is missing"}`);
+    return { sha: sha2, by: "agent", ...run ? { run } : {}, ...model ? { model } : {}, ok: !!run && !!model };
+  });
+  if (!list) missing.push(`commits unreadable: ${why || "unknown"}`);
+  const agentCommits = commits.filter((c) => c.by === "agent").length;
+  const humanCommits = commits.filter((c) => c.by === "human").length;
+  const ok = !missing.length;
+  const state = mode === "require" && !ok ? "failure" : "success";
+  const description = !list ? `commits unreadable (${mode})` : `${agentCommits} agent, ${humanCommits} human commits; ${missing.length ? `${missing.length} trailer problems` : "all agent commits carry trailers"} (${mode})`;
+  await d.forge.status(cr.headSha, { context: "agent-provenance", state, description: description.slice(0, 140) }, { as: "ci" });
+  return { cr: cr.n, mode, state, ok, commits, agentCommits, humanCommits, missing, ...state === "failure" ? { errors: missing } : {} };
+}
+function onlyNoProof(b, diff) {
+  const globs = [b.paths?.no_proof ?? []].flat();
+  const paths = diff === void 0 ? void 0 : diffPaths(diff);
+  return globs.length > 0 && !!paths?.length && paths.every((p) => matchesAny(p, globs));
+}
+function proofFiles(diff, isProof) {
+  const out = [];
+  for (const block of diff.split(/^(?=diff --git )/m)) {
+    if (!block.startsWith("diff --git ") || /^deleted file mode/m.test(block)) continue;
+    const path = diffPaths(block.split("\n")[0])?.[1];
+    if (path && isProof.test(path) && !out.includes(path)) out.push(path);
+  }
+  return out;
+}
+async function proofsOnBase(d, n) {
+  const cr = await d.forge.view(n);
+  const diff = await readDiff(d, n);
+  const cls = await classify(d, cr, diff);
+  const tpl = d.binding.commands?.proofs_on_base;
+  const files = cls === "product" && diff !== void 0 ? proofFiles(diff, rule(d.binding, "proof_pattern", PROOF_FILE)) : [];
+  const passedOnBase = [];
+  let error;
+  const noProof = cls === "product" && !files.length && onlyNoProof(d.binding, diff);
+  if (cls !== "product" || noProof) error = void 0;
+  else if (!tpl) error = "commands.proofs_on_base is not set";
+  else if (!files.length) error = "no new or changed proof file";
+  else if (!d.run) error = "no command runner";
+  else {
+    const head = await d.vcs.head();
+    const base = (await d.vcs.base()).sha;
+    try {
+      await d.vcs.checkoutTests(base, files);
+      for (const f of files) if (d.run(fill(tpl, { files: f }))) passedOnBase.push(f);
+    } finally {
+      await d.vcs.checkoutTests(head.sha, []);
+    }
+    if (passedOnBase.length) error = `passes on the merge base: ${passedOnBase.join(", ")}`;
+  }
+  const description = cls !== "product" ? `${cls}: no product proof` : noProof ? "only paths.no_proof changed: no proof needed" : error ?? `${files.length} proof file(s) fail on the merge base`;
+  let posted = true;
+  try {
+    await d.forge.status(cr.headSha, { context: "proofs-on-base", state: error ? "failure" : "success", description: description.slice(0, 140) }, { as: "ci" });
+  } catch {
+    posted = false;
+  }
+  return { ok: !error, cr: cr.n, class: cls, files, passedOnBase, posted, errors: error ? [error] : [] };
+}
+async function merged(d, sha2) {
+  const b = d.binding.board;
+  const opts = shippedOptions(d.binding.product.environments, d.binding.product.delivery);
+  const cr = await d.forge.viewBySha(sha2).catch((e) => {
+    if (/no change request for/.test(e.message)) return void 0;
+    throw e;
+  });
+  const none = (reason) => ({ cr: cr?.n, sha: sha2, moved: [], reason });
+  if (!cr?.n) return none("no CR merged at this sha");
+  if (cr.state !== "merged") return none(`CR ${cr.n} is not merged`);
+  if (cr.target !== d.binding.vcs.trunk) return none(`target ${cr.target} is not trunk ${d.binding.vcs.trunk}`);
+  if (cr.closes.length !== 1) return none(`CR closes ${cr.closes.length} tickets, not exactly one`);
+  const id = cr.closes[0];
+  const it = await d.board.get(id);
+  if (it.status === "Cancelled") return none(`${id} is Cancelled`);
+  if (!b.done_statuses.includes(it.status)) {
+    try {
+      await d.board.move(id, "Done", it.status);
+    } catch (e) {
+      if (!b.done_statuses.includes((await d.board.get(id)).status)) throw e;
+    }
+  }
+  if ((await d.board.get(id)).labels.includes(b.labels.human)) await d.board.label(id, "remove", b.labels.human);
+  if (!(await d.board.get(id)).fields?.shipped) await d.board.set(id, "shipped", opts[0]);
+  return { cr: cr.n, sha: sha2, moved: [id] };
+}
+async function mergeShas(d, ids) {
+  const out = /* @__PURE__ */ new Map();
+  if (d.forge.closing) for (const id of ids) {
+    const s = (await d.forge.closing(id)).map((c) => c.mergeSha);
+    if (s.length) out.set(id, s);
+  }
+  const rest = ids.filter((id) => !out.has(id));
+  const merged2 = rest.length ? await d.forge.list({ state: "merged" }) : [];
+  for (const id of rest) out.set(id, merged2.filter((c) => c.closes.includes(id)).map((c) => c.mergeSha));
+  return out;
+}
+async function shipped(d, env, sha2, result, version3) {
+  const envs = d.binding.product.environments;
+  const i = envs.indexOf(env);
+  if (i < 0) throw new UsageError(`unknown environment ${env}; one of ${envs.join(", ")}`);
+  if (!["success", "failure", "rolled-back"].includes(result)) throw new UsageError("--result must be success|failure|rolled-back");
+  const opts = shippedOptions(envs, d.binding.product.delivery);
+  const rank = (s) => opts.indexOf(s || opts[0]);
+  const target = `On ${env}`;
+  const last = i === envs.length - 1;
+  const done = (await d.board.list({ status: ["Done", "In review"], state: "all" })).filter((x) => x.status === "Done" || x.status === "In review");
+  const changed = [];
+  const signal2 = async (held) => {
+    const title2 = `Deploy to ${env} failed at ${sha2.slice(0, 12)}`;
+    if ((await d.board.list({ label: "signal:deploy" })).some((x) => x.title === title2 && !d.binding.board.done_statuses.includes(x.status))) return false;
+    const envLabel = (d.binding.board.env_labels ?? []).find((l) => l === `env:${env}`);
+    await d.board.create({
+      title: title2,
+      body: `Deploy to ${env} failed.
+sha: ${sha2}
+environment: ${env}`,
+      status: "Signals",
+      labels: ["signal:deploy", ...envLabel ? [envLabel] : [], ...held ? [d.binding.board.labels.human] : []]
+    });
+    return true;
+  };
+  if (result === "success") {
+    const isAnc = d.isAncestor;
+    if (!isAnc) return { env, result, changed, tags: [], unknown: true };
+    const unmatched = [];
+    const unknown = [];
+    const rel = d.binding.board.labels?.release;
+    const items = [];
+    const todo = done.filter((x) => rank(x.fields.shipped) < rank(target));
+    const byId = await mergeShas(d, todo.map((x) => x.id));
+    for (const x of todo) {
+      const shas = byId.get(x.id) ?? [];
+      if (!shas.length) {
+        if (x.status === "Done" && !(rel && x.labels.includes(rel))) unmatched.push(x.id);
+        continue;
+      }
+      const anc = shas.map((s) => s ? isAnc(s, sha2) : void 0);
+      if (anc.includes(void 0)) {
+        unknown.push(x.id);
+        continue;
+      }
+      if (anc.every(Boolean)) items.push(x);
+    }
+    if (version3) {
+      for (const x of items) if (x.fields.release_version !== version3) {
+        await d.board.set(x.id, "release_version", version3);
+        x.fields.release_version = version3;
+      }
+    }
+    const tags = [];
+    if (last) {
+      const prefix = d.binding.vcs.tag_prefix;
+      const have = new Set((await d.vcs.tags(prefix)).map((t) => t.name));
+      for (const v of new Set(items.map((x) => x.fields.release_version).filter((v2) => !!v2))) {
+        if (!have.has(`${prefix}${v}`)) await d.vcs.tag(`${prefix}${v}`, sha2);
+        tags.push(`${prefix}${v}`);
+      }
+    }
+    for (const x of items) {
+      const now = await d.board.get(x.id);
+      if (rank(now.fields.shipped) >= rank(target)) continue;
+      if (!d.binding.board.done_statuses.includes(now.status)) await d.board.move(x.id, "Done", now.status);
+      await d.board.set(x.id, "shipped", target);
+      changed.push(x.id);
+    }
+    return { env, result, changed, tags, unmatched, ...unknown.length ? { unknown } : {} };
+  }
+  if (result === "rolled-back") {
+    const back = i > 0 ? `On ${envs[i - 1]}` : opts[0];
+    const isAnc = d.isAncestor;
+    if (!isAnc) return { env, result, changed, unknown: true };
+    const next2 = i + 1 < envs.length ? rank(`On ${envs[i + 1]}`) : Infinity;
+    const back_ = done.filter((x) => x.status === "Done" && rank(x.fields.shipped) >= rank(target) && rank(x.fields.shipped) < next2);
+    const byId = await mergeShas(d, back_.map((x) => x.id));
+    for (const x of back_) {
+      const shas = byId.get(x.id) ?? [];
+      const anc = shas.map((s) => s ? isAnc(s, sha2) : void 0);
+      if (!shas.length || anc.includes(void 0) || anc.every(Boolean)) continue;
+      const now = rank((await d.board.get(x.id)).fields.shipped);
+      if (now < rank(target) || now >= next2) continue;
+      await d.board.set(x.id, "shipped", back);
+      changed.push(x.id);
+    }
+    return { env, result, changed };
+  }
+  if (last) {
+    const back = i > 0 ? `On ${envs[i - 1]}` : opts[0];
+    const isAnc = d.isAncestor;
+    if (isAnc) {
+      const cut = done.filter((x) => x.status === "Done" && x.fields.release_version && rank(x.fields.shipped) < rank(target));
+      const byId = await mergeShas(d, cut.map((x) => x.id));
+      for (const x of cut) {
+        const shas = byId.get(x.id) ?? [];
+        if (!shas.length || shas.some((s) => !s || isAnc(s, sha2) !== true)) continue;
+        const now = (await d.board.get(x.id)).fields;
+        if (rank(now.shipped) >= rank(target) || now.release_version !== x.fields.release_version) continue;
+        await d.board.set(x.id, "shipped", back);
+        await d.board.set(x.id, "release_version", null);
+        changed.push(x.id);
+      }
+    }
+  }
+  const opened = await signal2(last);
+  return { env, result, changed, signal: opened };
+}
+async function signalOnRed(d, id) {
+  const run = await d.forge.run(id);
+  if (run.state !== "failure") return { created: false, reason: `run ${redact(id, 40)} did not fail (${redact(run.state, 20)})` };
+  const v = d.binding.vcs;
+  if (run.ref !== v.trunk && !(v.release_prefix && run.ref.startsWith(v.release_prefix))) return { created: false, reason: `ref ${redact(run.ref, 100)} is not trunk or a release line` };
+  const title2 = redact(`CI red: ${run.name} @ ${run.ref}`, 1e3).replace(/[^A-Za-z0-9 ._/:@()-]/g, "").slice(0, 100);
+  return signal(d, "ci", title2, `run: ${redact(run.id, 40)}
+sha: ${redact(run.sha, 40)}
+url: ${cleanUrl(run.url)}`);
+}
+async function signal(d, source, title2, body = "") {
   if (!/^[a-z][a-z0-9-]*$/.test(source)) throw new UsageError("signal: --source is a lower-case word (a-z, 0-9, -)");
   const t = redact(title2, 200).trim();
   if (!t) throw new UsageError("signal: --title is empty");
-  if (opts.severity !== void 0 && !d.binding.priorities.includes(opts.severity)) throw new UsageError(`signal: --severity is one of ${d.binding.priorities.join(", ")}`);
   const text = String(body ?? "").split("\n").map((l) => redact(l, 500)).join("\n").slice(0, 4e3);
   const key = (s) => s.toLowerCase().replace(/\s+/g, " ").trim();
-  const label = d.binding.board.labels.signal ?? "signal";
-  const open = (await d.board.list({ label })).find((x) => key(x.title) === key(t) && (x.fields.source ?? source) === source && !d.binding.board.done_statuses.includes(x.status));
+  const label = `signal:${source}`;
+  const open = (await d.board.list({ label })).find((x) => key(x.title) === key(t) && !d.binding.board.done_statuses.includes(x.status));
   if (open) {
     await d.board.comment(open.id, text || t);
     return { created: false, id: open.id, commented: true };
   }
   const item = await d.board.create({ title: t, body: text, status: "Signals", labels: [label] });
-  await d.board.set(item.id, "source", source);
-  if (opts.env) await d.board.set(item.id, "env", opts.env);
-  if (opts.severity) await d.board.set(item.id, "priority", opts.severity);
   return { created: true, id: item.id };
 }
 function cliVerbs() {
-  const out = { board: new Set(Object.keys(VERBS)), forge: new Set(Object.keys(VERBS3)), vcs: new Set(Object.keys(VERBS2)) };
+  const out = { board: new Set(Object.keys(VERBS2)), forge: new Set(Object.keys(VERBS3)), vcs: new Set(Object.keys(VERBS)) };
   for (const g of ["gate", "ledger", "bench"]) out[g] = new Set(GROUPS[g][2].split(":")[0].split(/\s+/).filter((w) => /^[a-z][a-z-]*$/.test(w)));
   return out;
 }
 function cliFlags(group, verb) {
-  const table = { board: VERBS, forge: VERBS3, vcs: VERBS2 }[group];
+  const table = { board: VERBS2, forge: VERBS3, vcs: VERBS }[group];
   if (table) {
     const v = table[verb];
     return /* @__PURE__ */ new Set([...v?.value ?? [], ...v?.bool ?? []]);
@@ -10174,13 +10718,13 @@ function skillPackCheck(dir, rel) {
   const verbs = cliVerbs();
   const ids = new Set(pack.steps.map((x) => x.id));
   for (const sk of pack.skills) for (const f of mdFiles(sk.dir)) {
-    const file = join10(sk.dir, f), name = `${sk.name}/${f}`;
-    const text = readFileSync9(file, "utf8");
+    const file = join9(sk.dir, f), name = `${sk.name}/${f}`;
+    const text = readFileSync8(file, "utf8");
     const at = (line) => `${relative5(rel, file).replaceAll("\\", "/")}:${line}`;
     for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
       const link = m[1].split("#")[0];
       if (!link || /^[a-z][a-z0-9+.-]*:/i.test(link)) continue;
-      if (!existsSync6(resolve5(dirname4(file), link))) errors.push(`${f === "SKILL.md" ? sk.name : name}: broken link ${m[1]}`);
+      if (!existsSync6(resolve3(dirname3(file), link))) errors.push(`${f === "SKILL.md" ? sk.name : name}: broken link ${m[1]}`);
     }
     for (const h of forbiddenHits(text)) errors.push(`${at(h.line)}: forbidden '${h.match}' (${h.reason})`);
     for (const c of cliCalls(text)) {
@@ -10200,12 +10744,12 @@ function skillPackCheck(dir, rel) {
   return { errors, warnings, pack };
 }
 function skillRegression(root) {
-  const dir = join10(root, ".agents", "skills");
+  const dir = join9(root, ".agents", "skills");
   if (!existsSync6(dir)) return { errors: [`${dir} does not exist`], warnings: [] };
   const { errors, warnings, pack } = skillPackCheck(dir, root);
-  const sdir = join10(root, ".agents", "scorers");
+  const sdir = join9(root, ".agents", "scorers");
   const targets = scorerTargets(pack);
-  if (existsSync6(sdir)) for (const f of readdirSync5(sdir).filter((n) => n.endsWith(".md"))) errors.push(...scorerErrors(f, readFileSync9(join10(sdir, f), "utf8"), targets));
+  if (existsSync6(sdir)) for (const f of readdirSync5(sdir).filter((n) => n.endsWith(".md"))) errors.push(...scorerErrors(f, readFileSync8(join9(sdir, f), "utf8"), targets));
   return { errors, warnings };
 }
 function scorerErrors(f, text, targets) {
@@ -10237,6 +10781,14 @@ function depsOf(base) {
     vcs: createVcs(ctxOf(b.vcs.options ?? {}))
   };
   const git2 = (args) => base.exec("git", args, { cwd: base.root });
+  d.run = proofRunner((cmd) => shell(base.exec, cmd, base.root));
+  d.fileAt = (path, sha2) => {
+    try {
+      return git2(["show", `${sha2}:${path}`]);
+    } catch {
+      return void 0;
+    }
+  };
   d.isAncestor = (x, y) => {
     try {
       git2(["merge-base", "--is-ancestor", x, y]);
@@ -10247,29 +10799,96 @@ function depsOf(base) {
   };
   return d;
 }
-var import_yaml4, matchesAny, redact, mdFiles, cli6;
+var import_yaml4, matchesAny, factoryGlobs, TUNING_KEYS, SKILL_MD, TIERS3, tiersOf, withoutTier, tiersValid, nameHas, readDiff, DEPENDENCY_LINES, DEPENDENCY_BOTS, TRAILER_LINE, TRAILER_VALUE, trailerValue, FORGE_WEB, redact, cleanUrl, mdFiles, cli5;
 var init_gates = __esm({
   "src/gates.ts"() {
     "use strict";
     import_yaml4 = __toESM(require_dist(), 1);
+    init_ports();
+    init_binding();
     init_bench();
     init_util();
     init_board();
     init_forge();
     init_vcs();
     init_cli();
+    init_comments();
     init_skills();
     init_bench();
     init_ledger();
     init_dispatch();
-    init_flow();
     matchesAny = (path, globs) => globs.some((g) => globToRegExp(g).test(path));
+    factoryGlobs = (b) => b.paths.factory ?? [];
+    TUNING_KEYS = ["models"];
+    SKILL_MD = /^\.agents\/skills\/([^/]+)\/SKILL\.md$/;
+    TIERS3 = TIER_NAMES;
+    tiersOf = (fm) => ({ tier: fm.metadata?.tier, steps: Object.fromEntries(Object.entries(fm.metadata?.steps ?? {}).map(([k, v]) => [k, v?.tier])) });
+    withoutTier = (fm) => ({
+      ...fm,
+      metadata: { ...fm.metadata, tier: void 0, ...fm.metadata?.steps && typeof fm.metadata.steps === "object" ? { steps: Object.fromEntries(Object.entries(fm.metadata.steps).map(([k, v]) => [k, { ...v, tier: void 0 }])) } : {} }
+    });
+    tiersValid = (fm) => {
+      const t = tiersOf(fm);
+      return [t.tier, ...Object.values(t.steps)].every((x) => x === void 0 || TIERS3.includes(x)) && (t.tier !== void 0 || Object.keys(t.steps).length > 0);
+    };
+    nameHas = (s, id) => new RegExp(`(^|[^A-Za-z0-9])${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9])`, "i").test(s);
+    readDiff = (d, n) => d.forge.diff(n).catch(() => void 0);
+    DEPENDENCY_LINES = /^(dependabot|renovate)\//;
+    DEPENDENCY_BOTS = /^((app\/)?(dependabot|renovate)(\[bot\])?|renovate-bot)$/i;
+    TRAILER_LINE = /^([A-Za-z][A-Za-z0-9-]*):[ \t]+(\S.*?)[ \t]*$/;
+    TRAILER_VALUE = /^[A-Za-z0-9][A-Za-z0-9._:/@+#[\]-]{0,127}$/;
+    trailerValue = (t, key) => {
+      const v = [...new Set(t[key] ?? [])];
+      return v.length === 1 && TRAILER_VALUE.test(v[0]) ? v[0] : void 0;
+    };
+    FORGE_WEB = /* @__PURE__ */ new Set(["web-flow"]);
     redact = (s, max = 120) => String(s ?? "").replace(/[\x00-\x1f]/g, " ").replace(/\b[A-Za-z0-9_+/=-]{32,}\b/g, "[redacted]").slice(0, max);
-    mdFiles = (dir) => readdirSync5(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? mdFiles(join10(dir, e.name)).map((f) => `${e.name}/${f}`) : e.name.endsWith(".md") ? [e.name] : []);
-    cli6 = (argv, base) => guard(async () => {
+    cleanUrl = (u) => redact(String(u ?? "").replace(/^(\w+:\/\/)[^/@]*@/, "$1").replace(/[?#].*$/, ""), 200);
+    mdFiles = (dir) => readdirSync5(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? mdFiles(join9(dir, e.name)).map((f) => `${e.name}/${f}`) : e.name.endsWith(".md") ? [e.name] : []);
+    cli5 = (argv, base) => guard(async () => {
       const [gate, ...rest] = argv;
-      const a = parseArgs(rest, []);
+      const a = parseArgs(rest, ["stdin-prepush", "pushed"]);
+      const deps = () => depsOf(base);
+      const fail = (r) => {
+        if (r.errors?.length) throw new Error(r.errors.join("\n"));
+        return r;
+      };
       switch (gate) {
+        case "branch-names": {
+          let names;
+          if (a.has("stdin-prepush")) {
+            names = readFileSync8(0, "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((p) => p.length >= 4 && !/^0+$/.test(p[1]) && p[2].startsWith("refs/heads/")).map((p) => p[2].slice("refs/heads/".length));
+          } else names = [a.get("ref") ?? (await deps().vcs.head()).ref];
+          const bad = branchNames(base.binding, names);
+          if (bad.length) throw new Error(`branch name not allowed: ${bad.join(", ")}`);
+          return { ok: true, names };
+        }
+        case "linkage":
+          return fail(await linkage(deps(), a.need("cr")));
+        case "merged": {
+          const sha2 = a.need("sha");
+          const r = await merged(deps(), sha2);
+          return r;
+        }
+        case "shipped": {
+          if (!a.pos[0]) throw new UsageError("shipped <env> is required");
+          const sha2 = a.need("sha"), result = a.need("result"), version3 = a.get("version");
+          const r = await shipped(deps(), a.pos[0], sha2, result, version3);
+          return r;
+        }
+        case "approval": {
+          const r = await approval(deps(), a.need("cr"), { pushed: a.has("pushed") });
+          return r;
+        }
+        case "review":
+          return review(deps(), a.need("cr"));
+        case "provenance": {
+          const r = await provenance(deps(), a.need("cr"));
+          if ("errors" in r && r.errors?.length) process.stdout.write(JSON.stringify(r) + "\n");
+          return fail(r);
+        }
+        case "proofs-on-base":
+          return fail(await proofsOnBase(deps(), a.need("cr")));
         case "evidence": {
           const sha2 = a.need("sha");
           const kinds = base.binding.product.evidence ?? [];
@@ -10279,8 +10898,17 @@ var init_gates = __esm({
           shell(base.exec, fill(cmd, { sha: sha2 }), base.root);
           return { ok: true, kinds, sha: sha2 };
         }
+        case "signal-on-red":
+          return signalOnRed(deps(), a.need("run"));
         case "signal":
-          return signal(depsOf(base), a.need("source"), a.need("title"), a.get("body"), { env: a.get("env"), severity: a.get("severity") });
+          return signal(deps(), a.need("source"), a.need("title"), a.get("body"));
+        case "skill-regression": {
+          const { errors, warnings } = skillRegression(base.root);
+          for (const w of warnings) process.stderr.write(`warning: ${w}
+`);
+          if (errors.length) throw new Error(errors.join("\n"));
+          return { ok: true, warnings };
+        }
         default:
           throw new UsageError(`unknown gate: ${gate ?? ""}`);
       }
@@ -10288,423 +10916,12 @@ var init_gates = __esm({
   }
 });
 
-// src/forge/flow.ts
-function buildReport(body, headSha2, pass) {
-  const verdict2 = pass ? "PASS" : "REMEDIATION REQUIRED";
-  const mark = stamp("verdict", headSha2);
-  const lines = body.replace(/\r\n/g, "\n").split("\n");
-  if (lines[0]?.trim() === mark) lines.shift();
-  const kept = [];
-  for (const l of lines) {
-    const m = /^Verdict:[ \t]*(.*?)[ \t]*$/.exec(l);
-    if (!m) {
-      kept.push(l);
-      continue;
-    }
-    if (m[1] !== verdict2 && /^(PASS|REMEDIATION REQUIRED)$/.test(m[1])) throw new UsageError(`forge verdict: the body says "Verdict: ${m[1]}" but the flag is --${pass ? "pass" : "fail"}`);
-  }
-  return { verdict: verdict2, text: `${mark}
-${kept.join("\n").trim()}
-
-Verdict: ${verdict2}
-` };
-}
-async function verdict(f, _ctx, n, pass, body) {
-  const cr = await f.view(n);
-  const { text, verdict: v } = buildReport(body, cr.headSha, pass);
-  return { verdict: v, comment: await f.comment(n, text) };
-}
-async function approvalWho(d, cr) {
-  const b = d.binding;
-  const item = cr.closes.length === 1 ? await d.board.get(cr.closes[0]).catch(() => void 0) : void 0;
-  let fast = String(item?.fields?.lane ?? "").toLowerCase() === "fast";
-  const areas = [b.paths?.lane_areas ?? []].flat();
-  if (fast && areas.length) {
-    const diff = await d.forge.diff(cr.n).catch(() => void 0);
-    const paths = diff === void 0 ? null : diffPaths(diff);
-    if (!paths || paths.some((x) => matchesAny(x, areas))) fast = false;
-  }
-  const klass = fast ? "product-fast" : "product-full";
-  return { class: klass, who: needsApproval(b, klass) ? ownersFor(b.owners, "forge").product : [] };
-}
-async function approved(f, b, cr) {
-  const label = (b.forge.approval_label || "approved").toLowerCase();
-  const ev = (await f.labelEvents(cr.n)).filter((e) => e.label.toLowerCase() === label).at(-1);
-  return ev?.action === "labeled" && !!cr.pushedAt && Date.parse(ev.at) > Date.parse(cr.pushedAt);
-}
-async function land(f, b, n, waitMinutes, classOf, step = 3e4) {
-  const budget = (waitMinutes ?? b.cycle?.land_wait_minutes ?? 5) * 6e4;
-  const required = b.forge.required_checks ?? [];
-  for (let waited = 0; ; waited += step) {
-    const cr = await f.view(n);
-    if (cr.state === "merged") return { state: "merged", blocking: [] };
-    if (cr.state === "closed") return { state: "blocked", blocking: [{ check: "change request", state: "closed" }] };
-    if (cr.draft) return { state: "blocked", blocking: [{ check: "draft", state: "draft" }] };
-    const state = (name) => cr.checks.find((c) => c.name === name)?.state ?? "missing";
-    const rows = required.map((check) => ({ check, state: state(check) })).filter((r) => r.state !== "success");
-    const red = rows.filter((r) => r.state === "failure");
-    if (red.length) return { state: "blocked", blocking: red };
-    if (rows.length) {
-      if (waited + step > budget) return { state: "waiting", blocking: rows };
-      await pause(step);
-      continue;
-    }
-    const v = verdictFor(cr, await f.comments(n), b);
-    if (v !== "PASS") return { state: "blocked", blocking: [{ check: "verdict", state: v === "REMEDIATION REQUIRED" ? "fail" : v ? "conflict" : "missing" }] };
-    const { class: klass, who } = await classOf(cr);
-    if (needsApproval(b, klass) && !await approved(f, b, cr)) return { state: "blocked", blocking: [{ check: "approval", state: "missing" }], needsHuman: { class: klass, who } };
-    await f.merge(n, cr.headSha);
-    return { state: "merged", blocking: [] };
-  }
-}
-function signalOfHead(cr, comments, b) {
-  const trusted = trustedOf(b);
-  const note = comments.filter((c) => trusted.has(c.author?.toLowerCase()) && isMarked(c.body, "note", cr.headSha)).sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0];
-  return note ? noteSignal(note.body) : void 0;
-}
-function nextAction(cr, comments, b, now, signalOpen = false) {
-  const trusted = trustedOf(b);
-  const mine = comments.filter((c) => trusted.has(c.author?.toLowerCase())).sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt));
-  const reports = mine.filter((c) => isMarked(c.body, "verdict"));
-  const forHead = reports.find((c) => isMarked(c.body, "verdict", cr.headSha));
-  const v = forHead ? verdictOf(forHead.body) : void 0;
-  const head = v === "PASS" || v === "REMEDIATION REQUIRED" ? v : void 0;
-  const reworks = reports.filter((c) => verdictOf(c.body) === "REMEDIATION REQUIRED").length + mine.filter((c) => isMarked(c.body, "note")).length;
-  const times = [cr.pushedAt, mine[0]?.createdAt].filter((t) => !!t && !Number.isNaN(Date.parse(t)));
-  const since = times.length ? new Date(Math.max(...times.map((t) => Date.parse(t)))).toISOString() : void 0;
-  const required = b.forge.required_checks ?? [];
-  const state = (name) => cr.checks.find((c) => c.name === name)?.state;
-  const redCheck = required.find((name) => state(name) === "failure");
-  const stuck = required.find((name) => {
-    const s = state(name);
-    return s === void 0 || s === "pending";
-  });
-  const stalled = !!stuck && !!cr.pushedAt && b.stall_minutes > 0 && now - Date.parse(cr.pushedAt) > b.stall_minutes * 6e4;
-  const needsRework = head === "REMEDIATION REQUIRED" || !!redCheck;
-  const cap = b.cycle?.max_rework ?? 3;
-  let r;
-  if (needsRework && !signalOpen && reworks >= cap) r = { action: "escalate", reason: "rework cap" };
-  else if (stalled) r = { action: "escalate", reason: `required check ${stuck} is ${state(stuck) ?? "missing"} past stall_minutes` };
-  else if (needsRework) r = signalOpen ? { action: "wait", reason: "a Signal named by the note is open" } : { action: "rework", reason: head === "REMEDIATION REQUIRED" ? "the review asks for remediation" : `required check ${redCheck} is red` };
-  else if (cr.state === "open" && !head) r = { action: "review", reason: "no verdict for this head" };
-  else if (cr.state === "open" && !cr.draft && cr.behind) r = { action: "sync", reason: "behind the trunk" };
-  else if (cr.state === "open" && !cr.draft && head === "PASS") r = { action: "land", reason: "the review passed this head" };
-  else r = { action: "wait", reason: "waiting on checks or approval" };
-  return { ...r, reworks, ...since ? { since } : {} };
-}
-async function queue(f, b, classOf, now = Date.now(), signalOpen = async () => false, heldOf = async () => false) {
-  const rows = [];
-  for (const cr of await f.list({ state: "open", checks: true })) {
-    const comments = await f.comments(cr.n);
-    const sig = signalOfHead(cr, comments, b);
-    const next2 = nextAction(cr, comments, b, now, sig ? await signalOpen(sig).catch(() => false) : false);
-    const who = await classOf(cr).catch(() => ({ class: "product-full", who: [] }));
-    const held = cr.closes[0] ? await heldOf(cr.closes[0]).catch(() => false) : false;
-    const release = held && next2.action === "land" && needsApproval(b, who.class) && await approved(f, b, cr).catch(() => false);
-    rows.push({
-      n: cr.n,
-      ...cr.closes[0] ? { ticket: cr.closes[0] } : {},
-      class: who.class,
-      action: next2.action,
-      reason: next2.reason,
-      reworks: next2.reworks,
-      ...next2.since ? { since: next2.since } : {},
-      held,
-      ...release ? { release: true } : {}
-    });
-  }
-  return rows;
-}
-var needsApproval, verdictFor, trustedOf, noteSignal;
-var init_flow = __esm({
-  "src/forge/flow.ts"() {
-    "use strict";
-    init_ports();
-    init_gates();
-    init_comments();
-    init_exec();
-    init_util();
-    needsApproval = (b, klass) => {
-      const m = b.forge.human_approval ?? "full-lane";
-      return m === "always" || m === "full-lane" && klass === "product-full";
-    };
-    verdictFor = (cr, comments, b) => {
-      const trusted = trustedOf(b);
-      const report2 = comments.filter((c) => trusted.has(c.author?.toLowerCase()) && isMarked(c.body, "verdict", cr.headSha)).sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0];
-      return report2 ? verdictOf(report2.body) : void 0;
-    };
-    trustedOf = (b) => {
-      const o = ownersFor(b.owners, "forge");
-      return new Set([...o.bots, ...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance].filter(Boolean).map((x) => x.toLowerCase()));
-    };
-    noteSignal = (body) => /^<!-- note \S+ ([^\s>]+) -->/.exec(body)?.[1] ?? /\bSignal[ \t]*[:#]?[ \t]*#?([A-Za-z][A-Za-z0-9]*-\d+|\d+)\b/i.exec(body)?.[1];
-  }
-});
-
-// src/forge/github.ts
-function github(ctx) {
-  const repo = ctx.options.repo;
-  const api = `repos/${repo ?? "{owner}/{repo}"}`;
-  const num = (n) => {
-    if (!/^\d+$/.test(String(n))) throw new Error(`forge: not a change request number: ${n}`);
-    return String(n);
-  };
-  const hex = (sha2) => {
-    if (!/^[0-9a-f]{7,40}$/i.test(String(sha2))) throw new Error(`forge: not a commit sha: ${sha2}`);
-    return String(sha2);
-  };
-  const withToken = (key) => ({ ...ctx.env, GH_TOKEN: secret(ctx, key) });
-  const implementer = () => {
-    const name = ctx.options.token_env;
-    if (!name || !ctx.env[name] && ctx.env.CLAUDE_CODE_REMOTE === "true") return void 0;
-    return withToken("token_env");
-  };
-  const gh = (a, input, env = implementer()) => ghRetry(ctx.exec, repo && a[0] !== "api" ? [...a, "-R", repo] : a, { cwd: ctx.root, input, env });
-  const post = async (path, data, env) => JSON.parse(await gh(["api", "-X", "POST", `${api}/${path}`, "--input", "-"], JSON.stringify(data), env));
-  const cloud = ctx.env.CLAUDE_CODE_REMOTE === "true";
-  const lines = (out) => out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
-  const ccr = (method, n, route, ...f) => gh(["api", "-X", method, `${api}/pulls/${n}/ccr/${route}`, ...f]);
-  const labelled = (p) => (p.labels ?? []).some((l) => l.name === "draft");
-  const label = (n) => post(`issues/${n}/labels`, { labels: ["draft"] });
-  const view = async (n) => {
-    n = num(n);
-    const p = JSON.parse(await gh(["api", `${api}/pulls/${n}`]));
-    const runs = lines(await gh(["api", "--paginate", `${api}/commits/${p.head.sha}/check-runs?per_page=100`, "--jq", ".check_runs[]"]));
-    const statuses = lines(await gh(["api", "--paginate", `${api}/commits/${p.head.sha}/status?per_page=100`, "--jq", ".statuses[]"]));
-    let pushedAt;
-    try {
-      pushedAt = (await gh(["api", `${api}/commits/${p.head.sha}/check-suites`, "--jq", "[.check_suites[].created_at] | min // empty"])).trim() || void 0;
-    } catch {
-    }
-    if (pushedAt && Number.isNaN(Date.parse(pushedAt))) pushedAt = void 0;
-    return {
-      n: String(p.number),
-      url: p.html_url,
-      title: p.title,
-      source: p.head.ref,
-      target: p.base.ref,
-      headSha: p.head.sha,
-      baseSha: p.base.sha,
-      draft: !!p.draft || labelled(p),
-      state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
-      behind: p.mergeable_state === "behind",
-      mergeSha: p.merged_at ? p.merge_commit_sha : void 0,
-      closes: parseCloses(p.body ?? ""),
-      checks: [
-        // A re-run adds a check run with the same name: only the newest (highest id) counts.
-        ...Object.values(Object.fromEntries([...runs].sort((x, y) => x.id - y.id).map((c) => [c.name, c]))).map((c) => ({ name: c.name, state: runState(c) })),
-        ...statuses.map((s) => ({ name: s.context, state: statusState(s) }))
-      ],
-      body: p.body ?? "",
-      author: p.user?.login ?? "",
-      ...pushedAt ? { pushedAt } : {}
-    };
-  };
-  const fromRow = (p) => ({
-    n: String(p.number),
-    url: p.html_url,
-    title: p.title,
-    source: p.head.ref,
-    target: p.base.ref,
-    headSha: p.head.sha,
-    baseSha: p.base.sha,
-    draft: !!p.draft || labelled(p),
-    state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
-    behind: false,
-    mergeSha: p.merged_at ? p.merge_commit_sha : void 0,
-    closes: parseCloses(p.body ?? ""),
-    checks: [],
-    body: p.body ?? "",
-    author: p.user?.login ?? ""
-  });
-  return {
-    async open(o) {
-      const pr = { head: o.source, base: ctx.binding.vcs.trunk, title: o.title, body: o.body };
-      let n;
-      try {
-        n = String((await post("pulls", { ...pr, draft: !!o.draft })).number);
-      } catch (e) {
-        if (!o.draft || !/draft pull requests are not supported/i.test(e.message)) throw e;
-        n = String((await post("pulls", pr)).number);
-        await label(n);
-      }
-      return view(n);
-    },
-    view,
-    async viewBySha(sha2) {
-      const ps = JSON.parse(await gh(["api", `${api}/commits/${hex(sha2)}/pulls`]));
-      if (!ps.length) throw new Error(`no change request for ${sha2}`);
-      const is = (a) => !!a && a.toLowerCase() === sha2.toLowerCase();
-      const hit = ps.find((p) => is(p.merge_commit_sha)) ?? ps.find((p) => is(p.head?.sha)) ?? ps[0];
-      return view(String(hit.number));
-    },
-    async diff(n) {
-      n = num(n);
-      return gh(["api", `${api}/pulls/${n}`, "-H", "Accept: application/vnd.github.diff"]);
-    },
-    async list(q = {}) {
-      const state = q.state === "merged" ? "closed" : q.state ?? "open";
-      const since = q.since ? Date.parse(q.since) : void 0;
-      const at = (p) => Date.parse(q.state === "merged" ? p.merged_at : p.updated_at);
-      const keep = (p) => (q.state !== "merged" || p.merged_at) && (since === void 0 || at(p) >= since);
-      let rows;
-      if (q.limit === void 0 && since === void 0) {
-        rows = JSON.parse(await gh(["api", `${api}/pulls?state=${state}&per_page=100`, "--paginate", "--slurp"])).flat().filter(keep);
-      } else {
-        rows = [];
-        for (let page = 1; ; page++) {
-          const r = JSON.parse(await gh(["api", `${api}/pulls?state=${state}&sort=updated&direction=desc&per_page=100&page=${page}`]));
-          rows.push(...r.filter(keep));
-          if (r.length < 100 || q.limit !== void 0 && rows.length >= q.limit) break;
-          if (since !== void 0 && Date.parse(r[r.length - 1].updated_at) < since) break;
-        }
-        if (q.limit !== void 0) rows = rows.slice(0, q.limit);
-      }
-      return Promise.all(rows.map((p) => q.checks ? view(String(p.number)) : fromRow(p)));
-    },
-    async closing(id) {
-      const q = `repo:${repo ?? "{owner}/{repo}"} is:pr is:merged "Closes ${id}" OR "Closes #${id}" in:body`;
-      const rows = JSON.parse(await gh(["api", "-X", "GET", "search/issues", "-F", `q=${q}`, "-F", "per_page=30"])).items ?? [];
-      return (await Promise.all(rows.map((r) => view(String(r.number))))).filter((c) => c.closes.includes(id));
-    },
-    async ready(n) {
-      n = num(n);
-      if (labelled(JSON.parse(await gh(["api", `${api}/pulls/${n}`])))) await gh(["api", "-X", "DELETE", `${api}/issues/${n}/labels/draft`]);
-      else if (cloud) await ccr("POST", n, "ready_for_review");
-      else await gh(["pr", "ready", n]);
-      return view(n);
-    },
-    async draft(n) {
-      n = num(n);
-      try {
-        if (cloud) await ccr("POST", n, "convert_to_draft");
-        else await gh(["pr", "ready", n, "--undo"]);
-      } catch {
-        await label(n);
-      }
-      return view(n);
-    },
-    async sync(n) {
-      n = num(n);
-      await gh(["api", "-X", "PUT", `${api}/pulls/${n}/update-branch`]);
-      return view(n);
-    },
-    async merge(n, sha2) {
-      n = num(n);
-      await gh(["api", "-X", "PUT", `${api}/pulls/${n}/merge`, "-f", "merge_method=squash", "-f", `sha=${hex(sha2)}`]);
-      return view(n);
-    },
-    async label(n, op, name) {
-      n = num(n);
-      if (op === "add") await post(`issues/${n}/labels`, { labels: [name] });
-      else {
-        try {
-          await gh(["api", "-X", "DELETE", `${api}/issues/${n}/labels/${encodeURIComponent(name)}`]);
-        } catch (e) {
-          if (!/404|Label does not exist/.test(String(e.message))) throw e;
-        }
-      }
-      return { n, op, label: name };
-    },
-    async release(tag, target) {
-      const r = await post("releases", { tag_name: tag, target_commitish: target, name: tag, generate_release_notes: true });
-      return { tag: r.tag_name, url: r.html_url, id: String(r.id) };
-    },
-    async deployments(env, limit = 30) {
-      const rows = JSON.parse(await gh(["api", `${api}/deployments?environment=${encodeURIComponent(env)}&per_page=${Math.min(limit, 100)}`]));
-      return Promise.all(rows.slice(0, limit).map(async (d) => {
-        const [s] = JSON.parse(await gh(["api", `${api}/deployments/${d.id}/statuses?per_page=1`]));
-        return { id: String(d.id), sha: d.sha, ref: d.ref, state: s?.state ?? "pending", createdAt: d.created_at, url: s?.target_url || s?.log_url || "" };
-      }));
-    },
-    async cut(revision, version3) {
-      const list = async () => JSON.parse(await gh(["run", "list", "--workflow", "agentic-sdlc-release.yml", "--event", "workflow_dispatch", "-L", "5", "--json", "databaseId,url"]) || "[]");
-      const before = Math.max(0, ...(await list()).map((r) => r.databaseId));
-      await gh(["workflow", "run", "agentic-sdlc-release.yml", "-f", `revision=${revision}`, "-f", `version=${version3}`]);
-      for (let i = 0; i < 10; i++) {
-        const run = (await list()).filter((r) => r.databaseId > before).sort((a, b) => a.databaseId - b.databaseId)[0];
-        if (run) return { requested: true, run: String(run.databaseId), url: run.url };
-        if (i < 9) await new Promise((r) => setTimeout(r, 2e3));
-      }
-      return { requested: true };
-    },
-    async comment(n, body) {
-      n = num(n);
-      const c = await post(`issues/${n}/comments`, { body });
-      return { id: String(c.id), url: c.html_url };
-    },
-    async comments(n) {
-      n = num(n);
-      const out = await gh(["api", "--paginate", `${api}/issues/${n}/comments`, "--jq", ".[] | {id: (.id | tostring), author: .user.login, createdAt: .created_at, body: .body, url: .html_url}"]);
-      return out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
-    },
-    async approvals(n) {
-      n = num(n);
-      const out = await gh(["api", "--paginate", `${api}/pulls/${n}/reviews`, "--jq", ".[] | {user: .user.login, state: (.state | ascii_downcase), sha: .commit_id, assoc: .author_association}"]);
-      return out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
-    },
-    async labelEvents(n) {
-      n = num(n);
-      const out = await gh(["api", "--paginate", `${api}/issues/${n}/events?per_page=100`, "--jq", '.[] | select(.event == "labeled" or .event == "unlabeled") | {label: .label.name, action: .event, actor: (.actor.login // ""), bot: (.actor.type == "Bot"), at: .created_at}']);
-      return lines(out);
-    },
-    async runs(q = {}) {
-      const a = ["run", "list", "--limit", "30", "--json", RUN_FIELDS];
-      if (q.ref) a.push("--branch", q.ref);
-      if (q.failed) a.push("--status", "failure");
-      if (q.workflow) a.push("--workflow", q.workflow);
-      return JSON.parse(await gh(a)).map(runOf);
-    },
-    async run(id) {
-      if (!/^\d+$/.test(String(id))) throw new Error(`forge: not a run id: ${id}`);
-      return runOf(JSON.parse(await gh(["run", "view", String(id), "--json", RUN_FIELDS])));
-    },
-    async whoami() {
-      let login = "", loginFrom = "user";
-      try {
-        login = String(JSON.parse(await gh(["api", "user"])).login ?? "");
-      } catch {
-      }
-      if (!login && repo) {
-        login = repo.split("/")[0];
-        loginFrom = "repo-owner";
-      }
-      let defaultBranch;
-      try {
-        defaultBranch = JSON.parse(await gh(["api", api])).default_branch || void 0;
-      } catch {
-      }
-      return { login, loginFrom, ...repo ? { repo } : {}, ...defaultBranch ? { defaultBranch } : {} };
-    }
-  };
-}
-var runState, runOf, RUN_FIELDS, statusState;
-var init_github = __esm({
-  "src/forge/github.ts"() {
-    "use strict";
-    init_ports();
-    init_exec();
-    init_util();
-    runState = (c) => c.status !== "completed" ? "pending" : ["success", "neutral", "skipped"].includes(c.conclusion) ? "success" : "failure";
-    runOf = (r) => ({
-      id: String(r.databaseId),
-      name: r.name,
-      ref: r.headBranch,
-      sha: r.headSha,
-      url: r.url,
-      at: r.createdAt,
-      state: r.status !== "completed" ? "pending" : r.conclusion === "success" ? "success" : "failure"
-    });
-    RUN_FIELDS = "databaseId,name,headBranch,headSha,status,conclusion,url,createdAt";
-    statusState = (s) => s.state === "success" || s.state === "pending" ? s.state : "failure";
-  }
-});
-
 // src/forge/index.ts
 var forge_exports = {};
 __export(forge_exports, {
+  GATE_CONTEXTS: () => GATE_CONTEXTS,
   VERBS: () => VERBS3,
-  cli: () => cli7,
+  cli: () => cli6,
   createForge: () => createForge
 });
 function createForge(ctx) {
@@ -10712,7 +10929,7 @@ function createForge(ctx) {
   if (!make) throw new Error(`unknown forge adapter: ${ctx.binding.forge.adapter}`);
   return make(ctx);
 }
-var adapters2, VERBS3, cli7;
+var GATE_CONTEXTS, adapters2, VERBS3, cli6;
 var init_forge = __esm({
   "src/forge/index.ts"() {
     "use strict";
@@ -10721,6 +10938,7 @@ var init_forge = __esm({
     init_flow();
     init_util();
     init_github();
+    GATE_CONTEXTS = ["human-approval", "ticket-linkage", "proofs-on-base", "agent-provenance"];
     adapters2 = { github };
     VERBS3 = {
       open: { value: ["source", "title", "body-file"], bool: ["draft"] },
@@ -10730,21 +10948,20 @@ var init_forge = __esm({
       ready: {},
       draft: {},
       sync: {},
+      automerge: {},
       cut: {},
-      label: {},
-      release: { value: ["target"] },
-      deployments: { value: ["env", "limit"], num: ["limit"] },
       comment: { value: ["body-file", "kind", "ref"] },
       comments: { value: ["last", "marker", "author", "kind", "ref"], bool: ["trusted"], num: ["last"] },
       verdict: { value: ["body-file"], bool: ["pass", "fail"] },
       land: { value: ["wait"], num: ["wait"] },
       queue: {},
+      status: { value: ["state", "context", "description", "url"] },
       approvals: {},
       runs: { value: ["ref", "workflow"], bool: ["failed"] },
       run: {},
       whoami: {}
     };
-    cli7 = (argv, ctx) => guard(async () => {
+    cli6 = (argv, ctx) => guard(async () => {
       const [verb, ...rest] = argv;
       if (!verb || !Object.hasOwn(VERBS3, verb)) throw new UsageError(`unknown forge verb: ${verb ?? ""}`);
       const a = parseStrict("forge", verb, rest, VERBS3[verb]);
@@ -10773,6 +10990,8 @@ var init_forge = __esm({
           return f.draft(n());
         case "sync":
           return f.sync(n());
+        case "automerge":
+          return f.automerge(n());
         case "cut": {
           if (!a.pos[1]) throw new UsageError("forge cut <revision> <version>");
           return f.cut(a.pos[0] ?? "", a.pos[1]);
@@ -10785,21 +11004,6 @@ var init_forge = __esm({
         case "verdict": {
           if (a.has("pass") === a.has("fail")) throw new UsageError("forge verdict: exactly one of --pass or --fail");
           return verdict(f, { ...ctx, options: ctx.binding.forge.options }, n(), a.has("pass"), body());
-        }
-        case "label": {
-          const [op, name] = [a.pos[1], a.pos[2]];
-          if (op !== "add" && op !== "remove" || !name) throw new UsageError("forge label <n> add|remove <label>");
-          if (op === "add" && name.toLowerCase() === (ctx.binding.forge.approval_label || "approved").toLowerCase()) throw new UsageError(`forge label: '${name}' is the approval label (forge.approval_label); only the owner adds it`);
-          return f.label(n(), op, name);
-        }
-        case "release": {
-          if (!a.pos[0]) throw new UsageError("forge release <version> --target <branch>");
-          return f.release(`${ctx.binding.vcs.tag_prefix ?? ""}${a.pos[0]}`, a.need("target"));
-        }
-        case "deployments": {
-          const limit = a.get("limit");
-          if (limit !== void 0 && !/^[1-9]\d*$/.test(limit)) throw new UsageError("--limit must be a positive integer");
-          return f.deployments(a.need("env"), limit ? Number(limit) : void 0);
         }
         case "land": {
           const { depsOf: depsOf2, approvalWho: approvalWho2 } = await Promise.resolve().then(() => (init_gates(), gates_exports));
@@ -10825,6 +11029,13 @@ var init_forge = __esm({
             marker
           });
         }
+        case "status": {
+          const state = a.need("state");
+          if (GATE_CONTEXTS.includes(a.need("context"))) throw new UsageError(`context '${a.need("context")}' is posted only by its gate`);
+          if (!["pending", "success", "failure"].includes(state)) throw new UsageError("--state must be pending|success|failure");
+          await f.status(n(), { context: a.need("context"), state, description: a.need("description"), url: a.get("url") });
+          return {};
+        }
         case "approvals":
           return f.approvals(n());
         case "run":
@@ -10841,23 +11052,371 @@ var init_forge = __esm({
   }
 });
 
+// src/board/index.ts
+var board_exports = {};
+__export(board_exports, {
+  HEARTBEAT: () => HEARTBEAT,
+  VERBS: () => VERBS2,
+  bootstrap: () => bootstrap,
+  cli: () => cli7,
+  createBoard: () => createBoard,
+  hold: () => hold,
+  holds: () => holds
+});
+import { mkdirSync as mkdirSync3, readFileSync as readFileSync9, writeFileSync as writeFileSync3 } from "fs";
+import { join as join10, resolve as resolve4 } from "path";
+function createBoard(ctx) {
+  const make = { "github-issues": createGithubIssuesBoard, local: createLocalBoard }[ctx.binding.board.adapter];
+  if (!make) throw new Error(`unknown board adapter '${ctx.binding.board.adapter}'`);
+  const missing = validateBinding({ ...ctx.binding, board: { ...ctx.binding.board, options: ctx.options } }).map((m) => /^board\.options\.(\w+) is required/.exec(m)?.[1]).filter(Boolean).map((k) => `board.options.${k}`);
+  if (missing.length) throw new Error(`board adapter '${ctx.binding.board.adapter}' needs binding keys: ${missing.join(", ")}; run: agentic-sdlc validate`);
+  const board = checked(make(ctx), ctx);
+  return board;
+}
+function checked(b, ctx) {
+  const numeric = ctx.binding.board.adapter === "github-issues";
+  const statuses = ctx.binding.board.statuses;
+  const id = (v) => {
+    if (numeric && v !== void 0 && !/^\d+$/.test(String(v))) throw new Error(`board: not an issue number: ${v}`);
+    return v;
+  };
+  const status = (s) => {
+    if (Array.isArray(statuses) && statuses.length && !statuses.includes(s)) throw new Error(`board: status '${s}' is not in board.statuses (${statuses.join(", ")})`);
+    return s;
+  };
+  return {
+    ...b,
+    get: async (i) => b.get(id(i)),
+    create: async (t) => {
+      id(t.parent);
+      status(t.status);
+      return b.create(t);
+    },
+    move: async (i, s, from) => b.move(id(i), status(s), from),
+    set: async (i, f, v) => b.set(id(i), f, v),
+    label: async (i, op, l) => b.label(id(i), op, l),
+    assign: async (i, u) => b.assign(id(i), u),
+    milestone: async (i, m) => b.milestone(id(i), m),
+    comment: async (i, body) => b.comment(id(i), body),
+    comments: async (i, q) => b.comments(id(i), q),
+    close: async (i, r) => b.close(id(i), r),
+    child: async (p, c) => b.child(id(p), id(c))
+  };
+}
+async function hold(board, b, id, kind, body) {
+  const trigger = kind.trim();
+  if (!trigger || /[\r\n]/.test(trigger)) throw new Usage("board hold: --kind is one non-empty line");
+  const text = body.replace(/^### Needs human[^\n]*\n+/, "");
+  const item = await board.label(id, "add", b.board.labels.human);
+  await board.comment(id, `${stamp("ask", trigger)}
+
+${text.trim()}
+`);
+  return item;
+}
+async function holds(board, b) {
+  const o = ownersFor(b.owners, "board");
+  const owners = new Set([...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance].map((x) => x.toLowerCase()));
+  const bots = new Set(o.bots.map((x) => x.toLowerCase()));
+  const out = [];
+  for (const item of await board.list({ label: b.board.labels.human })) {
+    const all = [...await board.comments(item.id)].sort(byTime);
+    const ask = all.find(asked);
+    const line = ask?.body.split("\n")[0].slice(matches("ask").length).replace(/^:\s*/, "").trim();
+    const after = ask ? all.filter((c) => !asked(c) && Date.parse(c.createdAt) > Date.parse(ask.createdAt)) : [];
+    const reply = after.find((c) => {
+      const a = c.author?.toLowerCase();
+      return !!a && owners.has(a) && (!bots.has(a) || !isFactoryComment(c.body, { specMarker: b.spec_marker }));
+    });
+    out.push({
+      id: item.id,
+      kind: line || "unspecified",
+      askedAt: ask?.createdAt ?? item.updatedAt,
+      replied: !!reply,
+      ...reply ? { reply: { author: reply.author, createdAt: reply.createdAt, ...reply.url ? { url: reply.url } : {} } } : {}
+    });
+  }
+  return out;
+}
+async function bootstrap(board, b) {
+  const labels = [...Object.values(b.board.labels ?? {}), ...b.board.env_labels ?? [], ...(b.board.signal_streams ?? []).map((s) => `signal:${s}`), b.forge?.approval_label || "approved"];
+  const hb = String(b.heartbeat?.ticket ?? "").trim();
+  const known = hb && !hb.startsWith(UNRESOLVED) ? hb : void 0;
+  const r = board.bootstrap ? await board.bootstrap(labels, known ? void 0 : HEARTBEAT) : { created: [] };
+  return { labels: { created: r.created }, heartbeat: known ? { id: known, created: false } : r.heartbeat ?? null };
+}
+var Usage, asked, byTime, HEARTBEAT, VERBS2, USAGE3, cli7;
+var init_board = __esm({
+  "src/board/index.ts"() {
+    "use strict";
+    init_ports();
+    init_binding();
+    init_comments();
+    init_util();
+    init_github_issues();
+    init_local();
+    init_page();
+    init_outbox();
+    init_forge();
+    init_install();
+    Usage = UsageError;
+    asked = (c) => isMarked(c.body, "ask");
+    byTime = (x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt);
+    HEARTBEAT = { title: "agentic-sdlc heartbeat", body: "agentic-sdlc heartbeat comments. Not a ticket." };
+    VERBS2 = {
+      list: { value: ["status", "label", "search", "state"] },
+      get: {},
+      create: { value: ["title", "body-file", "status", "label", "parent", "milestone"] },
+      move: { value: ["only-from"] },
+      set: { bool: ["clear"] },
+      label: {},
+      assign: { bool: ["none"] },
+      milestone: { bool: ["clear"] },
+      comment: { value: ["body-file", "kind", "ref"] },
+      comments: { value: ["last", "marker", "author", "kind", "ref"], bool: ["trusted"], num: ["last"] },
+      hold: { value: ["kind", "body-file"] },
+      holds: {},
+      release: {},
+      close: { value: ["reason"] },
+      child: {},
+      bootstrap: {},
+      milestones: {},
+      "milestone-create": { value: ["due"] },
+      "milestone-delete": {},
+      page: { value: ["out", "connector", "apply"] }
+    };
+    USAGE3 = `usage: agentic-sdlc board <verb>
+  list [--status <s>]... [--label <l>] [--search <text>] [--state all]    get <id>
+  create --title <t> --body-file <f> --status <s> [--label <l>]... [--parent <id>] [--milestone <m>]
+  move <id> <status> [--only-from <s>]    set <id> <field> <value> | --clear
+  milestone <id> <name> | --clear
+  label <id> add|remove <label>           assign <id> <user> | --none
+  comment <id> --body-file <f> [--kind <kind> [--ref <value>]]
+  comments <id> [--last <n>] [--kind <kind> [--ref <value>] | --marker <text>] [--author <a>]... [--trusted]
+  hold <id> --kind <trigger> --body-file <f>    holds    release <id>
+  close <id> --reason completed|not_planned    child <parent> <child>
+  milestones   milestone-create <title> [--due <YYYY-MM-DD>]   milestone-delete <title>   (github-issues)
+  bootstrap   (the labels and the heartbeat ticket the binding needs; idempotent)
+  page [--out <dir>] [--apply <dir>] [--connector <name>]   (the owner's board page and its data file, to publish on claude.ai; --apply: do what the page's outbox holds)`;
+    cli7 = async (argv, base) => {
+      const [verb, ...rest] = argv;
+      try {
+        if (!verb || verb === "--help") {
+          console.log(USAGE3);
+          return verb ? 0 : 2;
+        }
+        if (!Object.hasOwn(VERBS2, verb)) throw new Usage(`unknown board verb '${verb}'`);
+        const a = parseStrict("board", verb, rest, VERBS2[verb]);
+        const need2 = (n) => {
+          if (a.pos.length < n) throw new Usage(`board ${verb}: missing argument`);
+        };
+        const req = (k) => a.need(k);
+        const body = () => bodyFile(a);
+        const board = createBoard({ ...base, options: base.binding.board.options });
+        const [id] = a.pos;
+        let out;
+        switch (verb) {
+          case "list": {
+            const state = a.get("state");
+            if (state !== void 0 && state !== "open" && state !== "all") throw new Usage("board list: --state is open or all");
+            out = await board.list({ status: a.all("status"), label: a.get("label"), search: a.get("search"), state });
+            break;
+          }
+          case "get":
+            need2(1);
+            out = await board.get(id);
+            break;
+          case "create":
+            out = await board.create({
+              title: req("title"),
+              body: body(),
+              status: req("status"),
+              labels: a.all("label"),
+              parent: a.get("parent"),
+              milestone: a.get("milestone")
+            });
+            break;
+          case "move":
+            need2(2);
+            out = await board.move(id, a.pos[1], a.get("only-from"));
+            break;
+          case "set":
+            need2(a.has("clear") ? 2 : 3);
+            out = await board.set(id, a.pos[1], a.has("clear") ? null : a.pos[2]);
+            break;
+          case "label":
+            need2(3);
+            if (a.pos[1] !== "add" && a.pos[1] !== "remove") throw new Usage("label: add or remove");
+            if (a.pos[1] === "add" && a.pos[2].toLowerCase() === (base.binding.forge?.approval_label || "approved").toLowerCase()) throw new Error(`board label: '${a.pos[2]}' is forge.approval_label, the owner's approval; only the owner applies it, on the forge`);
+            out = await board.label(id, a.pos[1], a.pos[2]);
+            break;
+          case "assign":
+            need2(a.has("none") ? 1 : 2);
+            out = await board.assign(id, a.has("none") ? null : a.pos[1]);
+            break;
+          case "comment": {
+            need2(1);
+            if (a.has("ref") && !a.has("kind")) throw new Usage("board comment: --ref needs --kind");
+            if (a.get("kind") === "heartbeat") {
+              let f;
+              try {
+                f = JSON.parse(body()).factory;
+              } catch {
+              }
+              if (f !== void 0 && !(typeof f === "string" && /^[0-9a-f]{7,40}$/.test(f))) throw new Usage("board comment: heartbeat factory must be a hex sha (the sha field of vcs head)");
+            }
+            out = await board.comment(id, a.has("kind") ? stampBody(body(), parseWritableKind(a.get("kind")), a.get("ref"), { specMarker: base.binding.spec_marker }) : body());
+            break;
+          }
+          case "hold":
+            need2(1);
+            out = await hold(board, base.binding, id, req("kind"), body());
+            break;
+          case "holds":
+            out = await holds(board, base.binding);
+            break;
+          case "release":
+            need2(1);
+            out = await board.label(id, "remove", base.binding.board.labels.human);
+            break;
+          case "comments": {
+            need2(1);
+            if (a.has("kind") && a.has("marker")) throw new Usage("board comments: --kind and --marker together");
+            if (a.has("ref") && !a.has("kind")) throw new Usage("board comments: --ref needs --kind");
+            const marker = a.has("kind") ? matches(parseKind(a.get("kind")), a.get("ref"), { specMarker: base.binding.spec_marker }) : a.get("marker");
+            out = selectComments(await board.comments(id, { marker }), {
+              owners: ownersFor(base.binding.owners, "board"),
+              authors: a.all("author"),
+              trusted: a.has("trusted"),
+              last: a.get("last") ? Number(a.get("last")) : void 0,
+              marker
+            });
+            break;
+          }
+          case "close": {
+            need2(1);
+            const r = req("reason");
+            if (r !== "completed" && r !== "not_planned") throw new Usage("--reason completed|not_planned");
+            out = await board.close(id, r);
+            break;
+          }
+          case "milestone":
+            need2(a.has("clear") ? 1 : 2);
+            if (a.has("clear") && a.pos.length > 1) throw new Usage("board milestone: a name and --clear together");
+            out = await board.milestone(id, a.has("clear") ? null : a.pos[1]);
+            break;
+          case "child":
+            need2(2);
+            out = await board.child(id, a.pos[1]);
+            break;
+          case "bootstrap":
+            out = await bootstrap(board, base.binding);
+            break;
+          case "milestones":
+          case "milestone-create":
+          case "milestone-delete": {
+            const m = { milestones: board.milestones, "milestone-create": board.milestoneCreate, "milestone-delete": board.milestoneDelete }[verb];
+            if (!m) throw new Error(`board ${verb}: this board has no milestones`);
+            if (verb !== "milestones") need2(1);
+            if (a.has("due") && !/^d{4}-d{2}-d{2}$/.test(a.get("due"))) throw new Usage("board milestone-create: --due is YYYY-MM-DD");
+            out = verb === "milestones" ? await board.milestones() : verb === "milestone-create" ? await board.milestoneCreate(id, a.get("due")) : await board.milestoneDelete(id);
+            break;
+          }
+          case "page": {
+            if (!a.has("out") && !a.has("apply")) throw new Usage("board page: --out <dir> or --apply <dir>");
+            const applied = a.has("apply") ? await applyOutbox(board, resolve4(base.root, a.get("apply"))) : void 0;
+            if (!a.has("out")) {
+              out = applied;
+              break;
+            }
+            const dir = resolve4(base.root, req("out"));
+            let forge;
+            try {
+              forge = createForge({ ...base, options: base.binding.forge.options });
+            } catch {
+            }
+            const p = await boardPage({ board, forge, binding: base.binding, connector: a.get("connector"), template: readFileSync9(join10(packageRoot(), "templates/board/index.html"), "utf8") });
+            mkdirSync3(dir, { recursive: true });
+            writeFileSync3(join10(dir, "index.html"), p.html);
+            writeFileSync3(join10(dir, "board.json"), JSON.stringify(p.data));
+            out = { page: join10(dir, "index.html"), data: join10(dir, "board.json"), title: p.title, capabilities: p.capabilities, ...applied ? { applied } : {} };
+            break;
+          }
+          default:
+            throw new Usage(`unknown board verb '${verb}'`);
+        }
+        console.log(JSON.stringify(out, null, 2));
+        return 0;
+      } catch (e) {
+        console.error(e.message);
+        return e instanceof Usage ? 2 : 1;
+      }
+    };
+  }
+});
+
 // src/pristine.ts
 import { createHash as createHash2 } from "crypto";
-var sha, lfSha;
+import { existsSync as existsSync7, readdirSync as readdirSync6, readFileSync as readFileSync10 } from "fs";
+import { posix } from "path";
+import { join as join11 } from "path";
+function bindWorkflow(name, text, v) {
+  if (name === "agentic-sdlc-delivery.yml")
+    return text.replace(/^(\s+TRUNK: )\S+(?=\s+# set:)/m, `$1${v.trunk}`).replace(/^(\s+RELEASE_PREFIX: )\S+(?=\s+# set:)/m, `$1${v.releasePrefix}`).replace(/^(\s+DELIVERY: )\S+(?=\s+# set:)/m, `$1${v.delivery}`).replace(/(# set: your vcs\.trunk\n\s+branches: )\[[^\]]*\]/, `$1[${v.trunk}]`).replace(/(# set: your staging deploy workflow name[^\n]*\n\s+workflows: )\[[^\]]*\]/, (_, a) => a + JSON.stringify([v.deployFirst, v.deployLast, v.ci]).replaceAll('","', '", "')).replace(/(# set: the deploy\/publish workflow for the first environment[^\n]*\n\s+if \[ "\$RUN_NAME" = )"[^"]*"/, (_, a) => a + JSON.stringify(v.deployFirst)).replace(/(# set: the deploy\/publish workflow for the last environment[^\n]*\n[^\n]*\n\s+if \[ "\$RUN_NAME" = )"[^"]*"/, (_, a) => a + JSON.stringify(v.deployLast)).replace(/(# set: your trunk CI workflow name\n\s+if: >-\n[^\n]*?github\.event\.workflow_run\.name == )'[^']*'/, (_, a) => `${a}'${v.ci.replaceAll("'", "''")}'`);
+  if (name === "agentic-sdlc-verify.yml")
+    return text.replace(/^(\s+run: ).*?(?=\s+# set: the binding's commands\.install)/gm, (_, a) => a + yamlScalar(v.install)).replace(/^(\s+run: ).*?(?=\s+# set: the binding's commands\.verify)/gm, (_, a) => a + yamlScalar(v.verify));
+  return text;
+}
+function renameSkill(rel, text, dir, names) {
+  const swap = (seg) => dir === "to" ? names.has(seg) && seg !== "sdlc" ? COPY_PREFIX + seg : seg : seg.startsWith(COPY_PREFIX) && seg.length > COPY_PREFIX.length ? seg.slice(COPY_PREFIX.length) : seg;
+  const parts = posix.normalize(rel.replaceAll("\\", "/")).split("/");
+  const here = parts[0], moved = swap(here);
+  let out = text.replace(/\]\(([^)\s#]+)((?:#[^)\s]*)?)\)/g, (m, target, anchor) => {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/")) return m;
+    const abs = posix.normalize(posix.join(posix.dirname(parts.join("/")), target));
+    const seg = abs.split("/");
+    if (seg[0] === ".." || seg[0] === ".") return m;
+    const to = [swap(seg[0]), ...seg.slice(1)].join("/");
+    const relTo = posix.relative(posix.dirname([moved, ...parts.slice(1)].join("/")), to);
+    const keepDot = target.startsWith("./") && !relTo.startsWith(".");
+    return `](${keepDot ? "./" : ""}${relTo}${anchor})`;
+  });
+  if (parts.length === 2 && parts[1] === "SKILL.md")
+    out = out.replace(/^(---\r?\n(?:[^\n]*\r?\n)*?name:[ \t]*)\S+/, `$1${moved}`);
+  return out;
+}
+function releasedHash(name, data, rel) {
+  const text = data.toString("utf8").replaceAll("\r\n", "\n");
+  if (name === "agentic-sdlc-delivery.yml" || name === "agentic-sdlc-verify.yml") return sha(bindWorkflow(name, text, DEFAULTS));
+  const m = rel && name.endsWith(".md") ? SKILL_ROOT.exec(rel.replaceAll("\\", "/")) : null;
+  return sha(m ? renameSkill(m[2], text, "from", /* @__PURE__ */ new Set()) : text);
+}
+function knownHashes(pkg) {
+  const f = join11(pkg, "templates", "known-hashes.json");
+  return new Set(existsSync7(f) ? JSON.parse(readFileSync10(f, "utf8")) : []);
+}
+var sha, lfSha, DEFAULTS, yamlScalar, COPY_PREFIX, skillNames, SKILL_ROOT;
 var init_pristine = __esm({
   "src/pristine.ts"() {
     "use strict";
     sha = (data) => createHash2("sha256").update(data).digest("hex");
     lfSha = (data) => sha(data.toString("utf8").replaceAll("\r\n", "\n"));
+    DEFAULTS = { trunk: "main", releasePrefix: "release/", delivery: "release-line", install: "npm ci", verify: "npm test", ci: "CI", deployFirst: "Deploy staging", deployLast: "Deploy production" };
+    yamlScalar = (v) => /^[\w./ -]+$/.test(v) ? v : JSON.stringify(v);
+    COPY_PREFIX = "sdlc-";
+    skillNames = (skillsDir) => new Set(existsSync7(skillsDir) ? readdirSync6(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []);
+    SKILL_ROOT = /^(\.agents\/skills|\.claude\/skills)\/(.+)$/;
   }
 });
 
 // src/install.ts
 var install_exports = {};
 __export(install_exports, {
-  OWNER_TODOS: () => OWNER_TODOS,
   cli: () => cli8,
-  labelNames: () => labelNames,
+  cliPin: () => cliPin,
+  deliveryWorkflow: () => deliveryWorkflow,
+  implementerToken: () => implementerToken,
+  issueFields: () => issueFields,
   missingBindingKeys: () => missingBindingKeys,
   missingKeys: () => missingKeys,
   packageRoot: () => packageRoot,
@@ -10865,12 +11424,23 @@ __export(install_exports, {
   probeFailure: () => probeFailure,
   redact: () => redact2,
   trunkProtection: () => trunkProtection,
-  uninstall: () => uninstall,
+  unpinnedActions: () => unpinnedActions,
   validate: () => validate
 });
 import { execFileSync as execFileSync2 } from "child_process";
-import { existsSync as existsSync7, mkdirSync as mkdirSync4, readFileSync as readFileSync10, readdirSync as readdirSync6, rmSync as rmSync3, rmdirSync, writeFileSync as writeFileSync4 } from "fs";
-import { dirname as dirname5, join as join11 } from "path";
+import { chmodSync, existsSync as existsSync8, mkdirSync as mkdirSync4, readFileSync as readFileSync11, readdirSync as readdirSync7, rmSync as rmSync3, rmdirSync, statSync, writeFileSync as writeFileSync4 } from "fs";
+import { basename, dirname as dirname4, join as join12, resolve as resolve5 } from "path";
+import { fileURLToPath } from "url";
+function packageRoot(env = process.env) {
+  if (env.AGENTIC_SDLC_PACKAGE) return resolve5(env.AGENTIC_SDLC_PACKAGE);
+  let d = dirname4(fileURLToPath(import.meta.url));
+  while (!existsSync8(join12(d, "package.json"))) {
+    const up = dirname4(d);
+    if (up === d) throw new Error("cannot find the agentic-sdlc package root");
+    d = up;
+  }
+  return d;
+}
 function missingBindingKeys(template2, binding) {
   const t = (0, import_yaml5.parse)(template2), b = (0, import_yaml5.parse)(binding);
   const isMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -10880,17 +11450,132 @@ function missingBindingKeys(template2, binding) {
     if (!(k in b)) out.push(k);
     else if (k === "paths") continue;
     else if (isMap(v) && isMap(b[k])) {
-      for (const k2 of Object.keys(v)) if (!(k2 in b[k])) out.push(`${k}.${k2}`);
+      for (const k2 of Object.keys(v)) if (!(k2 in b[k]) && `${k}.${k2}` !== "forge.ci_workflow") out.push(`${k}.${k2}`);
     }
   }
   return out;
 }
 function missingKeys(root) {
   try {
-    return missingBindingKeys(readFileSync10(join11(packageRoot(), "templates/binding.yml"), "utf8"), readFileSync10(join11(root, BINDING_PATH), "utf8"));
+    return missingBindingKeys(readFileSync11(join12(packageRoot(), "templates/binding.yml"), "utf8"), readFileSync11(join12(root, BINDING_PATH), "utf8"));
   } catch {
     return [];
   }
+}
+function registerMcp(pkg, root, force, log) {
+  const want = JSON.parse(readFileSync11(need(pkg, "templates/mcp/claude.json"), "utf8"));
+  const rel = ".mcp.json";
+  const file = join12(root, rel);
+  const cur = existsSync8(file) ? readFileSync11(file, "utf8") : "";
+  const doc = cur.trim() ? parseJson(cur, rel) : {};
+  const had = doc.mcpServers?.["agentic-sdlc"];
+  if (had && !force) {
+    log.push(`kept ${rel}`);
+    return;
+  }
+  doc.mcpServers = { ...doc.mcpServers, ...want.mcpServers };
+  const next2 = JSON.stringify(doc, null, 2) + "\n";
+  mkdirSync4(dirname4(file), { recursive: true });
+  writeFileSync4(file, next2);
+  log.push(`wrote ${rel}`);
+}
+function pinCli(inst, version3, ref, force) {
+  const file = join12(inst.root, CLI_PIN);
+  inst.offered.add(CLI_PIN);
+  let pkgName = CLI_PACKAGE, want = ref ?? `v${version3}`;
+  if (existsSync8(file)) {
+    const raw = readFileSync11(file);
+    const cur = parseJson(raw.toString("utf8"), CLI_PIN);
+    if (typeof cur.package === "string" && cur.package) pkgName = cur.package;
+    if (!ref && !force && isSha(cur.ref)) {
+      inst.counts.kept++;
+      inst.log.push(`kept ${CLI_PIN} (its ref is a commit sha you set; --ref <sha|vX.Y.Z> or --force moves it)`);
+      return;
+    }
+  }
+  const data = JSON.stringify({ package: pkgName, ref: want }, null, 2) + "\n";
+  const had = existsSync8(file);
+  if (had && sha(readFileSync11(file)) === sha(data)) {
+    inst.lock[CLI_PIN] = sha(data);
+    return;
+  }
+  mkdirSync4(dirname4(file), { recursive: true });
+  writeFileSync4(file, data);
+  inst.lock[CLI_PIN] = sha(data);
+  if (had) inst.counts.updated++;
+  else inst.counts.wrote++;
+  inst.log.push(`${had ? "updated" : "wrote"} ${CLI_PIN} (ref ${want})`);
+}
+function ignoreCliCache(root, log) {
+  const file = join12(root, ".agents", ".gitignore");
+  let text = existsSync8(file) ? readFileSync11(file, "utf8") : "";
+  const add = IGNORED.filter((e) => !new RegExp(`^/?${e.slice(0, -1).replace(/\./g, "\\.")}/?\\s*$`, "m").test(text));
+  if (!add.length) return;
+  text += (text && !text.endsWith("\n") ? "\n" : "") + add.map((e) => e + "\n").join("");
+  mkdirSync4(dirname4(file), { recursive: true });
+  writeFileSync4(file, text);
+  log.push(`added ${add.join(", ")} to .agents/.gitignore`);
+}
+function claudeSetup(root, inst, log, noPlugin, upgrade) {
+  let models = {};
+  try {
+    models = (0, import_yaml5.parse)(readFileSync11(join12(root, BINDING_PATH), "utf8"))?.models ?? {};
+  } catch {
+  }
+  for (const tier of TIERS4) {
+    const rel = `.claude/agents/sdlc-${tier}.md`;
+    const model = !models[tier] || /^your-/.test(models[tier]) || String(models[tier]).startsWith(UNRESOLVED) ? "inherit" : models[tier];
+    inst.put(rel, `---
+name: sdlc-${tier}
+description: Runs one agentic-sdlc step whose tier is ${tier}. The sdlc skill hands a step to this agent when the step is at the ${tier} tier.
+model: ${model}
+---
+
+You run one step of the agentic-sdlc process at the ${tier} tier. Your task names the step file to follow
+(\`.agents/skills/sdlc-<skill>/steps/<step>.md\`, or the skill's \`SKILL.md\` for a one-step skill). Read it, follow it to
+its last Done when, and report the result and the evidence. Call the CLI as \`agentic-sdlc <group> <verb>\` (it is \`${LAUNCHER}\`).
+Do not start subagents.
+`);
+  }
+  const file = join12(root, "CLAUDE.md");
+  const cur = existsSync8(file) ? readFileSync11(file, "utf8") : "";
+  if (/^@AGENTS\.md\s*$/m.test(cur)) log.push("kept CLAUDE.md (imports @AGENTS.md)");
+  else if (upgrade) log.push("kept CLAUDE.md: it does not import @AGENTS.md; add the line in a product change");
+  else {
+    writeFileSync4(file, (cur ? cur.replace(/\n*$/, "\n\n") : "") + "@AGENTS.md\n");
+    log.push(cur ? "appended @AGENTS.md to CLAUDE.md" : "wrote CLAUDE.md (@AGENTS.md)");
+  }
+  if (noPlugin) {
+    reviewSandbox(root, inst, log);
+    return;
+  }
+  log.push("install the Claude Code plugin (skills, guard hook, MCP server): /plugin marketplace add dmitriywind/agentic-sdlc, then /plugin install agentic-sdlc@agentic-sdlc");
+  log.push("headless runs load it from the pinned package: claude -p ... --plugin-dir .agents/.cli/<ref>/node_modules/agentic-sdlc (the ref in .agents/cli.json)");
+}
+function reviewSandbox(root, inst, log) {
+  const agent = readFileSync11(need(inst.pkg, "agents/sdlc-reviewer.md"), "utf8").replaceAll("mcp__plugin_agentic-sdlc_agentic-sdlc__", "mcp__agentic-sdlc__").replaceAll("agentic-sdlc:review", `${COPY_PREFIX}review`).replace(/\b([Tt]he) plugin's /g, "$1 ");
+  inst.put(".claude/agents/sdlc-reviewer.md", agent, "agents/sdlc-reviewer.md");
+  const hooksJson = readFileSync11(need(inst.pkg, "hooks/hooks.json"), "utf8");
+  for (const n of new Set([...hooksJson.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/([\w.-]+\.mjs)/g)].map((m) => m[1]))) inst.copy(`hooks/${n}`, `.agents/hooks/${n}`);
+  const want = JSON.parse(hooksJson.replaceAll("${CLAUDE_PLUGIN_ROOT}/hooks/", "${CLAUDE_PROJECT_DIR}/.agents/hooks/"));
+  const rel = ".claude/settings.json", file = join12(root, rel);
+  const had = existsSync8(file);
+  const doc = had ? parseJson(readFileSync11(file, "utf8") || "{}", rel) : {};
+  let added = 0;
+  for (const [event, entries] of Object.entries(want.hooks)) {
+    const cur = (doc.hooks ??= {})[event] ??= [];
+    const has = (e) => cur.some((x) => x?.matcher === e.matcher && JSON.stringify(x.hooks) === JSON.stringify(e.hooks));
+    const add = entries.filter((e) => !has(e));
+    cur.push(...add);
+    added += add.length;
+  }
+  if (!added) {
+    log.push(`kept ${rel} (the guard and session-start hooks are registered)`);
+    return;
+  }
+  mkdirSync4(dirname4(file), { recursive: true });
+  writeFileSync4(file, JSON.stringify(doc, null, 2) + "\n");
+  log.push(`${had ? "updated" : "wrote"} ${rel}: the guard hook (${GUARD}) and the session-start hook`);
 }
 function originRepo(root) {
   try {
@@ -10907,18 +11592,39 @@ function originHead(root) {
     return void 0;
   }
 }
-function init(root, argv, log) {
-  if (argv.length) throw new Error(`init takes no arguments (got '${argv[0]}'); it writes ${BINDING_PATH} and nothing else`);
-  const template2 = join11(packageRoot(), "templates/binding.yml");
-  if (!existsSync7(template2)) throw new Error(`package is missing templates/binding.yml (looked in ${packageRoot()})`);
-  const bindingFile = join11(root, BINDING_PATH);
-  if (existsSync7(bindingFile)) log.push(`kept ${BINDING_PATH}`);
+async function init(root, argv, log) {
+  const f = flagsOf(argv);
+  const forge = "github";
+  const force = f.force === "true";
+  const pkg = packageRoot();
+  const pkgJson = join12(pkg, "package.json");
+  const version3 = existsSync8(pkgJson) ? readJson2(pkgJson).version : "next";
+  if (f.ref !== void 0 && !isSha(f.ref) && !isTag(f.ref)) throw new Error(`--ref must be a 40-hex commit sha or a version tag like v${version3}, got '${f.ref}'`);
+  const skills = need(pkg, "skills");
+  const inst = new Installer(root, pkg, force, log);
+  inst.skills("skills", ".agents/skills", true);
+  const noPlugin = f["no-plugin"] === "true" || f.upgrade === "true" && existsSync8(join12(root, ".claude/skills"));
+  if (noPlugin) inst.skills("skills", ".claude/skills", true);
+  else for (const n of filesUnder(skills)) inst.skip(join12(".claude/skills", inst.installedName(n)));
+  pinCli(inst, version3, f.ref, force);
+  if (inst.copy("templates/bin/agentic-sdlc", LAUNCHER)) chmodSync(join12(root, LAUNCHER), 493);
+  ignoreCliCache(root, log);
+  const upgrade = existsSync8(join12(root, BINDING_PATH));
+  if (noPlugin) registerMcp(pkg, root, force, log);
+  else log.push("MCP server: provided by the agentic-sdlc Claude Code plugin (use --no-plugin to write .mcp.json instead)");
+  const scorers = join12(pkg, "scorers");
+  if (existsSync8(scorers)) {
+    for (const n of filesUnder(scorers)) inst.copy(join12("scorers", n), join12(".agents", "scorers", n));
+  }
+  const bindingFile = join12(root, BINDING_PATH);
+  const hadBinding = existsSync8(bindingFile);
+  if (hadBinding) log.push(`kept ${BINDING_PATH}`);
   else {
-    const doc = (0, import_yaml5.parseDocument)(readFileSync10(template2, "utf8"));
+    const doc = (0, import_yaml5.parseDocument)(readFileSync11(need(pkg, "templates/binding.yml"), "utf8"));
     doc.setIn(["board", "adapter"], "github-issues");
-    doc.setIn(["forge", "adapter"], "github");
+    doc.setIn(["forge", "adapter"], forge);
     doc.setIn(["vcs", "adapter"], "git");
-    const repo = originRepo(root);
+    const repo = forge === "github" ? originRepo(root) : void 0;
     if (repo) {
       doc.setIn(["forge", "options", "repo"], repo);
       doc.setIn(["board", "options", "repo"], repo);
@@ -10930,72 +11636,78 @@ function init(root, argv, log) {
     for (const it of [...paths?.items ?? []]) {
       const k = String(it.key?.value ?? it.key), v = it.value?.toJSON?.() ?? it.value?.value;
       if (["factory", "lane_areas", "no_proof", "importance_doc"].includes(k)) continue;
-      const kept = [v].flat().filter((f) => typeof f === "string" && existsSync7(join11(root, f)));
+      const kept = [v].flat().filter((f2) => typeof f2 === "string" && existsSync8(join12(root, f2)));
       if (!kept.length) paths.delete(k);
       else if (Array.isArray(v) && kept.length < v.length) paths.set(k, kept);
     }
-    mkdirSync4(dirname5(bindingFile), { recursive: true });
+    mkdirSync4(dirname4(bindingFile), { recursive: true });
     writeFileSync4(bindingFile, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
     log.push(`wrote ${BINDING_PATH}`);
   }
-  const missing = missingKeysLine(missingBindingKeys(readFileSync10(template2, "utf8"), readFileSync10(bindingFile, "utf8")));
-  if (missing) log.push(missing);
-  const open = unresolved((0, import_yaml5.parse)(readFileSync10(bindingFile, "utf8")));
-  if (open.length) log.push(`${open.length} binding value${open.length === 1 ? " is" : "s are"} unresolved (${open.map((u) => u.key).join(", ")}); the setup skill resolves them`);
-  log.push("next: in Claude Code, install the plugin (/plugin marketplace add dmitriywind/agentic-sdlc, then /plugin install agentic-sdlc@agentic-sdlc) and run /agentic-sdlc:setup");
-}
-function pruneEmpty(root, rel) {
-  for (let d = dirname5(join11(root, rel)); d.length > root.length && existsSync7(d) && !readdirSync6(d).length; d = dirname5(d)) rmdirSync(d);
-}
-function uninstall(root) {
-  const removed = [], kept = [], edited = [];
-  const lockFile = join11(root, INSTALL_LOCK);
-  const lock = existsSync7(lockFile) ? JSON.parse(readFileSync10(lockFile, "utf8")) : {};
-  for (const [rel, hash] of Object.entries(lock)) {
-    const file = join11(root, rel);
-    if (!existsSync7(file)) continue;
-    if (lfSha(readFileSync10(file)) !== hash) {
-      kept.push(rel);
-      continue;
-    }
-    rmSync3(file);
-    removed.push(rel);
-    pruneEmpty(root, rel);
-  }
-  const rewrite = (rel, next2) => {
-    const file = join11(root, rel);
-    if (!existsSync7(file)) return;
-    const cur = readFileSync10(file, "utf8"), out = next2(cur);
-    if (out === cur) return;
-    if (out.trim()) {
-      writeFileSync4(file, out);
-      edited.push(rel);
-    } else {
-      rmSync3(file);
-      removed.push(rel);
-      pruneEmpty(root, rel);
-    }
+  const gates = join12(pkg, "templates", "gates");
+  const dir = need(pkg, `templates/gates/${forge}`);
+  const bound = (0, import_yaml5.parse)(readFileSync11(bindingFile, "utf8"));
+  const continuous = bound?.product?.delivery === "continuous";
+  const real = (v, d) => typeof v === "string" && v && !v.startsWith(UNRESOLVED) ? v : d;
+  inst.bound = {
+    trunk: real(bound?.vcs?.trunk, DEFAULTS.trunk),
+    releasePrefix: real(bound?.vcs?.release_prefix, DEFAULTS.releasePrefix),
+    delivery: real(bound?.product?.delivery, DEFAULTS.delivery),
+    install: real(bound?.commands?.install, DEFAULTS.install),
+    verify: real(bound?.commands?.verify, DEFAULTS.verify),
+    ci: real(bound?.forge?.ci_workflow, DEFAULTS.ci),
+    deployFirst: real(bound?.forge?.deploy_workflows?.[0], DEFAULTS.deployFirst),
+    deployLast: real(bound?.forge?.deploy_workflows?.at?.(-1), DEFAULTS.deployLast)
   };
-  rewrite("AGENTS.md", (t) => {
-    const s = t.indexOf(START), e = t.indexOf(END);
-    return s >= 0 && e > s ? (t.slice(0, s) + t.slice(e + END.length)).replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n") : t;
-  });
-  rewrite("CLAUDE.md", (t) => t.replace(/^@AGENTS\.md[ \t]*\r?\n?/m, "").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n"));
-  rewrite(".claude/settings.json", (t) => {
-    const doc = JSON.parse(t || "{}");
-    for (const [event, entries] of Object.entries(doc.hooks ?? {})) {
-      const left = entries.filter((x) => !isFactoryHook(x));
-      if (left.length) doc.hooks[event] = left;
-      else delete doc.hooks[event];
+  {
+    const tdir = `templates/gates/${forge}`;
+    for (const n of readdirSync7(dir).filter((n2) => n2.endsWith(".yml"))) {
+      if (continuous && n === "agentic-sdlc-release.yml") inst.skip(join12(".github", "workflows", n));
+      else inst.copy(`${tdir}/${n}`, join12(".github", "workflows", n));
     }
-    if (doc.hooks && !Object.keys(doc.hooks).length) delete doc.hooks;
-    return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + "\n" : "";
-  });
-  if (existsSync7(lockFile)) {
-    rmSync3(lockFile);
-    pruneEmpty(root, INSTALL_LOCK);
+    if (existsSync8(join12(dir, "ISSUE_TEMPLATE", "signal.yml"))) inst.copy(`${tdir}/ISSUE_TEMPLATE/signal.yml`, ".github/ISSUE_TEMPLATE/signal.yml");
+    if (existsSync8(join12(dir, "pull_request_template.md"))) inst.copy(`${tdir}/pull_request_template.md`, ".github/pull_request_template.md");
+    if (existsSync8(join12(dir, "ruleset.trunk.json"))) {
+      const text = readFileSync11(join12(dir, "ruleset.trunk.json"), "utf8");
+      parseJson(text, "ruleset.trunk.json");
+      inst.put(".github/rulesets/trunk.json", text, `${tdir}/ruleset.trunk.json`);
+      log.push("import .github/rulesets/trunk.json in the repo settings (Rules > Rulesets) to protect the trunk");
+      log.push("the ruleset needs no approving review and pins every required check to GitHub Actions (integration_id 15368); a Full-lane CR waits on human-approval until a collaborator approves its head or you apply forge.approval_label to it");
+    }
+    if (continuous && existsSync8(join12(dir, "ruleset.release.json"))) inst.skip(".github/rulesets/release.json");
+    if (!continuous && existsSync8(join12(dir, "ruleset.release.json"))) {
+      inst.copy(`${tdir}/ruleset.release.json`, ".github/rulesets/release.json");
+      log.push("import .github/rulesets/release.json (Rules > Rulesets) and add the release bot (app or role) as a bypass actor; set its include to your vcs.release_prefix");
+    }
   }
-  return { removed, kept, edited };
+  if (existsSync8(join12(gates, "hooks", "pre-push"))) {
+    if (inst.copy("templates/gates/hooks/pre-push", ".agents/hooks/pre-push")) chmodSync(join12(root, ".agents", "hooks", "pre-push"), 493);
+    log.push("enable the hook with: git config core.hooksPath .agents/hooks");
+  }
+  const setup = join12(pkg, "templates", "runner", "setup.sh");
+  if (existsSync8(setup)) inst.copy("templates/runner/setup.sh", ".agents/runner-setup.sh");
+  const prompt2 = join12(pkg, "templates", "runner", "cycle-prompt.md");
+  if (existsSync8(prompt2)) inst.copy("templates/runner/cycle-prompt.md", ".agents/cycle-prompt.md");
+  const agents = join12(root, "AGENTS.md");
+  const cur = existsSync8(agents) ? readFileSync11(agents, "utf8") : "";
+  const s = cur.indexOf(START), e = cur.indexOf(END);
+  const next2 = s >= 0 && e > s ? cur.slice(0, s) + POINTER + cur.slice(e + END.length) : (cur ? cur.replace(/\n*$/, "\n\n") : "") + POINTER + "\n";
+  const agentsChanged = next2 !== cur && !upgrade;
+  if (agentsChanged) {
+    writeFileSync4(agents, next2);
+    log.push("updated AGENTS.md");
+  } else if (next2 !== cur) log.push("kept AGENTS.md: its agentic-sdlc block differs from this release; update it in a product change");
+  claudeSetup(root, inst, log, noPlugin, upgrade);
+  inst.finish();
+  const missing = missingKeysLine(missingBindingKeys(readFileSync11(need(pkg, "templates/binding.yml"), "utf8"), readFileSync11(bindingFile, "utf8")));
+  if (missing) log.push(missing);
+  const open = unresolved((0, import_yaml5.parse)(readFileSync11(bindingFile, "utf8")));
+  if (open.length) log.push(`next: ${open.length} binding value${open.length === 1 ? " is" : "s are"} unresolved (${open.map((u) => u.key).join(", ")}); run the setup skill, or read agentic-sdlc validate --json`);
+  const c = inst.counts;
+  log.push(`install: ${c.wrote} new, ${c.updated} updated, ${c.kept} kept (differ from every released version), ${c.stale} stale${c.removed ? `, ${c.removed} removed` : ""}`);
+  const changed = c.wrote + c.updated + c.removed > 0 || agentsChanged;
+  if (hadBinding && !changed) log.push(c.kept ? `install: nothing to update; ${c.kept} kept (differ from every released version)` : "install: up to date");
+  else if (hadBinding) log.push("upgrade: review the kept files, then run .agents/bin/agentic-sdlc validate and .agents/bin/agentic-sdlc doctor (the first call installs the pinned CLI)");
 }
 function validate(root, warnings = []) {
   const problems = [];
@@ -11006,7 +11718,9 @@ function validate(root, warnings = []) {
   } catch (e) {
     problems.push(e.message);
   }
-  const pack = readSkills(skillsDir());
+  const dir = join12(root, ".agents", "skills");
+  if (!existsSync8(dir)) return [...problems, ".agents/skills is missing"];
+  const pack = readSkills(dir);
   problems.push(...pack.errors.map((m) => `skill ${m}`));
   warnings.push(...pack.warnings.map((m) => `skill ${m}`));
   const targets = scorerTargets(pack);
@@ -11018,14 +11732,15 @@ function validate(root, warnings = []) {
 }
 function trunkProtection(b, ctx) {
   const repo = b.forge.options?.repo;
-  if (!repo) return ["trunk protection: check manually"];
-  const open = `warn: trunk protection: ${b.vcs.trunk} has no enforced ruleset or branch protection, so nothing blocks a merge of a red change (a private repo on GitHub Free cannot enforce one)`;
+  const reminder = "warn: pin each required check to the CI integration that posts it, so no other token can post it";
+  if (!repo) return ["trunk protection: check manually", reminder];
+  const open = `warn: trunk protection: ${b.vcs.trunk} has no enforced ruleset or branch protection, so no gate blocks a merge (a private repo on GitHub Free cannot enforce one)`;
   let rules;
   try {
     rules = JSON.parse(ctx.exec("gh", ["api", `repos/${repo}/rules/branches/${b.vcs.trunk}`]));
   } catch (e) {
     if (/Upgrade to GitHub Pro/.test(e.message)) return [open];
-    return ["trunk protection: check manually (cannot read the trunk rules)"];
+    return ["trunk protection: check manually (cannot read the trunk rules)", reminder];
   }
   if (!rules.length) {
     let classic = false;
@@ -11033,20 +11748,103 @@ function trunkProtection(b, ctx) {
       classic = ctx.exec("gh", ["api", `repos/${repo}/branches/${b.vcs.trunk}`, "--jq", ".protected"]).trim() === "true";
     } catch {
     }
-    return classic ? ["trunk protection: classic branch protection is on; check its required checks manually"] : [open];
+    return classic ? ["trunk protection: classic branch protection is on; check its required checks manually", reminder] : [open];
   }
   const checks = rules.filter((r) => r.type === "required_status_checks").flatMap((r) => r.parameters?.required_status_checks ?? []);
-  return checks.length ? ["ok   trunk protection: required checks block merge"] : ["fail trunk protection: no required status checks"];
+  if (!checks.length) return ["fail trunk protection: no required status checks"];
+  const loose = checks.filter((c) => !c.integration_id).map((c) => c.context);
+  return [
+    "ok   trunk protection: required checks block merge",
+    ...loose.length ? [`warn: required checks not pinned to an app (integration_id): ${loose.join(", ")}; any token with status access can post them`] : []
+  ];
 }
-function labelNames(b) {
-  const l = b.board?.labels ?? {};
-  return [l.signal ?? "signal", l.idea ?? "idea", l.human ?? "needs-you", b.forge?.approval_label || "approved", l.rework ?? "rework", l.release ?? "release"];
+function implementerToken(b, ctx) {
+  const name = b.forge.options?.token_env;
+  const token = name ? ctx.env?.[name] : void 0;
+  let head;
+  try {
+    head = ctx.exec("gh", ["api", "-i", "user"], token ? { env: { ...ctx.env, GH_TOKEN: token } } : {});
+  } catch {
+    return void 0;
+  }
+  const scopes = /^x-oauth-scopes:(.*)$/im.exec(head)?.[1].split(",").map((s) => s.trim()) ?? [];
+  const wide = scopes.filter((s) => s === "repo" || s === "repo:status");
+  return wide.length ? `warn: the implementer token (${name ?? "gh login"}) has scope ${wide.join(", ")}, so code a cycle runs can post commit statuses; use a fine-grained token with Commit statuses: no access, and pin every required check to its app` : void 0;
+}
+function issueFields(b, ctx) {
+  const ids = b.board?.adapter === "github-issues" ? b.board.options?.field_ids : void 0;
+  if (!ids || typeof ids !== "object") return [];
+  if (ctx.env.CLAUDE_CODE_REMOTE === "true") return ["info board field_ids: not checked in a Claude cloud session (orgs/* is not reachable); run doctor where gh reaches the org"];
+  const org = String(b.board.options.repo).split("/")[0];
+  let defs;
+  try {
+    defs = JSON.parse(ctx.exec("gh", ["api", "-H", "X-GitHub-Api-Version: 2026-03-10", `orgs/${org}/issue-fields?per_page=100`]));
+  } catch (e) {
+    return [`fail board field_ids: cannot read orgs/${org}/issue-fields (${e.message.split("\n")[0]})`];
+  }
+  const bad = [];
+  for (const [k, id] of Object.entries(ids)) if (!defs.some((d) => d.id === id)) bad.push(`${k} ${id} is not an issue field of ${org}`);
+  const st = defs.find((d) => d.id === ids.status);
+  const lacks = st ? (b.board.statuses ?? []).filter((s) => !(st.options ?? []).some((o) => o.name === s)) : [];
+  if (lacks.length) bad.push(`the status field '${st.name}' lacks the options ${lacks.join(", ")}`);
+  if (!bad.length) return [`ok   board field_ids: every id is an issue field of ${org}`];
+  const want = {};
+  const named = [["status", ""], ...Object.entries(b.board.fields ?? {})];
+  for (const [k, name] of named) {
+    const d = defs.find((x) => k === "status" ? /^(status|stage)$/i.test(x.name) : x.name.toLowerCase() === name.toLowerCase());
+    if (d) want[k] = d.id;
+  }
+  return [`fail board field_ids: ${bad.join("; ")}; by name the org has field_ids: { ${Object.entries(want).map(([k, v]) => `${k}: ${v}`).join(", ")} }`];
+}
+function deliveryWorkflow(b, root) {
+  const f = join12(root, ".github", "workflows", "agentic-sdlc-delivery.yml");
+  if (!existsSync8(f)) return void 0;
+  const wf = (0, import_yaml5.parse)(readFileSync11(f, "utf8"));
+  const br = wf?.on?.push?.branches ?? [];
+  if (!br.includes(b.vcs.trunk))
+    return `fail delivery workflow: push branches ${br.join(", ")} do not name trunk ${b.vcs.trunk}; edit its 'set:' lines`;
+  const delivery = b.product?.delivery ?? "release-line";
+  const want = [["TRUNK", "vcs.trunk", b.vcs.trunk], ["DELIVERY", "product.delivery", delivery]];
+  if (delivery === "release-line") want.push(["RELEASE_PREFIX", "vcs.release_prefix", b.vcs.release_prefix]);
+  for (const [k, key, v] of want)
+    if (wf?.env?.[k] !== v) return `fail delivery workflow: env.${k} is '${wf?.env?.[k] ?? ""}', not ${key} '${v}'; edit its 'set:' lines`;
+  return `ok   delivery workflow: names trunk ${b.vcs.trunk}`;
+}
+function unpinnedActions(root) {
+  const dir = join12(root, ".github", "workflows");
+  if (!existsSync8(dir)) return void 0;
+  const bad = readdirSync7(dir).filter((n) => /^agentic-sdlc-.*\.ya?ml$/.test(n)).flatMap((n) => [...readFileSync11(join12(dir, n), "utf8").matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map((m) => m[1]).filter((u) => !u.startsWith("./") && !/@[0-9a-f]{40}$/.test(u)).map((u) => `${n}: ${u}`));
+  return bad.length ? `warn workflow actions: not pinned to a commit SHA (${[...new Set(bad)].join(", ")}); a tag can move, so let Dependabot's github-actions ecosystem pin them` : void 0;
+}
+function cliPin(root) {
+  const out = [];
+  const file = join12(root, CLI_PIN);
+  if (!existsSync8(file)) out.push(`fail cli pin: ${CLI_PIN} is missing; run agentic-sdlc init`);
+  else {
+    let pin;
+    try {
+      pin = JSON.parse(readFileSync11(file, "utf8"));
+    } catch (e) {
+      out.push(`fail cli pin: ${CLI_PIN} is not valid JSON (${e.message})`);
+    }
+    if (pin !== void 0 && (!pin || typeof pin !== "object" || Array.isArray(pin))) out.push(`fail cli pin: ${CLI_PIN} is not a JSON object`);
+    else if (pin) {
+      if (typeof pin.package !== "string" || !pin.package) out.push(`fail cli pin: ${CLI_PIN} has no package`);
+      if (isSha(pin.ref)) out.push(`ok   cli pin: ${pin.package} at commit ${String(pin.ref).slice(0, 12)}`);
+      else if (isTag(pin.ref)) out.push(`warn: cli pin: ref ${pin.ref} is a tag, and a tag can move; pin a commit sha (agentic-sdlc init --ref <sha>)`);
+      else out.push(`fail cli pin: ref '${pin.ref ?? ""}' in ${CLI_PIN} is neither a 40-hex commit sha nor a version tag like v1.2.3`);
+    }
+  }
+  const launcher = join12(root, LAUNCHER);
+  if (!existsSync8(launcher)) out.push(`fail cli pin: ${LAUNCHER} is missing; run agentic-sdlc init`);
+  else if (process.platform !== "win32" && !(statSync(launcher).mode & 73)) out.push(`fail cli pin: ${LAUNCHER} is not executable; chmod +x ${LAUNCHER}`);
+  return out;
 }
 function pathWarnings(root, b) {
   const paths = b?.paths ?? {};
-  return Object.entries(paths).filter(([k, v]) => !["factory", "lane_areas", "no_proof"].includes(k) && typeof v === "string" && v && !existsSync7(join11(root, v))).map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
+  return Object.entries(paths).filter(([k, v]) => !["factory", "lane_areas", "no_proof"].includes(k) && typeof v === "string" && v && !existsSync8(join12(root, v))).map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
 }
-var import_yaml5, START, END, INSTALL_LOCK, missingKeysLine, isFactoryHook, envNames, redact2, firstLines, probeFailure, OWNER_TODOS, cli8;
+var import_yaml5, START, END, POINTER, INSTALL_LOCK, TIERS4, INIT_FLAGS, flagsOf, need, parseJson, readJson2, filesUnder, posix2, Installer, missingKeysLine, CLI_PIN, CLI_PACKAGE, LAUNCHER, IGNORED, isSha, isTag, GUARD, envNames, redact2, firstLines, probeFailure, cli8;
 var init_install = __esm({
   "src/install.ts"() {
     "use strict";
@@ -11059,9 +11857,171 @@ var init_install = __esm({
     init_skills();
     START = "<!-- agentic-sdlc:start -->";
     END = "<!-- agentic-sdlc:end -->";
+    POINTER = `${START}
+Work lives on the board named in \`.agents/binding.yml\`. Before any work, invoke the sdlc skill (\`/agentic-sdlc:sdlc\` in Claude Code).
+Never duplicate the process here: the skills own it, the binding owns the project values.
+${END}`;
     INSTALL_LOCK = ".agents/install.lock.json";
+    TIERS4 = ["fast", "balanced", "deep"];
+    INIT_FLAGS = ["ref", "force", "upgrade", "no-plugin"];
+    flagsOf = (argv) => {
+      const f = {};
+      for (let i = 0; i < argv.length; i++) {
+        if (!argv[i].startsWith("--")) throw new Error(`unexpected argument '${argv[i]}'`);
+        const k = argv[i].slice(2);
+        if (!INIT_FLAGS.includes(k)) throw new Error(`unknown flag --${k} (init takes ${INIT_FLAGS.map((n) => "--" + n).join(", ")})`);
+        if (k === "force" || k === "upgrade" || k === "no-plugin") f[k] = "true";
+        else if (i + 1 < argv.length) f[k] = argv[++i];
+        else throw new Error(`--${k} needs a value`);
+      }
+      return f;
+    };
+    need = (pkg, rel) => {
+      const p = join12(pkg, rel);
+      if (!existsSync8(p)) throw new Error(`package is missing ${rel} (looked in ${pkg})`);
+      return p;
+    };
+    parseJson = (text, p) => {
+      try {
+        return JSON.parse(text);
+      } catch (e) {
+        throw new Error(`${p} is not valid JSON (${e.message}); fix it and run init again`);
+      }
+    };
+    readJson2 = (p) => parseJson(readFileSync11(p, "utf8"), basename(p));
+    filesUnder = (dir) => readdirSync7(dir).flatMap((n) => statSync(join12(dir, n)).isDirectory() ? filesUnder(join12(dir, n)).map((f) => join12(n, f)) : [n]);
+    posix2 = (p) => p.replaceAll("\\", "/");
+    Installer = class {
+      lock = {};
+      offered = /* @__PURE__ */ new Set();
+      counts = { wrote: 0, updated: 0, kept: 0, stale: 0, removed: 0 };
+      root;
+      pkg;
+      force;
+      log;
+      known;
+      /** The binding's values for the `# set:` lines of the stock workflows. */
+      bound = DEFAULTS;
+      constructor(root, pkg, force, log) {
+        this.root = root;
+        this.pkg = pkg;
+        this.force = force;
+        this.log = log;
+        this.known = knownHashes(pkg);
+        const file = join12(root, INSTALL_LOCK);
+        if (existsSync8(file)) Object.assign(this.lock, readJson2(file));
+      }
+      /** Install `data` at `rel`. `src` is the package file it comes from (named when a differing file is kept). `quiet` hides wrote/updated lines. Returns false when a differing file is kept. */
+      put(rel, data, src, quiet = false) {
+        rel = posix2(rel);
+        this.offered.add(rel);
+        const to = join12(this.root, rel), want = lfSha(Buffer.from(data));
+        let how = "wrote";
+        if (existsSync8(to)) {
+          const bytes = readFileSync11(to), have = lfSha(bytes);
+          if (have === want) {
+            this.lock[rel] = want;
+            return true;
+          }
+          if (have === this.lock[rel] || this.known.has(releasedHash(basename(rel), bytes, rel))) how = "updated";
+          else if (this.force) how = "overwrote";
+          else {
+            this.counts.kept++;
+            this.log.push(`kept ${rel} (differs from every released version; ${src ? `--force overwrites, see ${join12(this.pkg, src)}` : "--force regenerates it"})`);
+            return false;
+          }
+        }
+        mkdirSync4(dirname4(to), { recursive: true });
+        writeFileSync4(to, data);
+        this.lock[rel] = want;
+        if (how === "wrote") this.counts.wrote++;
+        else this.counts.updated++;
+        if (!quiet) this.log.push(`${how} ${rel}`);
+        return true;
+      }
+      /** Install the package file `src` (relative to the package) at `rel`. */
+      copy(src, rel, quiet = false) {
+        const data = readFileSync11(join12(this.pkg, src));
+        return this.put(rel, posix2(rel).startsWith(".github/workflows/") ? bindWorkflow(basename(rel), data.toString("utf8"), this.bound) : data, src, quiet);
+      }
+      /** Name a file this run does not install (by choice of binding or harness) so it is not reported as stale. */
+      skip(rel) {
+        this.offered.add(posix2(rel));
+      }
+      /**
+       * Copy the skill pack into `dest`. `copied` writes the copied-install names: every skill folder but `sdlc` becomes
+       * `sdlc-<name>` (folder, frontmatter name, links between skills; see renameSkill). The lock holds what was written;
+       * pristine detection reads an installed file back to the package's source form.
+       */
+      skills(src, dest, copied = false) {
+        const before = this.counts.wrote + this.counts.updated;
+        const names = skillNames(join12(this.pkg, src));
+        for (const f of filesUnder(join12(this.pkg, src))) {
+          const from = join12(src, f);
+          if (!copied) {
+            this.copy(from, join12(dest, f), true);
+            continue;
+          }
+          const seg = posix2(f).split("/");
+          const folder = names.has(seg[0]) && seg[0] !== "sdlc" ? COPY_PREFIX + seg[0] : seg[0];
+          const rel = join12(dest, folder, ...seg.slice(1));
+          const data = readFileSync11(join12(this.pkg, from));
+          this.put(rel, f.endsWith(".md") ? renameSkill(posix2(f), data.toString("utf8"), "to", names) : data, from, true);
+        }
+        const n = this.counts.wrote + this.counts.updated - before;
+        this.log.push(`wrote ${dest} (${n} file${n === 1 ? "" : "s"} updated)`);
+      }
+      /** A package skill file's path inside a copied install's skills folder. */
+      installedName(f) {
+        const seg = posix2(f).split("/");
+        return join12(seg[0] !== "sdlc" ? COPY_PREFIX + seg[0] : seg[0], ...seg.slice(1));
+      }
+      /** Is the installed file `rel` an unedited copy of some released version (its lock hash, or a known hash)? */
+      pristine(rel) {
+        const bytes = readFileSync11(join12(this.root, rel));
+        return lfSha(bytes) === this.lock[rel] || this.known.has(releasedHash(basename(rel), bytes, rel));
+      }
+      /**
+       * Files the package no longer ships: an unedited one (its lock hash, or a hash a released version had) is removed, so an
+       * old skill folder does not linger and trigger; an edited one is reported stale and kept. Untracked files in the skill
+       * folders are looked at too (an install from before the lock); one that is not an unedited copy is the project's own.
+       * Then save the lock.
+       */
+      finish() {
+        const skillFiles = [".agents/skills", ".claude/skills"].flatMap((d) => existsSync8(join12(this.root, d)) ? filesUnder(join12(this.root, d)).map((f) => posix2(join12(d, f))) : []);
+        for (const rel of [.../* @__PURE__ */ new Set([...Object.keys(this.lock), ...skillFiles])].sort()) {
+          if (this.offered.has(rel)) continue;
+          if (!existsSync8(join12(this.root, rel))) {
+            delete this.lock[rel];
+            continue;
+          }
+          if (this.pristine(rel)) {
+            rmSync3(join12(this.root, rel));
+            delete this.lock[rel];
+            for (let d = dirname4(join12(this.root, rel)); /[\\/]\.(?:agents|claude)[\\/]skills[\\/]./.test(d.slice(this.root.length)); d = dirname4(d)) {
+              if (readdirSync7(d).length) break;
+              rmdirSync(d);
+            }
+            this.counts.removed++;
+            this.log.push(`removed ${rel}: no longer part of the package`);
+          } else if (rel in this.lock) {
+            this.counts.stale++;
+            this.log.push(`stale ${rel}: no longer part of the package`);
+          }
+        }
+        const file = join12(this.root, INSTALL_LOCK);
+        mkdirSync4(dirname4(file), { recursive: true });
+        writeFileSync4(file, JSON.stringify(Object.fromEntries(Object.entries(this.lock).sort(([a], [b]) => a < b ? -1 : 1)), null, 2) + "\n");
+      }
+    };
     missingKeysLine = (keys) => keys.length ? `info: binding keys in the template that this binding does not set: ${keys.join(", ")}` : void 0;
-    isFactoryHook = (e) => JSON.stringify(e?.hooks ?? []).includes("${CLAUDE_PROJECT_DIR}/.agents/hooks/");
+    CLI_PIN = ".agents/cli.json";
+    CLI_PACKAGE = "github:dmitriywind/agentic-sdlc";
+    LAUNCHER = ".agents/bin/agentic-sdlc";
+    IGNORED = [".cli/", "work/", "!bin/"];
+    isSha = (s) => typeof s === "string" && /^[0-9a-f]{40}$/.test(s);
+    isTag = (s) => typeof s === "string" && /^v\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.+-]+)?$/.test(s);
+    GUARD = ".agents/hooks/guard.mjs";
     envNames = (x, out = []) => {
       if (x && typeof x === "object")
         for (const [k, v] of Object.entries(x)) {
@@ -11079,32 +12039,14 @@ var init_install = __esm({
       return more.length && /^Command failed/.test(head) ? `${head} (${more[0]})` : head ?? "";
     };
     probeFailure = (msg, env, binding) => firstLines(redact2(msg, env, envNames(binding)));
-    OWNER_TODOS = [
-      "install the Claude GitHub App on the repo",
-      "install the agentic-sdlc plugin on claude.ai and create the cloud environment the four tasks run in",
-      "protect the trunk with a ruleset that requires the product CI checks",
-      "make CI skip draft pull requests (optional)",
-      "deploy to the GitHub environments named in product.environments (staging on every merge to the trunk)",
-      "run e2e/smoke tests after the staging deploy",
-      "deploy production when a release/* branch is pushed",
-      "have monitoring open issues labeled signal"
-    ];
     cli8 = async (argv, ctx) => {
       const [verb, ...rest] = argv;
       const out = (s) => console.log(s);
       try {
         if (verb === "init") {
           const log = [];
-          init(ctx.root, rest, log);
+          await init(ctx.root, rest, log);
           log.forEach(out);
-          return 0;
-        }
-        if (verb === "uninstall") {
-          if (rest.length) {
-            console.error("usage: agentic-sdlc uninstall");
-            return 2;
-          }
-          out(JSON.stringify(uninstall(ctx.root), null, 2));
           return 0;
         }
         if (verb === "validate" || verb === "doctor") {
@@ -11140,22 +12082,30 @@ var init_install = __esm({
           if (verb === "validate") return 0;
           const binding = loadBinding(ctx.root);
           const c = { ...ctx, binding };
-          const board = createBoard({ ...c, options: binding.board.options });
           const probes = [
-            ["board.list", () => board.list()],
+            ["board.list", () => createBoard({ ...c, options: binding.board.options }).list()],
             ["forge.list", () => createForge({ ...c, options: binding.forge.options }).list({ checks: true, limit: 1 })],
-            ["vcs.head", () => createVcs({ ...c, options: binding.vcs.options ?? {} }).head()],
-            ...labelNames(binding).map((l) => [`label ${l}`, async () => {
-              if (!board.labels) return board.list({ label: l, state: "all" });
-              if (!(await board.labels()).some((x) => x.toLowerCase() === l.toLowerCase())) throw new Error(`the board has no label '${l}': run board bootstrap`);
-            }]),
-            ["heartbeat ticket", () => board.get(String(binding.heartbeat.ticket))]
+            ["vcs.head", () => createVcs({ ...c, options: binding.vcs.options ?? {} }).head()]
           ];
           let bad = 0;
-          trunkProtection(binding, ctx).forEach((l) => {
+          for (const l of issueFields(binding, ctx)) {
             out(l);
             if (l.startsWith("fail")) bad++;
-          });
+          }
+          trunkProtection(binding, ctx).forEach(out);
+          const it = implementerToken(binding, ctx);
+          if (it) out(it);
+          const dw = deliveryWorkflow(binding, ctx.root);
+          if (dw) {
+            out(dw);
+            if (dw.startsWith("fail")) bad++;
+          }
+          const ua = unpinnedActions(ctx.root);
+          if (ua) out(ua);
+          for (const l of cliPin(ctx.root)) {
+            out(l);
+            if (l.startsWith("fail")) bad++;
+          }
           for (const [name, run] of probes) {
             try {
               await run();
@@ -11165,10 +12115,9 @@ var init_install = __esm({
               out(`fail ${name}: ${probeFailure(e.message, ctx.env, binding)}`);
             }
           }
-          OWNER_TODOS.forEach((t) => out(`todo: ${t}`));
           return bad ? 1 : 0;
         }
-        console.error("usage: agentic-sdlc init | uninstall | validate [--json] | doctor");
+        console.error("usage: agentic-sdlc init [--no-plugin] [--upgrade] [--force] | validate [--json] | doctor");
         return 2;
       } catch (e) {
         console.error(redact2(e.message, ctx.env));
@@ -11187,13 +12136,13 @@ __export(next_exports, {
   readRoutes: () => readRoutes,
   template: () => template
 });
-import { existsSync as existsSync8, readFileSync as readFileSync11 } from "fs";
-import { join as join12 } from "path";
+import { existsSync as existsSync9, readFileSync as readFileSync12 } from "fs";
+import { join as join13 } from "path";
 import { parseArgs as parseArgs4 } from "util";
 function readRoutes(root) {
-  const installed = join12(root, ".agents", "skills", "sdlc", "routes.yml");
-  const file = existsSync8(installed) ? installed : new URL("../skills/sdlc/routes.yml", import.meta.url);
-  return (0, import_yaml6.parse)(readFileSync11(file, "utf8"));
+  const installed = join13(root, ".agents", "skills", "sdlc", "routes.yml");
+  const file = existsSync9(installed) ? installed : new URL("../skills/sdlc/routes.yml", import.meta.url);
+  return (0, import_yaml6.parse)(readFileSync12(file, "utf8"));
 }
 function template(s, b, id = "") {
   if (s === void 0 || s === null) return void 0;
@@ -11464,20 +12413,21 @@ __export(status_exports, {
   liveStatus: () => liveStatus,
   personSteps: () => personSteps
 });
-import { existsSync as existsSync9, readFileSync as readFileSync12 } from "fs";
-import { join as join13 } from "path";
+import { existsSync as existsSync10, readFileSync as readFileSync13 } from "fs";
+import { join as join14 } from "path";
 function personSteps(b, trunkLines) {
   const repo = String(b.forge?.options?.repo ?? b.board?.options?.repo ?? "<owner>/<repo>");
   const out = [
     { step: "Install the Claude GitHub App on the repo", where: `https://github.com/apps/claude/installations/new (pick ${repo} only)`, verified: null },
     {
-      step: "Create the cloud tasks (sdlc-issues, sdlc-prs, sdlc-releases, sdlc-cycle) and their triggers",
-      where: "https://claude.ai/code/routines: the agentic-sdlc plugin on claude.ai, a cloud environment for this repo; /agentic-sdlc:setup creates the tasks with /schedule",
+      step: "Create the cloud routine that runs one cycle",
+      where: "https://claude.ai/code/routines > New routine: this repo; an environment with the setup script of templates/runner/claude-routine.md; model: the binding's models.fast",
+      text: "Prompt: the text of .agents/cycle-prompt.md below its --- line. Triggers: a Schedule (custom cron, at least 1 hour apart, e.g. 7 */2 * * *) and, where the routine offers it, a GitHub event trigger on Issues (opened, labeled) for this repo",
       verified: null
     },
     {
       step: `Protect ${b.vcs?.trunk ?? "the trunk"} with the required checks`,
-      where: `https://github.com/${repo}/settings/rules > New ruleset: require the product's CI checks on ${b.vcs?.trunk ?? "the trunk"}`,
+      where: `https://github.com/${repo}/settings/rules > New ruleset > Import a ruleset: .github/rulesets/trunk.json (once it is merged)`,
       verified: trunkLines.some((l) => l.startsWith("ok   trunk protection")) ? true : trunkLines.some((l) => /^(warn: trunk protection|fail trunk protection)/.test(l)) ? false : null
     },
     b.board?.page ? { step: "Open the board page", where: b.board.page, verified: true } : { step: "For the board page: add the custom connector GitHub on claude.ai, then install its GitHub app on the repo owner", where: "https://claude.ai/customize/connectors (name GitHub, URL https://api.githubcopilot.com/mcp/); https://github.com/apps/claude-github-mcp-connector/installations/new", verified: null }
@@ -11544,8 +12494,8 @@ var init_status = __esm({
         return 2;
       }
       const print = (o) => console.log(JSON.stringify(o, null, 2));
-      if (!existsSync9(join13(ctx.root, BINDING_PATH))) {
-        print({ installed: false, install: "agentic-sdlc init" });
+      if (!existsSync10(join14(ctx.root, BINDING_PATH))) {
+        print({ installed: false, install: "agentic-sdlc init --no-plugin" });
         return 0;
       }
       const { validate: validate2, trunkProtection: trunkProtection2, pathWarnings: pathWarnings2, missingKeys: missingKeys2 } = await Promise.resolve().then(() => (init_install(), install_exports));
@@ -11553,7 +12503,7 @@ var init_status = __esm({
       const problems = validate2(ctx.root, warnings);
       let b;
       try {
-        b = (0, import_yaml7.parse)(readFileSync12(join13(ctx.root, BINDING_PATH), "utf8"));
+        b = (0, import_yaml7.parse)(readFileSync13(join14(ctx.root, BINDING_PATH), "utf8"));
       } catch (e) {
         print({ installed: true, ok: false, problems: [e.message] });
         return 1;
@@ -11591,80 +12541,28 @@ var init_status = __esm({
   }
 });
 
-// src/steward.ts
-var steward_exports = {};
-__export(steward_exports, {
-  cli: () => cli11,
-  steward: () => steward
-});
-async function mergeShas(d, ids) {
-  const out = /* @__PURE__ */ new Map();
-  if (d.forge.closing) for (const id of ids) {
-    const s = (await d.forge.closing(id)).map((c) => c.mergeSha);
-    if (s.length) out.set(id, s);
-  }
-  const rest = ids.filter((id) => !out.has(id));
-  const merged = rest.length ? await d.forge.list({ state: "merged" }) : [];
-  for (const id of rest) out.set(id, merged.filter((c) => c.closes.includes(id)).map((c) => c.mergeSha));
-  return out;
-}
-async function steward(d, env) {
-  const envs = d.binding.product.environments;
-  if (!envs.includes(env)) throw new UsageError(`unknown environment ${env}; one of ${envs.join(", ")}`);
-  const deployments = await d.forge.deployments(env);
-  const out = { env, shipped: [] };
-  const newest = deployments[0];
-  if (newest && ["failure", "error"].includes(newest.state)) {
-    out.signal = (await signal(d, "deploy", `Deploy to ${env} failed at ${newest.sha.slice(0, 12)}`, `Deploy to ${env} failed.
-sha: ${newest.sha}
-url: ${newest.url}`, { env })).id;
-  }
-  const ok = deployments.find((x) => x.state === "success");
-  if (!ok) return out;
-  out.sha = ok.sha;
-  const isAnc = d.isAncestor;
-  if (!isAnc) return out;
-  const opts = shippedOptions(envs);
-  const rank = (s) => opts.indexOf(s || opts[0]);
-  const target = `On ${env}`;
-  const todo = (await d.board.list({ status: ["Done"], state: "all" })).filter((x) => x.status === "Done" && rank(x.fields.shipped) < rank(target));
-  const byId = await mergeShas(d, todo.map((x) => x.id));
-  for (const x of todo) {
-    const anc = (byId.get(x.id) ?? []).map((s) => s ? isAnc(s, ok.sha) : void 0);
-    if (!anc.length || !anc.every((v) => v === true)) continue;
-    if (rank((await d.board.get(x.id)).fields.shipped) >= rank(target)) continue;
-    await d.board.set(x.id, "shipped", target);
-    out.shipped.push(x.id);
-  }
-  return out;
-}
-var cli11;
-var init_steward = __esm({
-  "src/steward.ts"() {
-    "use strict";
-    init_binding();
-    init_util();
-    init_gates();
-    cli11 = (argv, base) => guard(async () => {
-      const a = parseArgs(argv, []);
-      if (!a.pos[0]) throw new UsageError("steward <env> is required");
-      return steward(depsOf(base), a.pos[0]);
-    });
-  }
-});
-
 // src/mcp.ts
 var mcp_exports = {};
 __export(mcp_exports, {
+  GUARDED: () => GUARDED,
   MODERN_VERSIONS: () => MODERN_VERSIONS,
   PROTOCOL_VERSIONS: () => PROTOCOL_VERSIONS,
-  cli: () => cli12,
+  allowList: () => allowList,
+  cli: () => cli11,
   handle: () => handle
 });
-import { mkdtempSync as mkdtempSync3, readFileSync as readFileSync13, rmSync as rmSync4, writeFileSync as writeFileSync5 } from "fs";
+import { mkdtempSync as mkdtempSync3, readFileSync as readFileSync14, rmSync as rmSync4, writeFileSync as writeFileSync5 } from "fs";
 import { tmpdir as tmpdir3 } from "os";
-import { join as join14 } from "path";
+import { join as join15 } from "path";
 import { createInterface } from "readline";
+function allowList(arg) {
+  const out = /* @__PURE__ */ new Set();
+  for (const w of (arg ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    if (!GUARDED[w]) throw new Error(`--allow takes ${Object.keys(GUARDED).join(",")}; not ${w}`);
+    out.add(GUARDED[w]);
+  }
+  return out;
+}
 function badArgument(s, args) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) return "arguments must be an object";
   const a = args;
@@ -11698,8 +12596,8 @@ function capture(fn) {
   queue2 = p;
   return p;
 }
-async function callTool(name, args, ctx) {
-  const s = served().includes(name) ? TOOLS[name] : void 0;
+async function callTool(name, args, ctx, allow) {
+  const s = served(allow).includes(name) ? TOOLS[name] : void 0;
   const fail = (text) => ({ content: [{ type: "text", text }], isError: true });
   if (!s) return fail(`unknown tool '${name}'`);
   if (name === "dispatch" && args.ticket === void 0 && args.cr === void 0 && args.skill !== "learn/improve") return fail("dispatch: ticket or cr required");
@@ -11719,13 +12617,13 @@ async function callTool(name, args, ctx) {
   }
   let dir;
   if (s.body) {
-    dir = mkdtempSync3(join14(tmpdir3(), "agentic-sdlc-mcp-"));
-    writeFileSync5(join14(dir, "body.md"), String(args.body));
-    argv.push("--body-file", join14(dir, "body.md"));
+    dir = mkdtempSync3(join15(tmpdir3(), "agentic-sdlc-mcp-"));
+    writeFileSync5(join15(dir, "body.md"), String(args.body));
+    argv.push("--body-file", join15(dir, "body.md"));
   }
   try {
-    const { cli: cli13 } = await MODULES[s.group]();
-    const r = await capture(() => cli13(argv, ctx));
+    const { cli: cli12 } = await MODULES[s.group]();
+    const r = await capture(() => cli12(argv, ctx));
     if (r.code === 0) {
       let structured;
       try {
@@ -11740,7 +12638,7 @@ async function callTool(name, args, ctx) {
     if (dir) rmSync4(dir, { recursive: true, force: true });
   }
 }
-async function handle(msg, ctx) {
+async function handle(msg, ctx, allow = /* @__PURE__ */ new Set()) {
   const id = msg?.id;
   const ok = (result) => ({ jsonrpc: "2.0", id, result });
   const err = (code, message, data) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message, ...data ? { data } : {} } });
@@ -11748,11 +12646,11 @@ async function handle(msg, ctx) {
   if (id === void 0) return null;
   const toolCall = async () => {
     const name = msg.params?.name;
-    const s = typeof name === "string" && served().includes(name) ? TOOLS[name] : void 0;
+    const s = typeof name === "string" && served(allow).includes(name) ? TOOLS[name] : void 0;
     if (!s) return { e: err(-32602, `unknown tool '${String(name)}'`) };
     const bad = badArgument(s, msg.params?.arguments ?? {});
     if (bad) return { e: err(-32602, `${name}: ${bad}`) };
-    return { r: await callTool(name, msg.params?.arguments ?? {}, ctx) };
+    return { r: await callTool(name, msg.params?.arguments ?? {}, ctx, allow) };
   };
   if (msg.method !== "initialize" && (msg.method === "server/discover" || isModern(msg))) {
     const m = msg.params?._meta;
@@ -11767,7 +12665,7 @@ async function handle(msg, ctx) {
         return done({ supportedVersions: [...MODERN_VERSIONS, ...PROTOCOL_VERSIONS], capabilities: { tools: {} }, ttlMs: 0, cacheScope: "public" });
       case "tools/list":
         if (msg.params?.cursor !== void 0) return err(-32602, "Invalid cursor");
-        return done({ tools: served().map((name) => ({ name, description: TOOLS[name].doc, title: annotations(name).title, inputSchema: schema(TOOLS[name]), annotations: annotations(name) })), ttlMs: 0, cacheScope: "public" });
+        return done({ tools: served(allow).map((name) => ({ name, description: TOOLS[name].doc, title: annotations(name).title, inputSchema: schema(TOOLS[name]), annotations: annotations(name) })), ttlMs: 0, cacheScope: "public" });
       case "tools/call": {
         const { e, r } = await toolCall();
         return e ?? done(r);
@@ -11782,7 +12680,7 @@ async function handle(msg, ctx) {
     case "ping":
       return ok({});
     case "tools/list":
-      return ok({ tools: served().map((name) => ({ name, description: TOOLS[name].doc, title: annotations(name).title, inputSchema: schema(TOOLS[name]), annotations: annotations(name) })) });
+      return ok({ tools: served(allow).map((name) => ({ name, description: TOOLS[name].doc, title: annotations(name).title, inputSchema: schema(TOOLS[name]), annotations: annotations(name) })) });
     case "tools/call": {
       const { e, r } = await toolCall();
       return e ?? ok(r);
@@ -11791,7 +12689,7 @@ async function handle(msg, ctx) {
       return err(-32601, `method not found: ${msg.method}`);
   }
 }
-var MODULES, S, TOOLS, served, PROTOCOL_VERSIONS, MODERN_VERSIONS, META, SERVER_INFO, READ, DESTRUCTIVE, IDEMPOTENT, LOCAL, annotations, schema, wire, queue2, realWrite, version, isModern, cli12;
+var MODULES, S, TOOLS, GUARDED, served, PROTOCOL_VERSIONS, MODERN_VERSIONS, META, SERVER_INFO, READ, DESTRUCTIVE, IDEMPOTENT, LOCAL, annotations, schema, wire, queue2, realWrite, version, isModern, cli11;
 var init_mcp = __esm({
   "src/mcp.ts"() {
     "use strict";
@@ -11800,8 +12698,7 @@ var init_mcp = __esm({
       forge: () => Promise.resolve().then(() => (init_forge(), forge_exports)),
       vcs: () => Promise.resolve().then(() => (init_vcs(), vcs_exports)),
       dispatch: () => Promise.resolve().then(() => (init_dispatch(), dispatch_exports)),
-      ledger: () => Promise.resolve().then(() => (init_ledger(), ledger_exports)),
-      steward: () => Promise.resolve().then(() => (init_steward(), steward_exports))
+      ledger: () => Promise.resolve().then(() => (init_ledger(), ledger_exports))
     };
     S = (group, verb, pos, flags, doc, req = [], body = false) => ({ group, verb, pos, flags, doc, body, req });
     TOOLS = {
@@ -11827,16 +12724,15 @@ var init_mcp = __esm({
       forge_ready: S("forge", "ready", ["n"], {}, "Mark ready for review."),
       forge_draft: S("forge", "draft", ["n"], {}, "Mark as draft."),
       forge_sync: S("forge", "sync", ["n"], {}, "Bring the change request up to date with its target."),
-      forge_label: S("forge", "label", ["n", "op", "label"], {}, "Add or remove a label on a change request (op: add|remove). Refuses to add forge.approval_label: only the owner approves."),
-      forge_release: S("forge", "release", ["version"], { target: "string" }, "Create a GitHub Release: the tag (vcs.tag_prefix + version) is made on the target branch. Returns tag, url, id.", ["target"]),
-      forge_deployments: S("forge", "deployments", [], { env: "string", limit: "integer" }, "GitHub deployments of an environment, newest first, each with its latest status: id, sha, ref, state, createdAt, url.", ["env"]),
+      forge_automerge: S("forge", "automerge", ["n"], {}, "Enable automerge."),
       forge_cut: S("forge", "cut", ["revision", "version"], {}, "Ask the release workflow to cut a release line."),
       forge_approvals: S("forge", "approvals", ["n"], {}, "Reviews of a change request: user, state, sha."),
       forge_comment: S("forge", "comment", ["n"], { kind: "string", ref: "string" }, "Comment on a change request; kind stamps the marker first line (ref is its value).", [], true),
       forge_comments: S("forge", "comments", ["n"], { last: "integer", marker: "string", kind: "string", ref: "string", author: "strings", trusted: "boolean" }, "Read change request comments, newest first; kind (with ref) filters by marker; trusted keeps the binding bots and owners."),
-      forge_verdict: S("forge", "verdict", ["n"], { pass: "boolean", fail: "boolean" }, "Post the review report for the head (body) with its one Verdict line; forge_land reads it. Exactly one of pass or fail.", [], true),
-      forge_land: S("forge", "land", ["n"], { wait: "integer" }, "Squash-merge when the head is ready, every required check is green, a trusted verdict passes and the lane's approval is fresh; waits (minutes, default cycle.land_wait_minutes or 5) only for running checks: merged, waiting or blocked."),
+      forge_verdict: S("forge", "verdict", ["n"], { pass: "boolean", fail: "boolean" }, "Post the review report for the head (body) with its one Verdict line; CI turns it into the review status. Exactly one of pass or fail.", [], true),
+      forge_land: S("forge", "land", ["n"], { wait: "integer" }, "Wait (minutes, default cycle.land_wait_minutes or 5) for the required checks, then arm or perform the merge: merged, armed, waiting or blocked."),
       forge_queue: S("forge", "queue", [], {}, "Every open change request with its one next action: review, rework, land, sync, wait or escalate."),
+      forge_status: S("forge", "status", ["n"], { context: "string", state: "string", description: "string", url: "string" }, "Post a commit status (n is the sha; state: pending|success|failure).", ["context", "state", "description"]),
       forge_runs: S("forge", "runs", [], { ref: "string", failed: "boolean" }, "List CI runs."),
       forge_run: S("forge", "run", ["id"], {}, "One CI run by id."),
       vcs_start: S("vcs", "start", ["name"], {}, "Start a working tree."),
@@ -11848,7 +12744,6 @@ var init_mcp = __esm({
       vcs_tags: S("vcs", "tags", [], { prefix: "string" }, "List tags."),
       vcs_drop: S("vcs", "drop", ["name"], {}, "Remove a tree made by vcs_start."),
       dispatch: S("dispatch", "", ["skill"], { ticket: "string", cr: "string", run: "string", run_model: "string" }, "Start a step (skill or skill/step) on a ticket or, for a factory CR, on cr (neither for learn/improve). Prints the run's key and done line."),
-      steward: S("steward", "", ["env"], {}, "Set Shipped to On <env> on the Done tickets merged at or before the newest successful deployment of the environment; a failed newest deployment files a Signal."),
       ledger_runs: S("ledger", "runs", [], { since: "integer", skill: "string" }, "Runs read from heartbeats."),
       ledger_summary: S("ledger", "summary", [], { since: "integer" }, "Aggregated run measures and the learning trigger."),
       ledger_plan: S("ledger", "plan", [], { run: "string" }, "Scorers, evidence and the hard-fact cap for one run.", ["run"]),
@@ -11856,7 +12751,8 @@ var init_mcp = __esm({
       ledger_hash: S("ledger", "hash", ["skill_dir"], {}, "Hash of a skill folder, for the heartbeat skillHash."),
       ledger_stale: S("ledger", "stale", [], { max_hours: "integer" }, "Fails when the newest heartbeat is older than max_hours.", ["max_hours"])
     };
-    served = () => Object.keys(TOOLS);
+    GUARDED = { status: "forge_status" };
+    served = (allow) => Object.keys(TOOLS).filter((n) => !Object.values(GUARDED).includes(n) || allow.has(n));
     PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
     MODERN_VERSIONS = ["2026-07-28"];
     META = "io.modelcontextprotocol/";
@@ -11874,7 +12770,6 @@ var init_mcp = __esm({
       "forge_comments",
       "forge_runs",
       "forge_run",
-      "forge_deployments",
       "vcs_head",
       "vcs_changed",
       "vcs_base",
@@ -11898,8 +12793,8 @@ var init_mcp = __esm({
       "forge_ready",
       "forge_draft",
       "forge_sync",
-      "forge_label",
-      "steward",
+      "forge_automerge",
+      "forge_status",
       "vcs_push",
       "vcs_drop",
       "ledger_record"
@@ -11924,15 +12819,28 @@ var init_mcp = __esm({
     wire = (k) => "--" + k.replace(/_/g, "-");
     queue2 = Promise.resolve();
     realWrite = process.stdout.write.bind(process.stdout);
-    version = () => JSON.parse(readFileSync13(new URL("../package.json", import.meta.url), "utf8")).version;
+    version = () => JSON.parse(readFileSync14(new URL("../package.json", import.meta.url), "utf8")).version;
     isModern = (msg) => {
       const m = msg.params?._meta;
       return m !== null && typeof m === "object" && (`${META}protocolVersion` in m || `${META}clientCapabilities` in m);
     };
-    cli12 = async (argv, ctx) => {
+    cli11 = async (argv, ctx) => {
       if (argv.includes("--help") || argv.includes("-h")) {
-        console.log("usage: agentic-sdlc mcp\n  JSON-RPC over stdio, one message per line.");
+        console.log(`usage: agentic-sdlc mcp [--allow status]
+  JSON-RPC over stdio, one message per line.
+  --allow: also serve forge_status (a cycle that posts a status).`);
         return 0;
+      }
+      const val = (flag) => {
+        const i = argv.indexOf(flag);
+        return i >= 0 ? argv[i + 1] : void 0;
+      };
+      let allow;
+      try {
+        allow = allowList(val("--allow"));
+      } catch (e) {
+        console.error(e.message);
+        return 2;
       }
       for await (const line of createInterface({ input: process.stdin })) {
         if (!line.trim()) continue;
@@ -11944,7 +12852,7 @@ var init_mcp = __esm({
           continue;
         }
         try {
-          r = await handle(msg, ctx);
+          r = await handle(msg, ctx, allow);
         } catch (e) {
           r = { jsonrpc: "2.0", id: msg?.id ?? null, error: { code: -32603, message: e.message } };
         }
@@ -11956,7 +12864,7 @@ var init_mcp = __esm({
 });
 
 // src/cli.ts
-import { readFileSync as readFileSync14 } from "fs";
+import { readFileSync as readFileSync15 } from "fs";
 async function main(argv, env = process.env) {
   let root = process.cwd();
   const args = [...argv];
@@ -11989,7 +12897,7 @@ ${help()}`);
     return 2;
   }
   const entry = GROUPS[group];
-  const usage = `usage: agentic-sdlc ${group} ${group === "init" ? INIT_FLAGS : entry[1] && group !== "next" ? "<verb> ..." : ""}
+  const usage = `usage: agentic-sdlc ${group} ${group === "init" ? INIT_FLAGS2 : entry[1] && group !== "next" ? "<verb> ..." : ""}
   ${entry[2]}`;
   const isHelp = (a) => a === "--help" || a === "-h";
   if (isHelp(rest[0]) || entry[1] && isHelp(rest[1])) {
@@ -12006,40 +12914,38 @@ ${help()}`);
     Object.defineProperty(ctx, "binding", { enumerable: true, get: () => b ??= loadBinding(root) });
   }
   try {
-    const { cli: cli13 } = await entry[0]();
-    return await cli13(entry[1] ? rest : [group, ...rest], ctx);
+    const { cli: cli12 } = await entry[0]();
+    return await cli12(entry[1] ? rest : [group, ...rest], ctx);
   } catch (e) {
     console.error(e.message);
     return 1;
   }
 }
-var GROUPS, INIT_FLAGS, version2, help;
+var GROUPS, INIT_FLAGS2, version2, help;
 var init_cli = __esm({
   "src/cli.ts"() {
     "use strict";
     init_binding();
     init_exec();
     GROUPS = {
-      init: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "write .agents/binding.yml (nothing else is installed); then run /agentic-sdlc:setup"],
-      uninstall: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "remove what an earlier init installed (files still unedited), keep the binding; prints { removed, kept, edited }"],
+      init: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "copy skills, write the binding and CI gates"],
       validate: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "[--json]: check the binding and skills; --json also lists the unresolved binding values"],
       doctor: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "validate, then probe board, forge and vcs"],
       status: [() => Promise.resolve().then(() => (init_status(), status_exports)), false, "what waits on you (holds, approvals), what the next cycle does, what is broken, the steps only you can take"],
       board: [() => Promise.resolve().then(() => (init_board(), board_exports)), true, "list get create move set label assign milestone comment comments hold holds release close child bootstrap page milestones milestone-create milestone-delete"],
-      forge: [() => Promise.resolve().then(() => (init_forge(), forge_exports)), true, "open view diff list ready draft sync cut label release deployments approvals comment comments verdict land queue runs run whoami"],
+      forge: [() => Promise.resolve().then(() => (init_forge(), forge_exports)), true, "open view diff list ready draft sync automerge cut approvals comment comments verdict land queue status runs run whoami"],
       vcs: [() => Promise.resolve().then(() => (init_vcs(), vcs_exports)), true, "start head changed base push cut tag tags drop checkout-tests"],
       dispatch: [() => Promise.resolve().then(() => (init_dispatch(), dispatch_exports)), true, "dispatch <skill>[/<step>] --ticket <id> | --cr <n> [--run <id>] [--run-model <m>]: start the step"],
-      gate: [() => Promise.resolve().then(() => (init_gates(), gates_exports)), true, "evidence signal"],
-      steward: [() => Promise.resolve().then(() => (init_steward(), steward_exports)), true, "<env>: set Shipped to On <env> on the Done tickets merged at or before the newest successful GitHub deployment; a failed newest one files a Signal"],
+      gate: [() => Promise.resolve().then(() => (init_gates(), gates_exports)), true, "branch-names linkage approval proofs-on-base merged shipped evidence signal-on-red signal skill-regression review provenance"],
       next: [() => Promise.resolve().then(() => (init_next(), next_exports)), true, "[--ticket <id>] [--idle-exit]: the cycle's work in order, from the board, holds, forge queue and ledger"],
       ledger: [() => Promise.resolve().then(() => (init_ledger(), ledger_exports)), true, "runs summary plan record stale hash measures heartbeat: the run ledger from heartbeats"],
       bench: [() => Promise.resolve().then(() => (init_bench(), bench_exports)), true, "build propose run report compare"],
-      mcp: [() => Promise.resolve().then(() => (init_mcp(), mcp_exports)), true, "serve the port verbs as MCP tools over stdio"]
+      mcp: [() => Promise.resolve().then(() => (init_mcp(), mcp_exports)), true, "serve the port verbs as MCP tools over stdio; --allow status"]
     };
-    INIT_FLAGS = "";
+    INIT_FLAGS2 = "[--no-plugin] [--upgrade] [--force]";
     version2 = () => {
       try {
-        return JSON.parse(readFileSync14(new URL("../package.json", import.meta.url), "utf8")).version;
+        return JSON.parse(readFileSync15(new URL("../package.json", import.meta.url), "utf8")).version;
       } catch {
         return "unknown";
       }

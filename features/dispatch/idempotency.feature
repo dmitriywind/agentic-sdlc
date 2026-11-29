@@ -6,15 +6,15 @@ Feature: A dispatch starts one run per key
   line blocks a second start until stall_minutes. A finished run never blocks.
 
   Background:
-    Given the installed skill pack
+    Given the skill pack of the CLI package
     And the local board holds a ticket at Ready as ticket 1 and the heartbeat ticket 2
     And the dedupe window is "10" minutes
 
   Rule: A double fire is skipped
 
     Scenario: The same step on the same ticket inside the window is skipped
-      Given dispatch runs "build --ticket 1"
-      When dispatch runs "build --ticket 1"
+      Given dispatch runs "build/build --ticket 1"
+      When dispatch runs "build/build --ticket 1"
       Then the result "skipped" is "true"
 
   Rule: A finished run never blocks a re-run
@@ -30,17 +30,17 @@ Feature: A dispatch starts one run per key
 
     Scenario: An unfinished run older than the window but inside stall_minutes is not started twice
       Given the binding has "stall_minutes" set to the JSON "60"
-      And dispatch runs "build --ticket 1"
+      And dispatch runs "build/build --ticket 1"
       And the comments of the ticket "1" are 30 minutes old
-      When dispatch runs "build --ticket 1"
+      When dispatch runs "build/build --ticket 1"
       Then the result "skipped" is "true"
       And the result "reason" is "the previous run has not finished"
 
     Scenario: An unfinished run older than stall_minutes is started again
       Given the binding has "stall_minutes" set to the JSON "60"
-      And dispatch runs "build --ticket 1"
+      And dispatch runs "build/build --ticket 1"
       And the comments of the ticket "1" are 90 minutes old
-      When dispatch runs "build --ticket 1"
+      When dispatch runs "build/build --ticket 1"
       Then the result "kind" is "harness"
 
   Rule: A cycle lock dies with its time budget
