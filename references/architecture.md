@@ -122,6 +122,11 @@ Adapters:
   heartbeat ticket and a pull request are off the board. `create` and every label write create missing
   labels; `close` closes the issue with its state reason, so a merged CR with `Closes <id>` closes it and
   the board reads Done. GitHub has no compare-and-swap: `--only-from` reads, then writes. Option `repo`.
+  An issue whose author is not in `owners.*` or `owners.bots` can edit its own body, so its body line is
+  ignored whole: its state comes from the newest `<!-- agentic-sdlc:state {…} -->` comment by a trusted
+  author, which `move` and `set` post for such an issue; with none, status follows the label rule and
+  fields are unset. A CR counts for a ticket (In review, reworks) only when `owners.bots` or a product
+  owner authored it.
 
 ### 3.2 Forge (`agentic-sdlc forge <verb>`): GitHub
 
@@ -199,7 +204,7 @@ agent runs on demand, and the steward. None runs in CI.
 |---|---|
 | `gate signal --source <name> --title <text> [--body <text>] [--env <env>] [--severity <priority>]` | Files a Signal once, keyed by source and title (case and spacing aside): an open Signal with that title and source gets the body as a comment, else a new ticket at Signals with the `signal` label and the fields `source`, and `env` and `priority` when given. `--source` is a lower-case word; `--severity` is one of `priorities`. Text is redacted |
 | `gate evidence --sha <sha>` | Runs `commands.evidence_check` for `<sha>` when `product.evidence` is set (fails when the command is unset); passes when the list is empty |
-| `steward <env>` | Reads `forge deployments --env <env>`. Every Done ticket whose merged CRs are all at or before the newest successful deployment's sha (read from Git ancestry; a VCS that cannot tell ships nothing) gets Shipped `On <env>`; a value further along is never lowered. The merged CRs are listed once per run. A failed newest deployment files a Signal (`source: deploy`, `env: <env>`, title `Deploy to <env> failed at <sha>`), once: a rerun comments on the open one. `<env>` must be in `product.environments` |
+| `steward <env>` | Reads `forge deployments --env <env>`. Every Done ticket whose merged CRs are all at or before the newest successful deployment's sha (read from Git ancestry; a VCS that cannot tell ships nothing) gets Shipped `On <env>`; a value further along is never lowered. The merged CRs are listed once per run. A failed newest deployment files a Signal (`source: deploy`, `env: <env>`, title ending `(deployment <id>)`), once per deployment: it looks for that title over open and closed issues with no label filter, since triage may remove the `signal` label. `<env>` must be in `product.environments` |
 
 `steward <env>` prints `{ env, sha?, shipped: [id], signal?: id }`.
 
@@ -285,7 +290,7 @@ trailer all name a run this way.
 | `review/ready` | fast | Mark the CR ready after a pass verdict, pick the lane, hold for the owner on a lane that needs approval |
 | `steward/pr` | fast | Name the red check of a ready CR in a `note`, then `build/feedback` in the same run |
 | `merge/land` | fast | `forge land`; release a held ticket after a merge |
-| `steward/staging` | fast | `steward <env>` for the first environment, listed only with two or more (a single environment is production); a red post-deploy run files a Signal |
+| `steward/staging` | fast | `steward <first env>`; a red post-deploy run files a Signal |
 | `ship/cut` | fast | Cut a release from a release issue (below) |
 | `steward/production` | fast | `steward <last env>` after a Release is published |
 | `learn/propose` | deep | Open one `idea` issue from the ledger's worst failure cluster |
