@@ -1,94 +1,28 @@
-# Source: src/install.ts "doctor", "trunkProtection", "implementerToken","issueFields", "deliveryWorkflow", "unpinnedActions", "cliPin", "probeFailure"
+# Source: src/install.ts "doctor", "trunkProtection", "labelNames", "OWNER_TODOS", "probeFailure"
 @cli:doctor
-Feature: Doctor checks what the gates rely on
-  `agentic-sdlc doctor` validates, then probes the board, the forge and the vcs and checks the project's setup: that
-  the trunk is protected by checks pinned to CI, that the implementer's token cannot post a commit status, that
-  the runners are safe, that the delivery workflow and the CLI pin match the binding. A line starts with `ok`,
-  `warn` or `fail`; a `fail` makes doctor exit 1.
+Feature: Doctor checks the binding, the connections and the board, and lists the owner's to-dos
+  `agentic-sdlc doctor` validates, then probes the board, the forge and the vcs, checks that the six labels and the
+  heartbeat ticket are readable on the board and that the trunk's ruleset requires status checks, and prints the steps
+  only the owner can take (`todo:` lines). It checks nothing in the product's files: nothing of the factory is installed
+  there. A line starts with `ok`, `warn` or `fail`; a `fail` makes doctor exit 1.
 
-  Rule: The trunk must enforce the required checks, each pinned to the app that posts it
+  Rule: The trunk must enforce status checks
 
     Background:
       Given the binding sets "forge.options.repo" to "o/r"
 
-    Scenario: A required check that is not pinned to an app is warned about
+    Scenario: A ruleset that requires checks blocks a merge
       Given the trunk rules require the checks:
-        | context  | integration_id |
-        | Required | 15368          |
-        | review   |                |
+        | context |
+        | test    |
       When doctor checks the trunk protection
-      Then doctor line 2 matches "not pinned.*: review;"
+      Then doctor line 1 is "ok   trunk protection: required checks block merge"
 
-  Rule: A classic implementer token can post commit statuses
-
-    Background:
-      Given the binding sets "forge.options.token_env" to "IMPL"
-      And the environment variable "IMPL" is "x"
-
-    Scenario: A token with the repo scope warns that code a cycle runs can post commit statuses
-      Given the user read at GitHub answers with the token scopes "read:org, repo, workflow"
-      When doctor checks the implementer token
-      Then doctor line 1 matches "^warn: the implementer token \(IMPL\) has scope repo"
-
-  Rule: github-issues field_ids must name org issue fields, and the status field must hold every board status
-
-    Background:
-      Given the board is github-issues on "acme/shop" with the statuses "Ready, Done" and the field_ids "status=10, size=11"
-
-    Scenario: Every id is an issue field and the status field has every status
-      Given the org "acme" has the issue fields:
-        | id | name   | options    |
-        | 10 | Status | Ready, Done |
-        | 11 | Size   | S, M       |
-      When doctor checks the issue fields
-      Then doctor line 1 is "ok   board field_ids: every id is an issue field of acme"
-
-    Scenario: An id the org does not have fails and the line names the ids to use
-      Given the org "acme" has the issue fields:
-        | id | name   | options    |
-        | 20 | Stage  | Ready, Done |
-        | 21 | Size   | S, M       |
-      When doctor checks the issue fields
-      Then doctor line 1 matches "^fail board field_ids: status 10 is not an issue field of acme; size 11 is not an issue field of acme; by name the org has field_ids: { status: 20, size: 21 }$"
-
-    Scenario: A Claude cloud session cannot read the org and skips the check
-      Given the environment variable "CLAUDE_CODE_REMOTE" is "true"
-      When doctor checks the issue fields
-      Then doctor line 1 matches "^info board field_ids: not checked in a Claude cloud session"
-
-  Rule: The delivery workflow must name the trunk and the delivery of the binding
-
-    Background:
-      Given the binding sets "vcs.trunk" to "main"
-      And the binding sets "vcs.release_prefix" to "release/"
-
-    Scenario: An env.TRUNK that is not vcs.trunk fails
-      Given the delivery workflow pushes on the branches "main" and sets the env:
-        | TRUNK | develop |
-      When doctor checks the delivery workflow
-      Then doctor line 1 matches "^fail delivery workflow: env\.TRUNK"
-
-    Scenario: An env.DELIVERY that is not product.delivery fails
-      Given the delivery workflow pushes on the branches "main" and sets the env:
-        | TRUNK    | main       |
-        | DELIVERY | continuous |
-      And the binding has no "product.delivery"
-      When doctor checks the delivery workflow
-      Then doctor line 1 matches "^fail delivery workflow: env\.DELIVERY"
-
-  Rule: An installed workflow action should be pinned to a commit SHA
-
-    Scenario: An installed workflow whose action is a tag is a warning naming the file and the action
-      Given the project has the file ".github/workflows/agentic-sdlc-cr.yml" holding "jobs:\n  j:\n    steps:\n      - uses: actions/setup-node@v4\n"
-      When doctor checks the workflow actions
-      Then doctor line 1 matches "^warn workflow actions:.*agentic-sdlc-cr\.yml: actions/setup-node@v4"
-
-  Rule: The CLI pin must parse, and the launcher must exist and run
-
-    Scenario: A pin whose ref is not a sha or tag fails doctor
-      Given the project has the file ".agents/cli.json" holding '{"package":"p","ref":"main"}'
-      When doctor checks the CLI pin
-      Then doctor line 1 matches "^fail cli pin: ref 'main'"
+    Scenario: A ruleset with no required check fails
+      Given the trunk rules require the checks:
+        | context |
+      When doctor checks the trunk protection
+      Then doctor line 1 is "fail trunk protection: no required status checks"
 
   Rule: A failed probe says why and shows no secret
 
@@ -109,3 +43,17 @@ Feature: Doctor checks what the gates rely on
       Then the forge was asked for check runs
       And the exit code is 1
       And a line of the output matches "^fail forge\.list:"
+
+  Rule: Doctor prints the owner's to-dos and checks the labels and the heartbeat ticket
+
+    Scenario: The to-dos are listed, and each label and the heartbeat ticket are probed on the board
+      Given an installable package at version "9.9.9"
+      And I run the install command "init"
+      And the installed binding is the shipped template on a local board with the heartbeat ticket "1"
+      And the forge lists one pull request but refuses check data
+      When doctor runs against the fake forge
+      Then a line of the output matches "^todo: install the Claude GitHub App"
+      And a line of the output matches "^todo: protect the trunk"
+      And a line of the output matches "^(ok  |fail) label approved"
+      And a line of the output matches "^(ok  |fail) heartbeat ticket"
+      And no line of the output matches "launcher|cli pin|workflow"

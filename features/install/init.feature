@@ -1,35 +1,48 @@
-# Source: src/install.ts "init", src/pristine.ts "renameSkill", templates/gates/github/ruleset.trunk.json
+# Source: src/install.ts "init"
 @cli:init
-Feature: Init installs the factory
-  `agentic-sdlc init` copies the skill pack, the binding, the CI gates and the runner prompts into a project and
-  points the project's agent file at them. It reads what it can from the project (the git origin, the package
-  version), writes only what the harness needs, and refuses a command line it does not understand before it writes.
+Feature: Init writes the binding and nothing else
+  `agentic-sdlc init` writes `.agents/binding.yml` from the package's template, filled from the git origin. Nothing else
+  is installed in the product: the skills, agents, hooks and MCP server come from the plugin, the CLI reads its own
+  package. It refuses a command line it does not understand before it writes, and says what to run next.
 
   Background:
     Given an installable package at version "9.9.9"
 
-  Rule: Init writes the factory files and a pointer
+  Rule: Init writes the binding and no other file
 
-    Scenario: Init writes the skills, the binding, the gates, the hook and the prompts
+    Scenario: Init writes the binding and points at the setup skill
       When I run the install command "init"
       Then the exit code is 0
-      And the installed file ".agents/skills/sdlc/SKILL.md" exists
-      And the installed file ".github/workflows/gate.yml" exists
-      And the installed file ".agents/cycle-prompt.md" exists
       And the installed file ".agents/binding.yml" sets "board.adapter" to "github-issues"
-      And the installed file ".agents/hooks/pre-push" is executable
-      And the installed file ".agents/bin/agentic-sdlc" is executable
-      And the installed file ".claude/skills" is absent
+      And a line of the output matches "^next: .*/agentic-sdlc:setup"
+      And the installed file ".agents/skills" is absent
+      And the installed file ".agents/scorers" is absent
+      And the installed file ".agents/bin" is absent
+      And the installed file ".agents/cli.json" is absent
+      And the installed file ".agents/install.lock.json" is absent
+      And the installed file ".claude" is absent
+      And the installed file ".mcp.json" is absent
+      And the installed file ".github" is absent
+      And the installed file "AGENTS.md" is absent
+      And the installed file "CLAUDE.md" is absent
 
-    Scenario: Init adds one pointer block to AGENTS.md, keeps the adopter's text, and a second init leaves it as is
+    Scenario: Init leaves the adopter's AGENTS.md, CLAUDE.md and settings as they are
       Given the project has the file "AGENTS.md" holding "# Mine\n"
-      And I run the install command "init"
-      And I note the installed file "AGENTS.md"
+      And the project has the file "CLAUDE.md" holding "# Claude\n"
+      And the project has the file ".claude/settings.json" holding '{"model":"mine"}'
       When I run the install command "init"
-      Then the installed file "AGENTS.md" is as noted
-      And the installed file "AGENTS.md" matches "^# Mine"
-      And the installed file "AGENTS.md" contains "agentic-sdlc:start" exactly 1 times
-      And the installed file "AGENTS.md" contains "/agentic-sdlc:sdlc"
+      Then the installed file "AGENTS.md" holds "# Mine\n"
+      And the installed file "CLAUDE.md" holds "# Claude\n"
+      And the installed file ".claude/settings.json" holds '{"model":"mine"}'
+
+  Rule: An existing binding is never overwritten
+
+    Scenario: A second init keeps the binding
+      Given the project has the file ".agents/binding.yml" holding "version: 2\nmine: true\n"
+      When I run the install command "init"
+      Then the exit code is 0
+      And the installed file ".agents/binding.yml" holds "version: 2\nmine: true\n"
+      And the output has the line "kept .agents/binding.yml"
 
   Rule: Init refuses what it does not support, before it writes anything
 
@@ -41,72 +54,15 @@ Feature: Init installs the factory
       Examples:
         | args             |
         | --ref main       |
+        | --force          |
+        | --upgrade        |
+        | --no-plugin      |
         | --harness claude |
-        | --profile organization |
-
-  Rule: The trunk ruleset starts with one identity: no approving review, and every check pinned to Actions
-
-    Scenario: The shipped ruleset asks for no approving review and pins every check to Actions
-      When I run the install command "init"
-      Then the exit code is 0
-      And the installed file ".github/rulesets/trunk.json" sets "rules.type=pull_request.parameters.required_approving_review_count" to "0"
-      And every value at "rules.type=required_status_checks.parameters.required_status_checks.*.integration_id" in the installed file ".github/rulesets/trunk.json" is "15368"
-
-  Rule: Init for Claude Code writes tier subagents and one import of AGENTS.md
-
-    Scenario: A subagent per tier takes its model from the binding
-      When I run the install command "init"
-      Then the installed file ".claude/agents/sdlc-fast.md" matches "^model: claude-haiku-4-5$"
-
-    Scenario: Without the plugin, init writes the reviewer agent and registers the guard hook, keeping the adopter's settings
-      Given the project has the file ".claude/settings.json" holding '{"model":"mine","hooks":{"PostToolUse":[{"matcher":"Edit","hooks":[]}]}}'
-      When I run the install command "init --no-plugin"
-      Then the installed file ".claude/agents/sdlc-reviewer.md" matches "^tools: .*mcp__agentic-sdlc__\*$"
-      And the installed file ".claude/agents/sdlc-reviewer.md" matches "^disallowedTools: Edit, Write"
-      And the installed file ".agents/hooks/guard.mjs" exists
-      And the installed file ".claude/settings.json" sets "model" to "mine"
-      And the installed file ".claude/settings.json" sets "hooks.PostToolUse.matcher=Edit.matcher" to "Edit"
-      And the installed file ".claude/settings.json" sets "hooks.PreToolUse.matcher=Bash.hooks.type=command.command" to 'node "${CLAUDE_PROJECT_DIR}/.agents/hooks/guard.mjs"'
 
   Rule: Init reads the project
 
     Scenario: Init reads the repo from a GitHub origin
       Given the project is a git repository with the origin "https://github.com/acme/shop.git"
-      When I run the install command "init --no-plugin"
+      When I run the install command "init"
       Then the installed file ".agents/binding.yml" sets "board.options.repo" to "acme/shop"
       And the installed file ".agents/binding.yml" sets "forge.options.repo" to "acme/shop"
-
-  Rule: Init installs the release line files that the binding's delivery needs
-
-    Scenario Outline: The release-lines ruleset and workflow follow the binding's delivery
-      Given the package file "templates/gates/github/ruleset.release.json" holds "{}"
-      And the package file "templates/gates/github/agentic-sdlc-release.yml" holds "on: workflow_dispatch\n"
-      And the project has the file ".agents/binding.yml" holding "version: 2\nboard: { adapter: github }\nforge: { adapter: github }\nvcs: { adapter: git }\nproduct: { delivery: <delivery> }\n"
-      When I run the install command "init"
-      Then the installed file ".github/rulesets/release.json" <state>
-      And the installed file ".github/workflows/agentic-sdlc-release.yml" <state>
-
-      Examples:
-        | delivery     | state   |
-        | release-line | exists  |
-        | continuous   | is absent |
-
-  Rule: Init writes the binding's commands into the verify workflow
-
-    Scenario: The verify workflow runs the commands of the binding
-      Given the package ships the stock file "templates/gates/github/agentic-sdlc-verify.yml"
-      And the project has the file ".agents/binding.yml" holding "version: 2\nboard: { adapter: github }\nforge: { adapter: github }\nvcs: { adapter: git, trunk: main }\ncommands: { install: pnpm i --frozen-lockfile, verify: \"pnpm test: all\" }\n"
-      When I run the install command "init"
-      Then the installed file ".github/workflows/agentic-sdlc-verify.yml" matches "run: pnpm i --frozen-lockfile +# set: the binding's commands\.install$"
-      And the installed file ".github/workflows/agentic-sdlc-verify.yml" matches "run: \"pnpm test: all\" +# set: the binding's commands\.verify$"
-
-  Rule: A copied install names its skills sdlc-<name>
-
-    Scenario: The skill folders, names and links follow sdlc-<name>, and the loader reads the pack
-      When I run the install command "init"
-      Then the installed folder ".agents/skills" holds exactly "sdlc, sdlc-build, sdlc-escalate, sdlc-learn, sdlc-plan, sdlc-review, sdlc-ship"
-      And the installed file ".agents/skills/sdlc-plan/SKILL.md" matches "^name: sdlc-plan$"
-      And the installed file ".agents/skills/sdlc-plan/SKILL.md" contains "(../sdlc/references/contract.md)"
-      And the installed file ".agents/skills/sdlc-plan/steps/shape.md" contains "(../../sdlc-escalate/SKILL.md)"
-      And the installed skill pack has no skill problems
-      And the skill regression gate finds no errors

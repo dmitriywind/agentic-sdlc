@@ -8,10 +8,10 @@ Feature: Validate checks the installed skills and the binding
     Given an installable package at version "9.9.9"
     And I run the install command "init"
 
-  Rule: Each installed skill is checked
+  Rule: Each skill of the package is checked, whatever the product holds
 
     Scenario: A skill with no tier and no steps is a problem
-      Given the project has the file ".agents/skills/none/SKILL.md" holding "---\nname: none\ndescription: d\n---\n"
+      Given the package file "skills/none/SKILL.md" holds "---\nname: none\ndescription: d\n---\n"
       When I run the install command "validate"
       Then a line of the output matches "^problem: skill none: .*metadata\.tier or metadata\.steps"
       And the exit code is 1
