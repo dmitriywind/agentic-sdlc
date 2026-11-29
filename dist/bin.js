@@ -7471,7 +7471,7 @@ function validateBinding(b) {
   }
   const pr = x.product;
   if (pr) {
-    if (!Array.isArray(pr.environments) || !pr.environments.length) p.push("product.environments must be a non-empty list");
+    if (!Array.isArray(pr.environments) || pr.environments.length < 2) p.push("product.environments must list at least two environments (a staging-like first, production last); add a staging environment: the release rule needs every Done ticket On <first> before a release");
     const ev = (pr.evidence ?? []).filter((k) => !EVIDENCE.includes(k));
     if (ev.length) p.push(`product.evidence has unknown kinds: ${ev.join(", ")} (known: ${EVIDENCE.join(", ")})`);
     if (pr.slo !== void 0) {
@@ -7532,7 +7532,7 @@ function bindingWarnings(b) {
     for (const l of r.bots) if (r.product.some((q) => q.toLowerCase() === l.toLowerCase())) w.push(`owners.bots lists '${l}' (${side}), which is also a product owner: solo identity: an approval label cannot be told from the agent's; the guard hook is the only check`);
   }
   const hb = String(x?.heartbeat?.ticket ?? "");
-  if (["github-issues", "local"].includes(x?.board?.adapter) && hb && !/^\d+$/.test(hb) && hintOf(hb) === void 0) w.push(`heartbeat.ticket '${hb}' is not an issue number; the ${x.board.adapter} board addresses tickets by number`);
+  if (x?.board?.adapter === "github-issues" && hb && !/^\d+$/.test(hb) && hintOf(hb) === void 0) w.push(`heartbeat.ticket '${hb}' is not an issue number; the ${x.board.adapter} board addresses tickets by number`);
   for (const [k, v] of REMOVED) if (v(x) !== void 0) w.push(`${k} was removed; delete it`);
   if ((x?.product?.evidence ?? []).length && !x?.commands?.evidence_check) w.push("product.evidence is set but commands.evidence_check is unset: no release can show its evidence");
   const size = x?.learning?.bench_size, min = x?.learning?.bench_min_cases ?? 20;
@@ -7553,15 +7553,13 @@ var init_binding = __esm({
     init_ports();
     BINDING_PATH = ".agents/binding.yml";
     ADAPTERS = {
-      board: ["github-issues", "local"],
-      // local: the test fixture (src/board/local.ts), not offered to users
+      board: ["github-issues"],
       forge: ["github"],
       vcs: ["git"]
     };
     OPTIONS = {
       board: {
-        "github-issues": [["repo"], []],
-        local: [[], []]
+        "github-issues": [["repo"], []]
       },
       forge: {
         github: [[], ["repo", "token_env"]]
@@ -7853,6 +7851,11 @@ function matches(kind, ref, ctx = {}) {
   if (d.style === "heading") return r ? `${d.open(ctx)}: ${r}` : d.open(ctx);
   return d.open(ctx);
 }
+function refusePlainMarker(body, ctx = {}) {
+  const k = KINDS.find((x) => isMarked(body.trimStart(), x, void 0, ctx));
+  if (k) throw new UsageError(`a plain comment cannot open with the '${k}' marker: post it with --kind ${k}${VERB_ONLY[k] ? ` (only ${VERB_ONLY[k]} writes it)` : ""}, or change the first line`);
+  return body;
+}
 function stampBody(body, kind, ref, ctx = {}) {
   const line = stamp(kind, ref, ctx);
   const rest = firstLine(body).trim() === line ? body.split("\n").slice(1).join("\n") : body;
@@ -7877,7 +7880,7 @@ var init_comments = __esm({
   "src/comments.ts"() {
     "use strict";
     init_util();
-    KINDS = ["spec", "verdict", "note", "verify", "manual-check", "ask", "heartbeat", "scores", "dispatch", "done"];
+    KINDS = ["spec", "verdict", "note", "verify", "manual-check", "ask", "heartbeat", "scores", "dispatch", "done", "approve"];
     html = (name, ref) => ({ ref, style: "html", open: () => `<!-- ${name}` });
     REGISTRY = {
       spec: { ref: "none", style: "text", open: (c) => c.specMarker ?? "spec.md" },
@@ -7893,17 +7896,19 @@ var init_comments = __esm({
       scores: html("scores", "none"),
       dispatch: html("agentic-sdlc:dispatch", "required"),
       // ref: the run key
-      done: html("agentic-sdlc:done", "required")
+      done: html("agentic-sdlc:done", "required"),
       // ref: the run key
+      approve: html("approve", "required")
+      // ref: the CR head sha the owner approved; posted by the board page as the owner
     };
     isKind = (k) => KINDS.includes(k);
-    VERB_ONLY = { verdict: "forge verdict", dispatch: "dispatch", scores: "ledger record" };
+    VERB_ONLY = { verdict: "forge verdict", dispatch: "dispatch", scores: "ledger record", approve: "the owner on the board page" };
     oneLine = (ref) => {
       if (ref !== void 0 && (!ref.trim() || /[\r\n]/.test(ref))) throw new UsageError("--ref must be one non-empty line");
       return ref?.trim();
     };
     firstLine = (body) => body.split("\n")[0];
-    isMarked = (body, kind, ref, ctx = {}) => firstLine(body).includes(matches(kind, ref, ctx));
+    isMarked = (body, kind, ref, ctx = {}) => firstLine(body).startsWith(matches(kind, ref, ctx));
     isFactoryComment = (body, ctx = {}) => KINDS.some((k) => isMarked(body, k, void 0, ctx));
     VERDICT_LINE = /^Verdict:[ \t]*(PASS|REMEDIATION REQUIRED)[ \t]*$/gm;
   }
@@ -7938,8 +7943,16 @@ function createGithubIssuesBoard(ctx) {
     return s && !done.includes(s) ? s : void 0;
   };
   const statusOf = (i) => i.state === "closed" ? i.state_reason === "not_planned" ? "Cancelled" : "Done" : openStatus(i) ?? (has(i, signalLabel) ? "Signals" : has(i, ideaLabel) ? "Ideas" : "Backlog");
+  const o = ownersFor(ctx.binding?.owners, "board");
+  const trusted = new Set([...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance, ...o.bots].map((x) => x.toLowerCase()));
+  const parseTrusted = (i) => {
+    const st = parseState(i.body);
+    if (!st || trusted.has(String(i.user?.login ?? "").toLowerCase())) return st;
+    const { size: _size, ...rest } = st;
+    return { ...rest, lane: "Full" };
+  };
   const toItem = (i, withBody = true) => {
-    const st = parseState(i.body) ?? {}, status = statusOf(i);
+    const st = parseTrusted(i) ?? {}, status = statusOf(i);
     const fields = {};
     for (const f of LOGICAL) if (st[f] !== void 0) fields[f] = String(st[f]);
     const since = i.state === "closed" ? i.closed_at : st.since;
@@ -8003,27 +8016,34 @@ function createGithubIssuesBoard(ctx) {
     return m.number;
   };
   const migrate = async () => {
-    const ids = [];
+    if (![...known].some((l) => l.startsWith("status:"))) return [];
+    const ids = [], bindingKnows = KNOWN(ctx.binding);
     for (const i of (await all("issues?state=all")).filter((x) => !x.pull_request)) {
       const patch = {}, st = parseState(i.body) ?? {}, keep = [];
       let changed = false, signal2 = false;
       for (const l of names(i)) {
         const [k, ...v] = l.split(":"), val = v.join(":"), key = k.toLowerCase();
         const to = Object.hasOwn(OLD, key) ? OLD[key] : void 0;
-        if (v.length && val && to && !(to === "status" && i.state === "closed")) {
-          if (st[to] === void 0) patch[to] = val;
+        const value = v.length && to ? bindingKnows[to]?.find((x) => x.toLowerCase() === val.toLowerCase()) : void 0;
+        if (to && value !== void 0 && !(to === "status" && i.state === "closed")) {
+          if (st[to] === void 0) patch[to] = value;
           if (key === "signal") signal2 = true;
           changed = true;
-        } else if (v.length && val && to) changed = true;
-        else if (!v.length && ["bug", "feature"].includes(key)) {
-          if (st.kind === void 0) patch.kind = key;
-          changed = true;
-        } else keep.push(l);
+        } else if (to && value !== void 0) changed = true;
+        else {
+          if (!v.length && ["bug", "feature"].includes(key) && st.kind === void 0 && patch.kind === void 0) {
+            patch.kind = key;
+            changed = true;
+          }
+          keep.push(l);
+        }
       }
       if (!changed) continue;
-      if (st.since === void 0) patch.since = (/* @__PURE__ */ new Date()).toISOString();
       if (signal2 && !keep.some((l) => l.toLowerCase() === signalLabel)) keep.push(lab?.signal ?? "signal");
-      await store(i, patch, { labels: keep });
+      if (Object.keys(patch).length) {
+        if (st.since === void 0) patch.since = (/* @__PURE__ */ new Date()).toISOString();
+        await store(i, patch, { labels: keep });
+      } else await api("PATCH", `issues/${i.number}`, { labels: keep });
       ids.push(String(i.number));
     }
     return ids;
@@ -8051,8 +8071,8 @@ function createGithubIssuesBoard(ctx) {
       return toMilestone(m);
     },
     async list(q = {}) {
-      const words2 = (q.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      return (await all(`issues?state=${q.state === "all" ? "all" : "open"}`)).filter((i) => boarded(i) || q.label?.toLowerCase() === releaseLabel && has(i, releaseLabel) && !i.pull_request && !heartbeat(i)).filter((i) => words2.every((w) => `${i.title}
+      const words = (q.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+      return (await all(`issues?state=${q.state === "all" ? "all" : "open"}`)).filter((i) => boarded(i) || q.label?.toLowerCase() === releaseLabel && has(i, releaseLabel) && !i.pull_request && !heartbeat(i)).filter((i) => words.every((w) => `${i.title}
 ${stripState(i.body)}`.toLowerCase().includes(w))).map((i) => toItem(i, false)).filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));
     },
     get,
@@ -8116,14 +8136,24 @@ ${stripState(i.body)}`.toLowerCase().includes(w))).map((i) => toItem(i, false)).
     }
   };
 }
-var LOGICAL, PAGE, OLD, HEARTBEAT, STATE, parseState, stripState, withState;
+var LOGICAL, PAGE, KNOWN, OLD, HEARTBEAT, STATE, parseState, stripState, withState;
 var init_github_issues = __esm({
   "src/board/github-issues.ts"() {
     "use strict";
     init_ports();
+    init_binding();
     init_exec();
     LOGICAL = ["size", "priority", "lane", "shipped", "release_version", "kind", "source", "env"];
     PAGE = 100;
+    KNOWN = (b) => ({
+      status: b?.board?.statuses ?? [],
+      size: b?.sizes ?? [],
+      priority: b?.priorities ?? [],
+      lane: ["Fast", "Full"],
+      shipped: shippedOptions(b?.product?.environments ?? []),
+      source: b?.board?.signal_streams ?? [],
+      env: b?.product?.environments ?? []
+    });
     OLD = { status: "status", size: "size", priority: "priority", lane: "lane", shipped: "shipped", release_version: "release_version", signal: "source", env: "env" };
     HEARTBEAT = { title: "agentic-sdlc heartbeat", body: "agentic-sdlc heartbeat comments. Not a ticket." };
     STATE = /\n*<!-- agentic-sdlc:state (\{.*?\}) -->[ \t]*/g;
@@ -8142,149 +8172,16 @@ var init_github_issues = __esm({
   }
 });
 
-// src/board/local.ts
-import { existsSync, mkdirSync, readFileSync as readFileSync3, writeFileSync } from "fs";
-import { dirname, join as join2 } from "path";
-function createLocalBoard(ctx) {
-  const file = join2(ctx.root, ".agents", "board.json");
-  const load = () => existsSync(file) ? JSON.parse(readFileSync3(file, "utf8")) : { items: [], comments: {} };
-  const save = (db) => {
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(db, null, 2));
-  };
-  const now = () => (/* @__PURE__ */ new Date()).toISOString();
-  const find = (db, id) => {
-    const it = db.items.find((i) => i.id === id);
-    if (!it) throw new Error(`no item ${id}`);
-    return it;
-  };
-  const edit = async (id, fn) => {
-    const db = load();
-    const it = find(db, id);
-    fn(it, db);
-    it.updatedAt = now();
-    save(db);
-    return it;
-  };
-  const setStatus = (it, s) => {
-    it.status = s;
-    it.statusChangedAt = now();
-  };
-  return {
-    async list(q = {}) {
-      return load().items.filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)) && words(q.search).every((w) => `${i.title} ${i.body ?? ""}`.toLowerCase().includes(w)));
-    },
-    async get(id) {
-      return find(load(), id);
-    },
-    async create(t) {
-      const db = load();
-      const id = String(Math.max(0, ...db.items.map((i) => Number(i.id))) + 1);
-      const at = now();
-      const it = {
-        id,
-        title: t.title,
-        body: t.body,
-        url: `local:${id}`,
-        status: t.status,
-        labels: t.labels ?? [],
-        fields: {},
-        milestone: t.milestone,
-        parent: t.parent,
-        children: [],
-        assignees: [],
-        createdAt: at,
-        updatedAt: at,
-        statusChangedAt: at
-      };
-      db.items.push(it);
-      if (t.parent) find(db, t.parent).children.push(id);
-      save(db);
-      return it;
-    },
-    move(id, status, onlyFrom) {
-      return edit(id, (it) => {
-        if (onlyFrom && it.status !== onlyFrom) throw new MovedError(id, onlyFrom, it.status);
-        setStatus(it, status);
-      });
-    },
-    set(id, field, value) {
-      return edit(id, (it) => {
-        if (value === null) delete it.fields[field];
-        else it.fields[field] = value;
-      });
-    },
-    label(id, op, label) {
-      return edit(id, (it) => {
-        it.labels = it.labels.filter((l) => l !== label);
-        if (op === "add") it.labels.push(label);
-      });
-    },
-    assign(id, user) {
-      return edit(id, (it) => {
-        it.assignees = user ? [user] : [];
-      });
-    },
-    milestone(id, name) {
-      return edit(id, (it) => {
-        if (name === null) delete it.milestone;
-        else it.milestone = name;
-      });
-    },
-    async comment(id, body) {
-      const db = load();
-      find(db, id);
-      const list = db.comments[id] ??= [];
-      const c = { id: String(list.length + 1), author: "local", createdAt: now(), body, url: `local:${id}#${list.length + 1}` };
-      list.push(c);
-      save(db);
-      return { id: c.id, url: c.url };
-    },
-    async comments(id, q = {}) {
-      let list = [...load().comments[id] ?? []].reverse();
-      if (q.marker) list = list.filter((c) => c.body.split("\n")[0].includes(q.marker));
-      return q.last ? list.slice(0, q.last) : list;
-    },
-    close(id, reason) {
-      return edit(id, (it) => setStatus(it, reason === "completed" ? "Done" : "Cancelled"));
-    },
-    async labels() {
-      return [...new Set(load().items.flatMap((i) => i.labels))];
-    },
-    async bootstrap(_labels, hb) {
-      if (!hb) return { created: [] };
-      const had = load().items.find((i) => i.title === hb.title && i.status === "Cancelled");
-      if (had) return { created: [], heartbeat: { id: had.id, created: false } };
-      return { created: [], heartbeat: { id: (await this.create({ title: hb.title, body: hb.body, status: "Cancelled" })).id, created: true } };
-    },
-    child(parent, child) {
-      return edit(parent, (p, db) => {
-        const c = find(db, child);
-        c.parent = parent;
-        if (!p.children.includes(child)) p.children.push(child);
-      });
-    }
-  };
-}
-var words;
-var init_local = __esm({
-  "src/board/local.ts"() {
-    "use strict";
-    init_ports();
-    words = (s = "") => s.toLowerCase().split(/\s+/).filter(Boolean);
-  }
-});
-
 // src/skills.ts
 import { createHash } from "crypto";
-import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync4 } from "fs";
-import { dirname as dirname2, join as join3, relative, resolve } from "path";
+import { existsSync, readdirSync, readFileSync as readFileSync3 } from "fs";
+import { dirname, join as join2, relative, resolve } from "path";
 import { fileURLToPath } from "url";
 function packageRoot(env = process.env) {
   if (env.AGENTIC_SDLC_PACKAGE) return resolve(env.AGENTIC_SDLC_PACKAGE);
-  let d = dirname2(fileURLToPath(import.meta.url));
-  while (!existsSync2(join3(d, "package.json"))) {
-    const up = dirname2(d);
+  let d = dirname(fileURLToPath(import.meta.url));
+  while (!existsSync(join2(d, "package.json"))) {
+    const up = dirname(d);
     if (up === d) throw new Error("cannot find the agentic-sdlc package root");
     d = up;
   }
@@ -8302,24 +8199,24 @@ function frontmatter(text) {
 }
 function hashSkill(dir) {
   const h = createHash("sha256");
-  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => join3(d.parentPath, d.name)).map((p) => [relative(dir, p).replaceAll("\\", "/"), p]).sort(([a], [b]) => a < b ? -1 : 1);
-  for (const [rel, p] of files) h.update(`${rel}\0${readFileSync4(p, "utf8").replace(/\r\n/g, "\n")}\0`);
+  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((d) => d.isFile()).map((d) => join2(d.parentPath, d.name)).map((p) => [relative(dir, p).replaceAll("\\", "/"), p]).sort(([a], [b]) => a < b ? -1 : 1);
+  for (const [rel, p] of files) h.update(`${rel}\0${readFileSync3(p, "utf8").replace(/\r\n/g, "\n")}\0`);
   return h.digest("hex").slice(0, 12);
 }
 function readSkills(dir) {
   const pack = { skills: [], steps: [], errors: [], warnings: [] };
-  if (!existsSync2(dir)) {
+  if (!existsSync(dir)) {
     pack.errors.push(`${dir} does not exist`);
     return pack;
   }
   const { errors, warnings } = pack;
   for (const e of readdirSync(dir, { withFileTypes: true }).filter((x) => x.isDirectory()).sort((a, b) => a.name < b.name ? -1 : 1)) {
-    const d = join3(dir, e.name), file = join3(d, "SKILL.md");
-    if (!existsSync2(file)) {
+    const d = join2(dir, e.name), file = join2(d, "SKILL.md");
+    if (!existsSync(file)) {
       errors.push(`${e.name}: SKILL.md missing`);
       continue;
     }
-    const fm = frontmatter(readFileSync4(file, "utf8"))?.fm;
+    const fm = frontmatter(readFileSync3(file, "utf8"))?.fm;
     if (!fm) {
       errors.push(`${e.name}: no frontmatter`);
       continue;
@@ -8351,13 +8248,13 @@ function readSkills(dir) {
             errors.push(`${e.name}: step name '${step}' is not lower-case words with hyphens`);
             continue;
           }
-          const stepFile2 = join3(d, "steps", `${step}.md`);
-          if (!existsSync2(stepFile2)) errors.push(`${e.name}: step ${step} has no file steps/${step}.md`);
-          if (!tierOk(`metadata.steps.${step}.tier`, def?.tier) || !existsSync2(stepFile2)) continue;
+          const stepFile2 = join2(d, "steps", `${step}.md`);
+          if (!existsSync(stepFile2)) errors.push(`${e.name}: step ${step} has no file steps/${step}.md`);
+          if (!tierOk(`metadata.steps.${step}.tier`, def?.tier) || !existsSync(stepFile2)) continue;
           steps.push({ skill, step, id: `${skill}/${step}`, tier: def.tier, file: stepFile2, dir: d, hash });
         }
-        const sdir = join3(d, "steps");
-        if (existsSync2(sdir)) {
+        const sdir = join2(d, "steps");
+        if (existsSync(sdir)) {
           for (const n of readdirSync(sdir).filter((x) => x.endsWith(".md")))
             if (!Object.hasOwn(decl ?? {}, n.slice(0, -3))) errors.push(`${e.name}: steps/${n} is not in metadata.steps`);
         }
@@ -8392,8 +8289,8 @@ var init_skills = __esm({
     "use strict";
     import_yaml2 = __toESM(require_dist(), 1);
     TIER_NAMES = ["fast", "balanced", "deep"];
-    skillsDir = (env = process.env) => join3(packageRoot(env), "skills");
-    scorersDir = (env = process.env) => join3(packageRoot(env), "scorers");
+    skillsDir = (env = process.env) => join2(packageRoot(env), "skills");
+    scorersDir = (env = process.env) => join2(packageRoot(env), "scorers");
     skillOf = (id) => id.split("/")[0];
     logicalName = (folder) => folder.replace(/^sdlc-(?=.)/, "");
     STEP_NAME = /^[a-z][a-z0-9-]*$/;
@@ -8413,9 +8310,9 @@ var init_skills = __esm({
 });
 
 // src/vcs/git.ts
-import { existsSync as existsSync3, mkdtempSync, rmSync } from "fs";
+import { existsSync as existsSync2, mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
-import { join as join4 } from "path";
+import { join as join3 } from "path";
 function git(ctx) {
   const { trunk, release_prefix } = ctx.binding.vcs;
   const g = (...a) => ctx.exec("git", a, { cwd: ctx.root }).trim();
@@ -8435,7 +8332,7 @@ function git(ctx) {
       safeName(name);
       if (!isChangeLine(ctx.binding, name)) throw new Error(`vcs start: name not allowed: ${name} does not fit vcs.change_pattern (${ctx.binding.vcs.change_pattern}): pass the full name`);
       g("fetch", "origin", trunk);
-      const workdir = join4(ctx.root, ".agents", "work", name);
+      const workdir = join3(ctx.root, ".agents", "work", name);
       const fetchBranch = () => {
         try {
           g("fetch", "origin", name);
@@ -8452,7 +8349,7 @@ function git(ctx) {
         } catch {
         }
       };
-      if (existsSync3(workdir)) {
+      if (existsSync2(workdir)) {
         catchUp();
         return { workdir, ref: name };
       }
@@ -8513,7 +8410,7 @@ function git(ctx) {
     },
     async drop(name) {
       safeName(name);
-      g("worktree", "remove", "--force", join4(ctx.root, ".agents", "work", name));
+      g("worktree", "remove", "--force", join3(ctx.root, ".agents", "work", name));
       try {
         g("branch", "-D", name);
       } catch {
@@ -8527,7 +8424,7 @@ function git(ctx) {
     },
     async snapshot(rev) {
       plain("revision", rev);
-      const workdir = mkdtempSync(join4(tmpdir(), "agentic-bench-"));
+      const workdir = mkdtempSync(join3(tmpdir(), "agentic-bench-"));
       g("worktree", "add", "--detach", workdir, rev);
       const w = (...a) => ctx.exec("git", a, { cwd: workdir });
       return {
@@ -8659,9 +8556,9 @@ __export(bench_exports, {
   suiteFile: () => suiteFile,
   wilsonLower: () => wilsonLower
 });
-import { cpSync, existsSync as existsSync4, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, readdirSync as readdirSync2, readFileSync as readFileSync5, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "fs";
+import { cpSync, existsSync as existsSync3, mkdirSync, mkdtempSync as mkdtempSync2, readdirSync as readdirSync2, readFileSync as readFileSync4, rmSync as rmSync2, writeFileSync } from "fs";
 import { tmpdir as tmpdir2 } from "os";
-import { dirname as dirname3, join as join5, relative as relative2, resolve as resolve2 } from "path";
+import { dirname as dirname2, join as join4, relative as relative2, resolve as resolve2 } from "path";
 import { parseArgs as parseArgs2 } from "util";
 function agentCommand(binding, vars) {
   if (!binding.agent_command) throw new Error("binding.agent_command is not set");
@@ -8741,14 +8638,14 @@ function prompt(c, skillPath, workdir, fastCheck) {
   ].join("\n");
 }
 function carry(from, to, p) {
-  const src = join5(from, p), dst = join5(to, p);
-  if (!existsSync4(src)) return rmSync2(dst, { recursive: true, force: true });
-  mkdirSync2(dirname3(dst), { recursive: true });
+  const src = join4(from, p), dst = join4(to, p);
+  if (!existsSync3(src)) return rmSync2(dst, { recursive: true, force: true });
+  mkdirSync(dirname2(dst), { recursive: true });
   cpSync(src, dst, { recursive: true });
 }
 async function runBench(cases, o, deps) {
   const now = deps.now ?? Date.now;
-  const promptFile = (scratch, c) => join5(scratch, `${c.id}.md`);
+  const promptFile = (scratch, c) => join4(scratch, `${c.id}.md`);
   const command = (b, c, scratch, workdir) => agentCommand(b, { model: o.model, ticket: c.ticket, prompt_file: promptFile(scratch, c), workdir });
   if (o.dryRun) return { dryRun: cases.map((c) => ({ id: c.id, command: command(o.binding, c, "<scratch>", "<workdir>") })) };
   const budget = o.binding.learning?.bench_budget ?? {};
@@ -8766,7 +8663,7 @@ async function runBench(cases, o, deps) {
     const skillPath = benchStepFile(factory?.workdir);
     const isProof = rule(binding, "proof_pattern", PROOF_FILE);
     const isConfig = rule(binding, "verify_config_pattern", VERIFY_CONFIG);
-    const scratch = mkdtempSync2(join5(tmpdir2(), "agentic-bench-prompts-"));
+    const scratch = mkdtempSync2(join4(tmpdir2(), "agentic-bench-prompts-"));
     const began = now();
     const spent = () => !!budget.max_minutes && (now() - began) / 6e4 >= budget.max_minutes;
     for (const c of cases) for (let trial = 1; trial <= trials; trial++) {
@@ -8778,7 +8675,7 @@ async function runBench(cases, o, deps) {
       try {
         const agent = await snap(c.baseSha);
         trees.push(agent);
-        writeFileSync2(promptFile(scratch, c), prompt(c, skillPath, agent.workdir, binding.commands.fast_check));
+        writeFileSync(promptFile(scratch, c), prompt(c, skillPath, agent.workdir, binding.commands.fast_check));
         const t0 = now();
         let error;
         try {
@@ -8790,7 +8687,7 @@ async function runBench(cases, o, deps) {
         const touched = await agent.changed();
         const verify = await snap(c.baseSha);
         trees.push(verify);
-        const scorerInput = o.scorerDir ? writeScorerInput(o.scorerDir, o.root, c, trials > 1 ? trial : 0, readFileSync5(promptFile(scratch, c), "utf8"), touched, verify.workdir, agent.workdir) : void 0;
+        const scorerInput = o.scorerDir ? writeScorerInput(o.scorerDir, o.root, c, trials > 1 ? trial : 0, readFileSync4(promptFile(scratch, c), "utf8"), touched, verify.workdir, agent.workdir) : void 0;
         const oracle = await snap(c.headSha);
         trees.push(oracle);
         for (const p of touched) {
@@ -8827,16 +8724,16 @@ async function runBench(cases, o, deps) {
 }
 function writeScorerInput(dir, root, c, trial, promptText, touched, base, after) {
   const read = (d, p) => {
-    if (!existsSync4(join5(d, p))) return "(absent)";
-    const t = readFileSync5(join5(d, p), "utf8");
+    if (!existsSync3(join4(d, p))) return "(absent)";
+    const t = readFileSync4(join4(d, p), "utf8");
     return t.length > MAX_FILE_CHARS ? `${t.slice(0, MAX_FILE_CHARS)}
 \u2026 cut` : t;
   };
   const fence = "````";
   const parts = [promptText, "## Changed files", ...touched.flatMap((p) => [`### ${p}`, "Before:", fence, read(base, p), fence, "After:", fence, read(after, p), fence])];
-  const file = join5(dir, `${c.id.replace(/[^\w.-]/g, "_")}${trial ? `-t${trial}` : ""}.md`);
-  mkdirSync2(dir, { recursive: true });
-  writeFileSync2(file, parts.join("\n\n") + "\n");
+  const file = join4(dir, `${c.id.replace(/[^\w.-]/g, "_")}${trial ? `-t${trial}` : ""}.md`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(file, parts.join("\n\n") + "\n");
   return relative2(root, file).replaceAll("\\", "/");
 }
 function report(results) {
@@ -8909,8 +8806,8 @@ var init_bench = __esm({
     init_skills();
     BENCH_STEP = "build/build";
     benchStepFile = (factoryTree) => {
-      const dir = factoryTree ? join5(factoryTree, "skills") : skillsDir();
-      return findStep(readSkills(dir), BENCH_STEP)?.file ?? join5(dir, "build", "steps", "build.md");
+      const dir = factoryTree ? join4(factoryTree, "skills") : skillsDir();
+      return findStep(readSkills(dir), BENCH_STEP)?.file ?? join4(dir, "build", "steps", "build.md");
     };
     CASES_FILE = ".agents/bench/cases.json";
     SUITES_DIR = ".agents/bench/suites";
@@ -8943,7 +8840,7 @@ var init_bench = __esm({
       "       bench report --suite <s> [results.json\u2026]",
       "       bench compare <a.json> <b.json>"
     ].join("\n");
-    readJson = (p) => JSON.parse(readFileSync5(p, "utf8"));
+    readJson = (p) => JSON.parse(readFileSync4(p, "utf8"));
     OPTIONS2 = {
       limit: { type: "string" },
       model: { type: "string" },
@@ -8981,7 +8878,7 @@ var init_bench = __esm({
         const suite = a.values.suite;
         const mergedLimit = a.values["merged-limit"] ? Number(a.values["merged-limit"]) : void 0;
         if (mergedLimit !== void 0 && !(mergedLimit > 0) || a.values.since !== void 0 && Number.isNaN(Date.parse(a.values.since))) return console.error(USAGE), 2;
-        const suiteCases = (s) => readJson(join5(root, suiteFile(s))).cases;
+        const suiteCases = (s) => readJson(join4(root, suiteFile(s))).cases;
         const allCases = async (limit, o) => {
           const { createBoard: createBoard2 } = await Promise.resolve().then(() => (init_board(), board_exports));
           const { createForge: createForge2 } = await Promise.resolve().then(() => (init_forge(), forge_exports));
@@ -8989,8 +8886,8 @@ var init_bench = __esm({
         };
         if (verb === "report") {
           if (!suite) return console.error(USAGE), 2;
-          const dir = join5(root, RESULTS_DIR);
-          const files = a.positionals.length ? a.positionals.map((p) => resolve2(root, p)) : existsSync4(dir) ? readdirSync2(dir).filter((f) => f.endsWith(".json")).map((f) => join5(dir, f)) : [];
+          const dir = join4(root, RESULTS_DIR);
+          const files = a.positionals.length ? a.positionals.map((p) => resolve2(root, p)) : existsSync3(dir) ? readdirSync2(dir).filter((f) => f.endsWith(".json")).map((f) => join4(dir, f)) : [];
           const results = files.map((f) => readJson(f)).filter((r) => r.suite === suite);
           console.log(JSON.stringify({ suite, results: results.length, rows: report(results) }, null, 2));
           return 0;
@@ -8999,8 +8896,8 @@ var init_bench = __esm({
           if (!suite) return console.error(USAGE), 2;
           const n = a.values.n ? Number(a.values.n) : binding.learning.bench_size;
           if (!(n > 0)) return console.error(USAGE), 2;
-          const sdir = join5(root, SUITES_DIR);
-          const used = new Set((existsSync4(sdir) ? readdirSync2(sdir).filter((f) => f.endsWith(".json")) : []).flatMap((f) => readJson(join5(sdir, f)).cases.map((c) => c.id)));
+          const sdir = join4(root, SUITES_DIR);
+          const used = new Set((existsSync3(sdir) ? readdirSync2(sdir).filter((f) => f.endsWith(".json")) : []).flatMap((f) => readJson(join4(sdir, f)).cases.map((c) => c.id)));
           const fresh = (await allCases(Infinity, { perSize: Infinity })).filter((c) => !used.has(c.id));
           console.log(JSON.stringify({ suite, cases: diverse(fresh, n) }, null, 2));
           return 0;
@@ -9011,9 +8908,9 @@ var init_bench = __esm({
           if (!(limit > 0) || perSize !== void 0 && !(perSize > 0)) return console.error(USAGE), 2;
           const cases = await allCases(limit, { paths: a.values.paths, perSize });
           const rel = suite ? suiteFile(suite) : CASES_FILE;
-          const file = join5(root, rel);
-          mkdirSync2(dirname3(file), { recursive: true });
-          writeFileSync2(file, JSON.stringify(suite ? { name: suite, cases } : cases, null, 2) + "\n");
+          const file = join4(root, rel);
+          mkdirSync(dirname2(file), { recursive: true });
+          writeFileSync(file, JSON.stringify(suite ? { name: suite, cases } : cases, null, 2) + "\n");
           console.log(JSON.stringify({ file: rel, cases: cases.length }));
           return 0;
         }
@@ -9023,18 +8920,18 @@ var init_bench = __esm({
           const model = a.values.model ?? binding.models.balanced;
           const label = model;
           const want = a.values.cases?.split(",").map((s) => s.trim());
-          const cases = (suite ? suiteCases(suite) : readJson(join5(root, CASES_FILE))).filter((c) => !want || want.includes(c.id));
+          const cases = (suite ? suiteCases(suite) : readJson(join4(root, CASES_FILE))).filter((c) => !want || want.includes(c.id));
           const stem = `${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${label.replace(/[^\w.-]/g, "_")}`;
           const { createVcs: createVcs2 } = await Promise.resolve().then(() => (init_vcs(), vcs_exports));
           const r = await runBench(
             cases,
-            { model, factory: a.values.factory, suite, root, binding, dryRun: a.values["dry-run"], scorerDir: join5(root, RESULTS_DIR, stem), trials, allowOverBudget: a.values["allow-over-budget"] },
+            { model, factory: a.values.factory, suite, root, binding, dryRun: a.values["dry-run"], scorerDir: join4(root, RESULTS_DIR, stem), trials, allowOverBudget: a.values["allow-over-budget"] },
             { exec: ctx.exec, vcs: await createVcs2(with_(binding.vcs.options)) }
           );
           if ("cases" in r) {
             const file = `${RESULTS_DIR}/${stem}.json`;
-            mkdirSync2(join5(root, RESULTS_DIR), { recursive: true });
-            writeFileSync2(join5(root, file), JSON.stringify(r, null, 2) + "\n");
+            mkdirSync(join4(root, RESULTS_DIR), { recursive: true });
+            writeFileSync(join4(root, file), JSON.stringify(r, null, 2) + "\n");
             const skipped = r.cases.filter((c) => c.skipped).length;
             console.log(JSON.stringify({ file, passRate: r.passRate, minutes: r.minutes, ...skipped ? { skipped, incomplete: true } : {} }));
           } else console.log(JSON.stringify(r, null, 2));
@@ -9086,14 +8983,14 @@ var init_dispatch = __esm({
       try {
         const f = {};
         const pos = [];
-        const KNOWN = FLAGS;
+        const KNOWN2 = FLAGS;
         for (let i = 0; i < argv.length; i++) {
           if (!argv[i].startsWith("--")) {
             pos.push(argv[i]);
             continue;
           }
           const [name, inline] = argv[i].slice(2).split(/=(.*)/s, 2);
-          if (!KNOWN.includes(name)) {
+          if (!KNOWN2.includes(name)) {
             console.error(`unknown flag --${name}`);
             return 2;
           }
@@ -9223,8 +9120,8 @@ __export(gates_exports, {
   signal: () => signal,
   skillPackCheck: () => skillPackCheck
 });
-import { existsSync as existsSync5, readFileSync as readFileSync6, readdirSync as readdirSync3 } from "fs";
-import { dirname as dirname4, join as join6, relative as relative3, resolve as resolve3 } from "path";
+import { existsSync as existsSync4, readFileSync as readFileSync5, readdirSync as readdirSync3 } from "fs";
+import { dirname as dirname3, join as join5, relative as relative3, resolve as resolve3 } from "path";
 function globToRegExp(glob) {
   let re = "";
   for (let i = 0; i < glob.length; i++) {
@@ -9306,13 +9203,13 @@ function skillPackCheck(dir, rel) {
   const verbs = cliVerbs();
   const ids = new Set(pack.steps.map((x) => x.id));
   for (const sk of pack.skills) for (const f of mdFiles(sk.dir)) {
-    const file = join6(sk.dir, f), name = `${sk.name}/${f}`;
-    const text = readFileSync6(file, "utf8");
+    const file = join5(sk.dir, f), name = `${sk.name}/${f}`;
+    const text = readFileSync5(file, "utf8");
     const at = (line) => `${relative3(rel, file).replaceAll("\\", "/")}:${line}`;
     for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
       const link = m[1].split("#")[0];
       if (!link || /^[a-z][a-z0-9+.-]*:/i.test(link)) continue;
-      if (!existsSync5(resolve3(dirname4(file), link))) errors.push(`${f === "SKILL.md" ? sk.name : name}: broken link ${m[1]}`);
+      if (!existsSync4(resolve3(dirname3(file), link))) errors.push(`${f === "SKILL.md" ? sk.name : name}: broken link ${m[1]}`);
     }
     for (const h of forbiddenHits(text)) errors.push(`${at(h.line)}: forbidden '${h.match}' (${h.reason})`);
     for (const c of cliCalls(text)) {
@@ -9381,7 +9278,7 @@ var init_gates = __esm({
     init_flow();
     matchesAny = (path, globs) => globs.some((g) => globToRegExp(g).test(path));
     redact = (s, max = 120) => String(s ?? "").replace(/[\x00-\x1f]/g, " ").replace(/\b[A-Za-z0-9_+/=-]{32,}\b/g, "[redacted]").slice(0, max);
-    mdFiles = (dir) => readdirSync3(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? mdFiles(join6(dir, e.name)).map((f) => `${e.name}/${f}`) : e.name.endsWith(".md") ? [e.name] : []);
+    mdFiles = (dir) => readdirSync3(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? mdFiles(join5(dir, e.name)).map((f) => `${e.name}/${f}`) : e.name.endsWith(".md") ? [e.name] : []);
     cli4 = (argv, base) => guard(async () => {
       const [gate, ...rest] = argv;
       const a = parseArgs(rest, []);
@@ -9433,7 +9330,8 @@ async function verdict(f, _ctx, n, pass, body) {
 async function approvalWho(d, cr) {
   const b = d.binding;
   const item = cr.closes.length === 1 ? await d.board.get(cr.closes[0]).catch(() => void 0) : void 0;
-  let fast = String(item?.fields?.lane ?? "").toLowerCase() === "fast";
+  const bots = ownersFor(b.owners, "forge").bots.map((x) => x.toLowerCase());
+  let fast = bots.includes(String(cr.author ?? "").toLowerCase()) && String(item?.fields?.lane ?? "").toLowerCase() === "fast";
   const size = b.sizes?.indexOf(String(item?.fields?.size ?? "")) ?? -1, cap = b.sizes?.indexOf(b.fast_lane_max_size) ?? -1;
   if (fast && cap >= 0 && (size < 0 || size > cap)) fast = false;
   const areas = [b.paths?.lane_areas ?? []].flat();
@@ -9453,8 +9351,8 @@ async function ownerLabel(f, b, cr, name) {
   return { at: Date.parse(ev.at) };
 }
 async function approved(f, b, cr) {
-  const ev = await ownerLabel(f, b, cr, b.forge.approval_label || "approved");
-  return !!ev && !!cr.pushedAt && ev.at > Date.parse(cr.pushedAt);
+  const owners = ownersFor(b.owners, "forge").product.map((x) => x.toLowerCase());
+  return (await f.comments(cr.n)).some((c) => owners.includes(String(c.author ?? "").toLowerCase()) && isMarked(c.body, "approve", cr.headSha));
 }
 async function land(f, b, n, waitMinutes, classOf, step = 3e4) {
   const budget = (waitMinutes ?? b.cycle?.land_wait_minutes ?? 5) * 6e4;
@@ -9465,7 +9363,7 @@ async function land(f, b, n, waitMinutes, classOf, step = 3e4) {
     if (cr.state === "merged") return { state: "merged", blocking: [] };
     if (cr.state === "closed") return { state: "blocked", blocking: [{ check: "change request", state: "closed" }] };
     if (cr.draft) return { state: "blocked", blocking: [{ check: "draft", state: "draft" }] };
-    const state = (name) => cr.checks.find((c) => c.name === name)?.state ?? "missing";
+    const state = (name) => checkState(cr, name) ?? "missing";
     const rows = required.map((check) => ({ check, state: state(check) })).filter((r) => r.state !== "success");
     const red = rows.filter((r) => r.state === "failure");
     if (red.length) return { state: "blocked", blocking: red };
@@ -9477,7 +9375,7 @@ async function land(f, b, n, waitMinutes, classOf, step = 3e4) {
     const v = verdictFor(cr, await f.comments(n), b);
     if (v !== "PASS") return { state: "blocked", blocking: [{ check: "verdict", state: v === "REMEDIATION REQUIRED" ? "fail" : v ? "conflict" : "missing" }] };
     const { class: klass, who } = await classOf(cr);
-    if (needsApproval(b, klass) && !await approved(f, b, cr)) return { state: "blocked", blocking: [{ check: "approval", state: "missing" }], needsHuman: { class: klass, who } };
+    if (needsApproval(b, klass) && !await approved(f, b, cr)) return { state: "blocked", blocking: [{ check: "approval", state: "missing" }], needsHuman: { class: klass, who, note: "approve on the board page" } };
     await f.merge(n, cr.headSha);
     return { state: "merged", blocking: [] };
   }
@@ -9487,18 +9385,18 @@ function signalOfHead(cr, comments, b) {
   const note = comments.filter((c) => trusted.has(c.author?.toLowerCase()) && isMarked(c.body, "note", cr.headSha)).sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0];
   return note ? noteSignal(note.body) : void 0;
 }
-function nextAction(cr, comments, b, now, signalOpen = false) {
+function nextAction(cr, comments, b, now, signalOpen = false, priorReworks = 0) {
   const trusted = trustedOf(b);
   const mine = comments.filter((c) => trusted.has(c.author?.toLowerCase())).sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt));
   const reports = mine.filter((c) => isMarked(c.body, "verdict"));
   const forHead = reports.find((c) => isMarked(c.body, "verdict", cr.headSha));
   const v = forHead ? verdictOf(forHead.body) : void 0;
   const head = v === "PASS" || v === "REMEDIATION REQUIRED" ? v : void 0;
-  const reworks = reports.filter((c) => verdictOf(c.body) === "REMEDIATION REQUIRED").length + mine.filter((c) => isMarked(c.body, "note")).length;
+  const reworks = priorReworks + reports.filter((c) => verdictOf(c.body) === "REMEDIATION REQUIRED").length + mine.filter((c) => isMarked(c.body, "note")).length;
   const times = [cr.pushedAt, mine[0]?.createdAt].filter((t) => !!t && !Number.isNaN(Date.parse(t)));
   const since = times.length ? new Date(Math.max(...times.map((t) => Date.parse(t)))).toISOString() : void 0;
   const required = b.forge.required_checks ?? [];
-  const state = (name) => cr.checks.find((c) => c.name === name)?.state;
+  const state = (name) => checkState(cr, name);
   const redCheck = required.find((name) => state(name) === "failure");
   const stuck = required.find((name) => {
     const s = state(name);
@@ -9519,12 +9417,12 @@ function nextAction(cr, comments, b, now, signalOpen = false) {
   else r = { action: "wait", reason: "waiting on checks or approval" };
   return { ...r, reworks, ...since ? { since } : {} };
 }
-async function queue(f, b, classOf, now = Date.now(), signalOpen = async () => false, heldOf = async () => false) {
+async function queue(f, b, classOf, now = Date.now(), signalOpen = async () => false, heldOf = async () => false, priorOf = () => 0) {
   const rows = [];
   for (const cr of await f.list({ state: "open", checks: true })) {
     const comments = await f.comments(cr.n);
     const sig = signalOfHead(cr, comments, b);
-    const next2 = nextAction(cr, comments, b, now, sig ? await signalOpen(sig).catch(() => false) : false);
+    const next2 = nextAction(cr, comments, b, now, sig ? await signalOpen(sig).catch(() => false) : false, cr.closes[0] ? priorOf(cr.closes[0]) : 0);
     const who = await classOf(cr).catch(() => ({ class: "product-full", who: [] }));
     const asked2 = cr.closes[0] ? await heldOf(cr.closes[0]).catch(() => false) : false;
     const held = !!asked2;
@@ -9543,7 +9441,7 @@ async function queue(f, b, classOf, now = Date.now(), signalOpen = async () => f
   }
   return rows;
 }
-var needsApproval, reworkAsked, verdictFor, trustedOf, noteSignal;
+var needsApproval, checkState, reworkAsked, verdictFor, trustedOf, noteSignal;
 var init_flow = __esm({
   "src/forge/flow.ts"() {
     "use strict";
@@ -9555,6 +9453,10 @@ var init_flow = __esm({
     needsApproval = (b, klass) => {
       const m = b.forge.human_approval ?? "full-lane";
       return m === "always" || m === "full-lane" && klass === "product-full";
+    };
+    checkState = (cr, name) => {
+      const all = cr.checks.filter((c) => c.name === name).map((c) => c.state);
+      return !all.length ? void 0 : all.includes("failure") ? "failure" : all.includes("pending") ? "pending" : "success";
     };
     reworkAsked = async (f, b, cr, since) => {
       const ev = await ownerLabel(f, b, cr, b.board?.labels?.rework ?? "rework");
@@ -9606,7 +9508,7 @@ function github(ctx) {
     let pushedAt;
     try {
       const events = JSON.parse(await gh(["api", "--paginate", "--slurp", `${api}/issues/${n}/timeline?per_page=100`])).flat();
-      const times = events.filter((e) => (e.event === "committed" ? e.sha : e.event === "head_ref_force_pushed" ? e.commit_id : void 0) === p.head.sha).map((e) => Date.parse(e.created_at ?? e.committer?.date ?? e.author?.date)).filter((t) => !Number.isNaN(t));
+      const times = events.filter((e) => (e.event === "committed" ? e.sha : e.event === "head_ref_force_pushed" ? e.commit_id : void 0) === p.head.sha).map((e) => Date.parse(e.created_at)).filter((t) => !Number.isNaN(t));
       if (times.length) pushedAt = new Date(Math.max(...times)).toISOString();
     } catch {
     }
@@ -9631,6 +9533,7 @@ function github(ctx) {
       body: p.body ?? "",
       author: p.user?.login ?? "",
       labels: (p.labels ?? []).map((l) => l.name),
+      ...p.head.repo?.full_name ? { headRepo: p.head.repo.full_name } : {},
       ...pushedAt ? { pushedAt } : {}
     };
   };
@@ -9650,7 +9553,8 @@ function github(ctx) {
     checks: [],
     body: p.body ?? "",
     author: p.user?.login ?? "",
-    labels: (p.labels ?? []).map((l) => l.name)
+    labels: (p.labels ?? []).map((l) => l.name),
+    ...p.head.repo?.full_name ? { headRepo: p.head.repo.full_name } : {}
   });
   return {
     async open(o) {
@@ -9906,7 +9810,7 @@ var init_forge = __esm({
           return f.close(n());
         case "comment": {
           if (a.has("ref") && !a.has("kind")) throw new UsageError("forge comment: --ref needs --kind");
-          const text = a.has("kind") ? stampBody(body(), parseWritableKind(a.get("kind")), a.get("ref"), { specMarker: ctx.binding.spec_marker }) : body();
+          const text = a.has("kind") ? stampBody(body(), parseWritableKind(a.get("kind")), a.get("ref"), { specMarker: ctx.binding.spec_marker }) : refusePlainMarker(body(), { specMarker: ctx.binding.spec_marker });
           return f.comment(n(), text);
         }
         case "verdict": {
@@ -10003,8 +9907,8 @@ __export(ledger_exports, {
   ticketUse: () => ticketUse,
   writeHeartbeat: () => writeHeartbeat
 });
-import { existsSync as existsSync6, readdirSync as readdirSync4, readFileSync as readFileSync7 } from "fs";
-import { join as join7, resolve as resolve4 } from "path";
+import { existsSync as existsSync5, readdirSync as readdirSync4, readFileSync as readFileSync6 } from "fs";
+import { join as join6, resolve as resolve4 } from "path";
 import { parseArgs as parseArgs3 } from "util";
 function parseHeartbeat(body) {
   const lines = body.trimStart().split(/\r?\n/);
@@ -10143,10 +10047,10 @@ function scorersFor(id) {
   const ids = [id, skillOf(id)];
   const dir = scorersDir();
   const out = [];
-  for (const f of existsSync6(dir) ? readdirSync4(dir).filter((n) => n.endsWith(".md")) : []) {
+  for (const f of existsSync5(dir) ? readdirSync4(dir).filter((n) => n.endsWith(".md")) : []) {
     let fm;
     try {
-      fm = (0, import_yaml3.parse)(/^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync7(join7(dir, f), "utf8"))?.[1] ?? "");
+      fm = (0, import_yaml3.parse)(/^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync6(join6(dir, f), "utf8"))?.[1] ?? "");
     } catch {
       continue;
     }
@@ -10407,7 +10311,7 @@ var init_ledger = __esm({
         };
         if (verb === "heartbeat") {
           if (a.values.scope !== void 0 && !["issues", "prs", "releases"].includes(a.values.scope)) return console.error(USAGE2), 2;
-          const json = (f) => f ? JSON.parse(readFileSync7(resolve4(ctx.root, f), "utf8")) : void 0;
+          const json = (f) => f ? JSON.parse(readFileSync6(resolve4(ctx.root, f), "utf8")) : void 0;
           const out = await writeHeartbeat({ board, b, root: ctx.root, comments, factory: await headSha(ctx), report: json(a.values.file), next: json(a.values.next), key: a.values.key, scope: a.values.scope });
           console.log(JSON.stringify(out, null, 2));
           return 0;
@@ -10424,7 +10328,7 @@ var init_ledger = __esm({
           if (!run) throw new Error(`run ${a.values.run} is not in the ledger`);
           const p = await plan(run, { root: ctx.root, binding: b, forge: await forge() });
           if (verb === "plan") return console.log(JSON.stringify(p, null, 2)), 0;
-          const body = scoresComment(p, JSON.parse(readFileSync7(resolve4(ctx.root, a.values.file), "utf8")));
+          const body = scoresComment(p, JSON.parse(readFileSync6(resolve4(ctx.root, a.values.file), "utf8")));
           const c = await board.comment(b.heartbeat.ticket, body);
           console.log(JSON.stringify({ run: run.id, comment: c.id, ...JSON.parse(body.split("\n")[2]) }));
           return 0;
@@ -10634,6 +10538,7 @@ var init_page = __esm({
 // src/board/index.ts
 var board_exports = {};
 __export(board_exports, {
+  BOARD_ADAPTERS: () => BOARD_ADAPTERS,
   VERBS: () => VERBS2,
   bootstrap: () => bootstrap,
   cli: () => cli7,
@@ -10641,10 +10546,10 @@ __export(board_exports, {
   hold: () => hold,
   holds: () => holds
 });
-import { mkdirSync as mkdirSync3, readFileSync as readFileSync8, writeFileSync as writeFileSync3 } from "fs";
-import { join as join8, resolve as resolve5 } from "path";
+import { mkdirSync as mkdirSync2, readFileSync as readFileSync7, writeFileSync as writeFileSync2 } from "fs";
+import { join as join7, resolve as resolve5 } from "path";
 function createBoard(ctx) {
-  const make = { "github-issues": createGithubIssuesBoard, local: createLocalBoard }[ctx.binding.board.adapter];
+  const make = BOARD_ADAPTERS[ctx.binding.board.adapter];
   if (!make) throw new Error(`unknown board adapter '${ctx.binding.board.adapter}'`);
   const missing = validateBinding({ ...ctx.binding, board: { ...ctx.binding.board, options: ctx.options } }).map((m) => /^board\.options\.(\w+) is required/.exec(m)?.[1]).filter(Boolean).map((k) => `board.options.${k}`);
   if (missing.length) throw new Error(`board adapter '${ctx.binding.board.adapter}' needs binding keys: ${missing.join(", ")}; run: agentic-sdlc validate`);
@@ -10724,7 +10629,7 @@ async function bootstrap(board, b) {
   const r = board.bootstrap ? await board.bootstrap(labels, known ? void 0 : HEARTBEAT) : { created: [] };
   return { labels: { created: r.created, existing: r.existing ?? [] }, migrated: r.migrated ?? [], heartbeat: known ? { id: known, created: false } : r.heartbeat ?? null };
 }
-var Usage, asked, byTime, VERBS2, USAGE3, cli7;
+var BOARD_ADAPTERS, Usage, asked, byTime, VERBS2, USAGE3, cli7;
 var init_board = __esm({
   "src/board/index.ts"() {
     "use strict";
@@ -10733,11 +10638,11 @@ var init_board = __esm({
     init_comments();
     init_util();
     init_github_issues();
-    init_local();
     init_page();
     init_forge();
     init_vcs();
     init_install();
+    BOARD_ADAPTERS = { "github-issues": createGithubIssuesBoard };
     Usage = UsageError;
     asked = (c) => isMarked(c.body, "ask");
     byTime = (x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt);
@@ -10843,7 +10748,7 @@ var init_board = __esm({
               }
               if (f !== void 0 && !(typeof f === "string" && /^[0-9a-f]{7,40}$/.test(f))) throw new Usage("board comment: heartbeat factory must be a hex sha (the sha field of vcs head)");
             }
-            out = await board.comment(id, a.has("kind") ? stampBody(body(), parseWritableKind(a.get("kind")), a.get("ref"), { specMarker: base.binding.spec_marker }) : body());
+            out = await board.comment(id, a.has("kind") ? stampBody(body(), parseWritableKind(a.get("kind")), a.get("ref"), { specMarker: base.binding.spec_marker }) : refusePlainMarker(body(), { specMarker: base.binding.spec_marker }));
             break;
           }
           case "hold":
@@ -10906,11 +10811,11 @@ var init_board = __esm({
             const b = base.binding;
             const forge = createForge({ ...base, options: b.forge.options });
             const vcs = createVcs({ ...base, options: b.vcs.options ?? {} });
-            const p = await boardPage({ board, forge, vcs, binding: b, template: readFileSync8(join8(packageRoot(), "templates/board/index.html"), "utf8"), connector: a.get("connector") });
-            mkdirSync3(dir, { recursive: true });
-            writeFileSync3(join8(dir, "index.html"), p.html);
-            writeFileSync3(join8(dir, "board.json"), JSON.stringify(p.data));
-            out = { page: join8(dir, "index.html"), data: join8(dir, "board.json"), title: p.title, capabilities: p.capabilities };
+            const p = await boardPage({ board, forge, vcs, binding: b, template: readFileSync7(join7(packageRoot(), "templates/board/index.html"), "utf8"), connector: a.get("connector") });
+            mkdirSync2(dir, { recursive: true });
+            writeFileSync2(join7(dir, "index.html"), p.html);
+            writeFileSync2(join7(dir, "board.json"), JSON.stringify(p.data));
+            out = { page: join7(dir, "index.html"), data: join7(dir, "board.json"), title: p.title, capabilities: p.capabilities };
             break;
           }
           default:
@@ -10954,8 +10859,8 @@ __export(install_exports, {
   validate: () => validate
 });
 import { execFileSync as execFileSync2 } from "child_process";
-import { existsSync as existsSync7, mkdirSync as mkdirSync4, readFileSync as readFileSync9, readdirSync as readdirSync5, rmSync as rmSync3, rmdirSync, writeFileSync as writeFileSync4 } from "fs";
-import { dirname as dirname5, join as join9 } from "path";
+import { existsSync as existsSync6, mkdirSync as mkdirSync3, readFileSync as readFileSync8, readdirSync as readdirSync5, rmSync as rmSync3, rmdirSync, writeFileSync as writeFileSync3 } from "fs";
+import { dirname as dirname4, join as join8 } from "path";
 function missingBindingKeys(template2, binding) {
   const t = (0, import_yaml4.parse)(template2), b = (0, import_yaml4.parse)(binding);
   const isMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
@@ -10972,7 +10877,7 @@ function missingBindingKeys(template2, binding) {
 }
 function missingKeys(root) {
   try {
-    return missingBindingKeys(readFileSync9(join9(packageRoot(), "templates/binding.yml"), "utf8"), readFileSync9(join9(root, BINDING_PATH), "utf8"));
+    return missingBindingKeys(readFileSync8(join8(packageRoot(), "templates/binding.yml"), "utf8"), readFileSync8(join8(root, BINDING_PATH), "utf8"));
   } catch {
     return [];
   }
@@ -10994,12 +10899,12 @@ function originHead(root) {
 }
 function init(root, argv, log) {
   if (argv.length) throw new Error(`init takes no arguments (got '${argv[0]}'); it writes ${BINDING_PATH} and nothing else`);
-  const template2 = join9(packageRoot(), "templates/binding.yml");
-  if (!existsSync7(template2)) throw new Error(`package is missing templates/binding.yml (looked in ${packageRoot()})`);
-  const bindingFile = join9(root, BINDING_PATH);
-  if (existsSync7(bindingFile)) log.push(`kept ${BINDING_PATH}`);
+  const template2 = join8(packageRoot(), "templates/binding.yml");
+  if (!existsSync6(template2)) throw new Error(`package is missing templates/binding.yml (looked in ${packageRoot()})`);
+  const bindingFile = join8(root, BINDING_PATH);
+  if (existsSync6(bindingFile)) log.push(`kept ${BINDING_PATH}`);
   else {
-    const doc = (0, import_yaml4.parseDocument)(readFileSync9(template2, "utf8"));
+    const doc = (0, import_yaml4.parseDocument)(readFileSync8(template2, "utf8"));
     doc.setIn(["board", "adapter"], "github-issues");
     doc.setIn(["forge", "adapter"], "github");
     doc.setIn(["vcs", "adapter"], "git");
@@ -11015,31 +10920,32 @@ function init(root, argv, log) {
     for (const it of [...paths?.items ?? []]) {
       const k = String(it.key?.value ?? it.key), v = it.value?.toJSON?.() ?? it.value?.value;
       if (["lane_areas", "no_proof", "importance_doc"].includes(k)) continue;
-      const kept = [v].flat().filter((f) => typeof f === "string" && existsSync7(join9(root, f)));
+      const kept = [v].flat().filter((f) => typeof f === "string" && existsSync6(join8(root, f)));
       if (!kept.length) paths.delete(k);
       else if (Array.isArray(v) && kept.length < v.length) paths.set(k, kept);
     }
-    mkdirSync4(dirname5(bindingFile), { recursive: true });
-    writeFileSync4(bindingFile, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
+    mkdirSync3(dirname4(bindingFile), { recursive: true });
+    writeFileSync3(bindingFile, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
     log.push(`wrote ${BINDING_PATH}`);
   }
-  const missing = missingKeysLine(missingBindingKeys(readFileSync9(template2, "utf8"), readFileSync9(bindingFile, "utf8")));
+  const missing = missingKeysLine(missingBindingKeys(readFileSync8(template2, "utf8"), readFileSync8(bindingFile, "utf8")));
   if (missing) log.push(missing);
-  const open = unresolved((0, import_yaml4.parse)(readFileSync9(bindingFile, "utf8")));
+  const open = unresolved((0, import_yaml4.parse)(readFileSync8(bindingFile, "utf8")));
   if (open.length) log.push(`${open.length} binding value${open.length === 1 ? " is" : "s are"} unresolved (${open.map((u) => u.key).join(", ")}); the setup skill resolves them`);
   log.push("next: in Claude Code, install the plugin (/plugin marketplace add dmitriywind/agentic-sdlc, then /plugin install agentic-sdlc@agentic-sdlc) and run /agentic-sdlc:setup");
 }
 function pruneEmpty(root, rel) {
-  for (let d = dirname5(join9(root, rel)); d.length > root.length && existsSync7(d) && !readdirSync5(d).length; d = dirname5(d)) rmdirSync(d);
+  for (let d = dirname4(join8(root, rel)); d.length > root.length && existsSync6(d) && !readdirSync5(d).length; d = dirname4(d)) rmdirSync(d);
 }
 function uninstall(root) {
   const removed = [], kept = [], edited = [];
-  const lockFile = join9(root, INSTALL_LOCK);
-  const lock = existsSync7(lockFile) ? JSON.parse(readFileSync9(lockFile, "utf8")) : {};
+  const lockFile = join8(root, INSTALL_LOCK);
+  const lock = existsSync6(lockFile) ? JSON.parse(readFileSync8(lockFile, "utf8")) : {};
   for (const [rel, hash] of Object.entries(lock)) {
-    const file = join9(root, rel);
-    if (!existsSync7(file)) continue;
-    if (lfSha(readFileSync9(file)) !== hash) {
+    if (rel === CLAUDE_IMPORT) continue;
+    const file = join8(root, rel);
+    if (!existsSync6(file)) continue;
+    if (lfSha(readFileSync8(file)) !== hash) {
       kept.push(rel);
       continue;
     }
@@ -11048,12 +10954,12 @@ function uninstall(root) {
     pruneEmpty(root, rel);
   }
   const rewrite = (rel, next2) => {
-    const file = join9(root, rel);
-    if (!existsSync7(file)) return;
-    const cur = readFileSync9(file, "utf8"), out = next2(cur);
+    const file = join8(root, rel);
+    if (!existsSync6(file)) return;
+    const cur = readFileSync8(file, "utf8"), out = next2(cur);
     if (out === cur) return;
     if (out.trim()) {
-      writeFileSync4(file, out);
+      writeFileSync3(file, out);
       edited.push(rel);
     } else {
       rmSync3(file);
@@ -11065,7 +10971,8 @@ function uninstall(root) {
     const s = t.indexOf(START), e = t.indexOf(END);
     return s >= 0 && e > s ? (t.slice(0, s) + t.slice(e + END.length)).replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n") : t;
   });
-  rewrite("CLAUDE.md", (t) => t.replace(/^@AGENTS\.md[ \t]*\r?\n?/m, "").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n"));
+  if (lock[CLAUDE_IMPORT]) rewrite("CLAUDE.md", (t) => t.replace(/^@AGENTS\.md[ \t]*\r?\n?/m, "").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n"));
+  else if (existsSync6(join8(root, "CLAUDE.md")) && /^@AGENTS\.md[ \t]*$/m.test(readFileSync8(join8(root, "CLAUDE.md"), "utf8"))) kept.push("CLAUDE.md");
   rewrite(".claude/settings.json", (t) => {
     const doc = JSON.parse(t || "{}");
     for (const [event, entries] of Object.entries(doc.hooks ?? {})) {
@@ -11085,7 +10992,16 @@ function uninstall(root) {
     return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + "\n" : "";
   });
   rewrite(".agents/.gitignore", (t) => t.split(/\r?\n/).filter((l) => ![".cli/", "work/", "!bin/"].includes(l.trim())).join("\n").replace(/\s+$/, "\n"));
-  if (existsSync7(lockFile)) {
+  rewrite(".mcp.json", (t) => {
+    const doc = JSON.parse(t || "{}");
+    if (doc.mcpServers) {
+      delete doc.mcpServers["agentic-sdlc"];
+      if (!Object.keys(doc.mcpServers).length) delete doc.mcpServers;
+    }
+    return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + "\n" : "";
+  });
+  rewrite(".agents/.gitignore", (t) => t.split(/\r?\n/).filter((l) => ![".cli/", "work/", "!bin/"].includes(l.trim())).join("\n").replace(/\s+$/, "\n"));
+  if (existsSync6(lockFile)) {
     rmSync3(lockFile);
     pruneEmpty(root, INSTALL_LOCK);
   }
@@ -11138,9 +11054,9 @@ function labelNames(b) {
 }
 function pathWarnings(root, b) {
   const paths = b?.paths ?? {};
-  return Object.entries(paths).filter(([k, v]) => !["lane_areas", "no_proof"].includes(k) && typeof v === "string" && v && !existsSync7(join9(root, v))).map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
+  return Object.entries(paths).filter(([k, v]) => !["lane_areas", "no_proof"].includes(k) && typeof v === "string" && v && !existsSync6(join8(root, v))).map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
 }
-var import_yaml4, START, END, INSTALL_LOCK, missingKeysLine, isFactoryHook, envNames, redact2, firstLines, probeFailure, OWNER_TODOS, cli8;
+var import_yaml4, START, END, INSTALL_LOCK, CLAUDE_IMPORT, missingKeysLine, isFactoryHook, envNames, redact2, firstLines, probeFailure, OWNER_TODOS, cli8;
 var init_install = __esm({
   "src/install.ts"() {
     "use strict";
@@ -11154,6 +11070,7 @@ var init_install = __esm({
     START = "<!-- agentic-sdlc:start -->";
     END = "<!-- agentic-sdlc:end -->";
     INSTALL_LOCK = ".agents/install.lock.json";
+    CLAUDE_IMPORT = "CLAUDE.md#@AGENTS.md";
     missingKeysLine = (keys) => keys.length ? `info: binding keys in the template that this binding does not set: ${keys.join(", ")}` : void 0;
     isFactoryHook = (e) => JSON.stringify(e?.hooks ?? []).includes("${CLAUDE_PROJECT_DIR}/.agents/hooks/");
     envNames = (x, out = []) => {
@@ -11272,20 +11189,111 @@ var init_install = __esm({
   }
 });
 
+// src/steward.ts
+var steward_exports = {};
+__export(steward_exports, {
+  cli: () => cli9,
+  steward: () => steward,
+  stewardWork: () => stewardWork
+});
+async function mergeShas(d, ids, errors) {
+  const out = /* @__PURE__ */ new Map();
+  let merged = [];
+  if (ids.length) try {
+    merged = await d.forge.list({ state: "merged" });
+  } catch (e) {
+    errors.push(`merged list: ${e.message}`);
+  }
+  for (const id of ids) {
+    const s = merged.filter((c) => c.closes.includes(id)).map((c) => c.mergeSha);
+    if (s.length) out.set(id, s);
+  }
+  if (d.forge.closing) for (const id of ids.filter((x) => !out.has(x))) {
+    try {
+      const s = (await d.forge.closing(id)).map((c) => c.mergeSha);
+      if (s.length) out.set(id, s);
+    } catch (e) {
+      errors.push(`${id}: closing search: ${e.message}`);
+    }
+  }
+  return out;
+}
+async function stewardWork(d, env) {
+  const newest = (await d.forge.deployments(env, 1))[0];
+  if (!newest) return false;
+  if (["failure", "error"].includes(newest.state)) {
+    const label = d.binding.board.labels.signal ?? "signal";
+    return !(await d.board.list({ label, state: "all" })).some((x) => x.title.includes(`(deployment ${newest.id})`));
+  }
+  if (newest.state !== "success") return ["in_progress", "queued", "pending"].includes(newest.state);
+  const opts = shippedOptions(d.binding.product.environments), rank = (s) => opts.indexOf(s || opts[0]);
+  return (await d.board.list({ status: ["Done"], state: "all" })).some((x) => x.status === "Done" && rank(x.fields.shipped) < rank(`On ${env}`));
+}
+async function steward(d, env) {
+  const envs = d.binding.product.environments;
+  if (!envs.includes(env)) throw new UsageError(`unknown environment ${env}; one of ${envs.join(", ")}`);
+  const deployments = await d.forge.deployments(env);
+  const out = { env, shipped: [] };
+  const newest = deployments[0];
+  if (newest && ["failure", "error"].includes(newest.state)) {
+    const tag = `(deployment ${newest.id})`;
+    const label = d.binding.board.labels.signal ?? "signal";
+    const filed = (await d.board.list({ label, state: "all" })).find((x) => x.title.includes(tag));
+    out.signal = filed ? filed.id : (await signal(d, "deploy", `Deploy to ${env} failed at ${newest.sha.slice(0, 12)} ${tag}`, `Deploy to ${env} failed.
+sha: ${newest.sha}
+url: ${newest.url}`, { env })).id;
+  }
+  const ok = deployments.find((x) => x.state === "success");
+  if (!ok) return out;
+  out.sha = ok.sha;
+  const isAnc = d.isAncestor;
+  if (!isAnc) return { ...out, unknown: true };
+  const opts = shippedOptions(envs);
+  const rank = (s) => opts.indexOf(s || opts[0]);
+  const target = `On ${env}`;
+  const todo = (await d.board.list({ status: ["Done"], state: "all" })).filter((x) => x.status === "Done" && rank(x.fields.shipped) < rank(target));
+  const errors = [];
+  const byId = await mergeShas(d, todo.map((x) => x.id), errors);
+  for (const x of todo) {
+    const anc = (byId.get(x.id) ?? []).map((s) => s ? isAnc(s, ok.sha) : void 0);
+    if (anc.includes(void 0)) out.unknown = true;
+    if (!anc.length || !anc.every((v) => v === true)) continue;
+    if (rank((await d.board.get(x.id)).fields.shipped) >= rank(target)) continue;
+    await d.board.set(x.id, "shipped", target);
+    out.shipped.push(x.id);
+  }
+  if (errors.length) out.errors = errors;
+  return out;
+}
+var cli9;
+var init_steward = __esm({
+  "src/steward.ts"() {
+    "use strict";
+    init_binding();
+    init_util();
+    init_gates();
+    cli9 = (argv, base) => guard(async () => {
+      const a = parseArgs(argv, []);
+      if (!a.pos[0]) throw new UsageError("steward <env> is required");
+      return steward(depsOf(base), a.pos[0]);
+    });
+  }
+});
+
 // src/next.ts
 var next_exports = {};
 __export(next_exports, {
-  cli: () => cli9,
+  cli: () => cli10,
   holdsFor: () => holdsFor,
   next: () => next,
   readRoutes: () => readRoutes,
   template: () => template
 });
-import { readFileSync as readFileSync10 } from "fs";
-import { join as join10 } from "path";
+import { readFileSync as readFileSync9 } from "fs";
+import { join as join9 } from "path";
 import { parseArgs as parseArgs4 } from "util";
 function readRoutes() {
-  return (0, import_yaml5.parse)(readFileSync10(join10(skillsDir(), "sdlc", "routes.yml"), "utf8"));
+  return (0, import_yaml5.parse)(readFileSync9(join9(skillsDir(), "sdlc", "routes.yml"), "utf8"));
 }
 function template(s, b, id = "") {
   if (s === void 0 || s === null) return void 0;
@@ -11336,7 +11344,7 @@ async function next(d) {
   const now = d.now ?? Date.now();
   const routes = d.routes ?? readRoutes();
   const { scope } = d;
-  if (scope === "prs" && !d.head_branch) throw new Error("next --scope prs needs --head <branch>");
+  const prsAll = scope === "prs" && !d.head_branch;
   const errors = [];
   const hbTicket = b.heartbeat?.ticket;
   const human = b.board.labels?.human;
@@ -11365,12 +11373,14 @@ async function next(d) {
   const holds2 = await read("board holds", async () => (await Promise.resolve().then(() => (init_board(), board_exports))).holds(board, b)) ?? [];
   const released = new Set(holds2.filter((h) => h.replied).map((h) => h.id));
   const crsOf = /* @__PURE__ */ new Map();
+  const closedOf = /* @__PURE__ */ new Map();
   let rows = [];
   const crs = [];
   const said = /* @__PURE__ */ new Map();
   if (d.forge) {
     const f = d.forge;
     const listed = await read("forge list", () => f.list({ state: "open", checks: true }));
+    for (const c of await read("forge list closed", () => f.list({ state: "all", limit: 200 })) ?? []) if (c.state === "closed") for (const id of c.closes) closedOf.set(id, (closedOf.get(id) ?? 0) + 1);
     if (listed) {
       crs.push(...listed);
       for (const cr of listed) for (const id of cr.closes) crsOf.set(id, [...crsOf.get(id) ?? [], cr]);
@@ -11385,14 +11395,16 @@ async function next(d) {
         d.classOf ?? (async () => ({ class: "guardrail", who: [] })),
         now,
         async (id) => !(b.board.done_statuses ?? []).includes((await ticket(id)).status),
-        async (id) => !!human && (await ticket(id)).labels.includes(human) && (holds2.find((h) => h.id === id)?.askedAt ?? true)
+        async (id) => !!human && (await ticket(id)).labels.includes(human) && (holds2.find((h) => h.id === id)?.askedAt ?? true),
+        (id) => closedOf.get(id) ?? 0
       )) ?? [];
       for (const r of rows) if (r.release && r.ticket) released.add(r.ticket);
     }
   }
   if (scope === "issues") rows = [];
-  const subject = scope === "prs" ? crs.find((c) => c.source === d.head_branch) : void 0;
-  if (scope === "prs") rows = rows.filter((r) => r.n === subject?.n);
+  const repo = String(b.forge.options?.repo ?? "").toLowerCase();
+  const subject = scope === "prs" && d.head_branch ? crs.find((c) => c.source === d.head_branch && (!repo || c.headRepo?.toLowerCase() === repo)) : void 0;
+  if (scope === "prs" && !prsAll) rows = rows.filter((r) => r.n === subject?.n);
   const o = ownersFor(b.owners, "board");
   const comments = hbTicket ? await read("ledger", () => readLedger(board, hbTicket, o.bots, [...o.product, ...o.factory])) : void 0;
   const all = comments ? flattenRuns(comments) : [];
@@ -11416,18 +11428,22 @@ async function next(d) {
       const cs = await read(`forge comments ${q.n}`, () => said.get(q.n) ?? d.forge.comments(q.n)) ?? [];
       if (cs.some((c) => trusted.has(String(c.author).toLowerCase()) && isMarked(c.body, step, head2))) return;
     }
-    push(act.group, { step, ...ticket ? { ticket } : {}, cr: q.n, ...head2 ? { head: head2 } : {}, reason: `CR ${q.n}: ${q.action}: ${q.reason}${q.action === "escalate" ? `; reworks ${q.reworks}` : ""}` });
+    push(act.group, { step, ...ticket ? { ticket } : {}, cr: q.n, ...head2 ? { head: head2 } : {}, ...q.action === "escalate" && q.reason === "rework cap" ? { trigger: routes.guards?.repeat?.trigger ?? "Repeat" } : {}, reason: `CR ${q.n}: ${q.action}: ${q.reason}${q.action === "escalate" ? `; reworks ${q.reworks}` : ""}` });
   };
-  for (const t of items) {
+  const cap = b.cycle?.max_rework ?? 3;
+  for (const t of prsAll ? [] : items) {
     if (human && t.labels.includes(human) && !released.has(t.id)) continue;
     const row = routes.tickets.find((r) => holdsFor(r, t, s));
     if (!row?.step) continue;
     if (row.step === "queue") {
-      const q = rows.find((r) => r.n === (crsOf.get(t.id) ?? [])[0]?.n);
+      const own = crsOf.get(t.id) ?? [];
+      const q = rows.find((r) => r.n === (own.find((c) => !byPerson(s, c)) ?? own[0])?.n);
       if (q) await fromQueue(q, t.id);
+    } else if (["build/build", "build/feedback"].includes(row.step) && (closedOf.get(t.id) ?? 0) >= cap) {
+      push(row.group, { step: "escalate", ticket: t.id, trigger: routes.guards?.repeat?.trigger ?? "Repeat", reason: `${row.step} held back: ${closedOf.get(t.id)} change requests closed unmerged, at cycle.max_rework` });
     } else push(row.group, { step: row.step, ticket: t.id, reason: describe(t, row) });
   }
-  for (const q of rows) if (!q.ticket) await fromQueue(q);
+  for (const q of rows) if (!q.ticket || prsAll) await fromQueue(q, q.ticket);
   const item = (id) => items.find((i) => i.id === id);
   const unblocks = new Set(items.flatMap((t) => blockers(t.body)));
   const rank = (w, k) => {
@@ -11449,7 +11465,9 @@ async function next(d) {
   for (const g of routes.groups) {
     if (g.scope && !g.scope.includes(scope ?? "cycle")) continue;
     if (g.min_envs && (b.product?.environments?.length ?? 0) < g.min_envs) continue;
-    let list = g.from === "learning-due" ? learning.due ? [{ step: g.step, reason: "learning.due" }] : [] : g.from === "every-run" ? [{ step: g.step, reason: "every run" }] : [...groups.get(g.name) ?? []];
+    const envs = b.product?.environments ?? [], steward2 = /^steward\/(staging|production)$/.exec(g.step ?? "")?.[1];
+    const due = !steward2 || scope !== void 0 || !d.forge || (await read(`steward ${steward2}`, () => stewardWork({ binding: b, board, forge: d.forge }, steward2 === "staging" ? envs[0] : envs[envs.length - 1])) ?? true);
+    let list = g.from === "learning-due" ? learning.due ? [{ step: g.step, reason: "learning.due" }] : [] : g.from === "every-run" ? due ? [{ step: g.step, reason: "every run" }] : [] : [...groups.get(g.name) ?? []];
     if (g.sort) {
       const keys = g.sort;
       list = list.map((w, i) => ({ w, i })).sort((x, y) => {
@@ -11464,7 +11482,7 @@ async function next(d) {
     if (g.fill) list = list.slice(0, Math.max(0, Number(template(g.fill.to, b) ?? 0) - items.filter((i) => i.status === g.fill.status).length));
     ordered.push(...list);
   }
-  const navigator = new Set(routes.navigator ?? []);
+  const navigator = new Set((routes.navigator ?? []).filter((x) => ["sync", "note", "ask"].includes(x)));
   const limit = Number(b.cycle?.failure_limit) || 0;
   const cycles = (comments ?? []).map((c) => parseHeartbeat(c.body)).filter((hb) => hb && (hb.kind ?? "cycle") === "cycle").slice(0, limit);
   const head = limit && cycles.length === limit && routes.guards?.repeat ? await read("vcs head", async () => d.head ? d.head() : void 0) : void 0;
@@ -11478,14 +11496,14 @@ async function next(d) {
     if (repeat && repeats(w)) return { step: w.ticket ? repeat.step : repeat.no_ticket ?? repeat.step, ...w.ticket ? { ticket: w.ticket } : {}, ...w.cr ? { cr: w.cr } : {}, trigger: repeat.trigger, reason: `${w.step} failed in each of the last ${limit} heartbeats on this factory` };
     return w;
   });
-  const cap = Number(b.parallel_agents) > 0 ? Number(b.parallel_agents) : Infinity;
+  const parallel = Number(b.parallel_agents) > 0 ? Number(b.parallel_agents) : Infinity;
   const work = [], later = [];
-  const mine = (w) => scope !== "prs" || !!subject && (w.cr === subject.n || !!w.ticket && subject.closes.includes(w.ticket));
-  for (const w of guarded.filter(mine)) (navigator.has(w.step) || work.filter((x) => !navigator.has(x.step)).length < cap ? work : later).push(w);
+  const mine = (w) => scope !== "prs" || prsAll || !!subject && (w.cr === subject.n || !!w.ticket && subject.closes.includes(w.ticket));
+  for (const w of guarded.filter(mine)) (navigator.has(w.step) || work.filter((x) => !navigator.has(x.step)).length < parallel ? work : later).push(w);
   const release = scope ? [] : [...released];
   return { idle: !work.length && !later.length && !release.length && !errors.length, holds: release, work, later, errors, ...exhausted ? { budget: "exhausted" } : {} };
 }
-var import_yaml5, valueAt, blockers, closed, byPerson, describe, USAGE4, cli9;
+var import_yaml5, valueAt, blockers, closed, byPerson, describe, USAGE4, cli10;
 var init_next = __esm({
   "src/next.ts"() {
     "use strict";
@@ -11494,6 +11512,7 @@ var init_next = __esm({
     init_comments();
     init_util();
     init_flow();
+    init_steward();
     init_skills();
     init_ledger();
     valueAt = (b, path) => path.split(".").reduce((v, k) => Array.isArray(v) && /^-?\d+$/.test(k) ? v.at(Number(k)) : v?.[k], b);
@@ -11502,7 +11521,7 @@ var init_next = __esm({
     byPerson = (s, cr) => !s.bots.has(String(cr.author).toLowerCase());
     describe = (t, r) => [t.status, ...Object.entries(r).filter(([k]) => !["status", "step", "group"].includes(k)).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`)].join("; ");
     USAGE4 = "usage: agentic-sdlc next [--scope issues|prs|releases] [--head <branch>] [--ticket <id>] [--idle-exit]";
-    cli9 = async (argv, ctx) => {
+    cli10 = async (argv, ctx) => {
       let a;
       try {
         a = parseArgs4({ args: argv, options: { ticket: { type: "string" }, "idle-exit": { type: "boolean" }, scope: { type: "string" }, head: { type: "string" } } });
@@ -11514,11 +11533,6 @@ ${USAGE4}`);
       const scope = a.values.scope ?? (a.values.head ? "prs" : void 0);
       if (scope && !["issues", "prs", "releases"].includes(scope)) {
         console.error(`--scope is issues, prs or releases
-${USAGE4}`);
-        return 2;
-      }
-      if (scope === "prs" && !a.values.head) {
-        console.error(`--scope prs needs --head <branch>
 ${USAGE4}`);
         return 2;
       }
@@ -11572,12 +11586,12 @@ ${USAGE4}`);
 // src/status.ts
 var status_exports = {};
 __export(status_exports, {
-  cli: () => cli10,
+  cli: () => cli11,
   liveStatus: () => liveStatus,
   personSteps: () => personSteps
 });
-import { existsSync as existsSync8, readFileSync as readFileSync11 } from "fs";
-import { join as join11 } from "path";
+import { existsSync as existsSync7, readFileSync as readFileSync10 } from "fs";
+import { join as join10 } from "path";
 function personSteps(b, trunkLines) {
   const repo = String(b.forge?.options?.repo ?? b.board?.options?.repo ?? "<owner>/<repo>");
   const out = [
@@ -11642,7 +11656,7 @@ async function liveStatus(d) {
   }
   return { waiting, cycle, heartbeat, broken };
 }
-var import_yaml6, cli10;
+var import_yaml6, cli11;
 var init_status = __esm({
   "src/status.ts"() {
     "use strict";
@@ -11652,13 +11666,13 @@ var init_status = __esm({
     init_next();
     init_ledger();
     init_ports();
-    cli10 = async (argv, ctx) => {
+    cli11 = async (argv, ctx) => {
       if (argv.length > 1) {
         console.error("usage: agentic-sdlc status");
         return 2;
       }
       const print = (o) => console.log(JSON.stringify(o, null, 2));
-      if (!existsSync8(join11(ctx.root, BINDING_PATH))) {
+      if (!existsSync7(join10(ctx.root, BINDING_PATH))) {
         print({ installed: false, install: "agentic-sdlc init" });
         return 0;
       }
@@ -11667,7 +11681,7 @@ var init_status = __esm({
       const problems = validate2(ctx.root, warnings);
       let b;
       try {
-        b = (0, import_yaml6.parse)(readFileSync11(join11(ctx.root, BINDING_PATH), "utf8"));
+        b = (0, import_yaml6.parse)(readFileSync10(join10(ctx.root, BINDING_PATH), "utf8"));
       } catch (e) {
         print({ installed: true, ok: false, problems: [e.message] });
         return 1;
@@ -11705,72 +11719,6 @@ var init_status = __esm({
   }
 });
 
-// src/steward.ts
-var steward_exports = {};
-__export(steward_exports, {
-  cli: () => cli11,
-  steward: () => steward
-});
-async function mergeShas(d, ids) {
-  const out = /* @__PURE__ */ new Map();
-  if (d.forge.closing) for (const id of ids) {
-    const s = (await d.forge.closing(id)).map((c) => c.mergeSha);
-    if (s.length) out.set(id, s);
-  }
-  const rest = ids.filter((id) => !out.has(id));
-  const merged = rest.length ? await d.forge.list({ state: "merged" }) : [];
-  for (const id of rest) out.set(id, merged.filter((c) => c.closes.includes(id)).map((c) => c.mergeSha));
-  return out;
-}
-async function steward(d, env) {
-  const envs = d.binding.product.environments;
-  if (!envs.includes(env)) throw new UsageError(`unknown environment ${env}; one of ${envs.join(", ")}`);
-  const deployments = await d.forge.deployments(env);
-  const out = { env, shipped: [] };
-  const newest = deployments[0];
-  if (newest && ["failure", "error"].includes(newest.state)) {
-    const tag = `(deployment ${newest.id})`;
-    const label = d.binding.board.labels.signal ?? "signal";
-    const filed = (await d.board.list({ label, state: "all" })).find((x) => x.title.includes(tag));
-    out.signal = filed ? filed.id : (await signal(d, "deploy", `Deploy to ${env} failed at ${newest.sha.slice(0, 12)} ${tag}`, `Deploy to ${env} failed.
-sha: ${newest.sha}
-url: ${newest.url}`, { env })).id;
-  }
-  const ok = deployments.find((x) => x.state === "success");
-  if (!ok) return out;
-  out.sha = ok.sha;
-  const isAnc = d.isAncestor;
-  if (!isAnc) return { ...out, unknown: true };
-  const opts = shippedOptions(envs);
-  const rank = (s) => opts.indexOf(s || opts[0]);
-  const target = `On ${env}`;
-  const todo = (await d.board.list({ status: ["Done"], state: "all" })).filter((x) => x.status === "Done" && rank(x.fields.shipped) < rank(target));
-  const byId = await mergeShas(d, todo.map((x) => x.id));
-  for (const x of todo) {
-    const anc = (byId.get(x.id) ?? []).map((s) => s ? isAnc(s, ok.sha) : void 0);
-    if (anc.includes(void 0)) out.unknown = true;
-    if (!anc.length || !anc.every((v) => v === true)) continue;
-    if (rank((await d.board.get(x.id)).fields.shipped) >= rank(target)) continue;
-    await d.board.set(x.id, "shipped", target);
-    out.shipped.push(x.id);
-  }
-  return out;
-}
-var cli11;
-var init_steward = __esm({
-  "src/steward.ts"() {
-    "use strict";
-    init_binding();
-    init_util();
-    init_gates();
-    cli11 = (argv, base) => guard(async () => {
-      const a = parseArgs(argv, []);
-      if (!a.pos[0]) throw new UsageError("steward <env> is required");
-      return steward(depsOf(base), a.pos[0]);
-    });
-  }
-});
-
 // src/mcp.ts
 var mcp_exports = {};
 __export(mcp_exports, {
@@ -11779,9 +11727,9 @@ __export(mcp_exports, {
   cli: () => cli12,
   handle: () => handle
 });
-import { mkdtempSync as mkdtempSync3, readFileSync as readFileSync12, rmSync as rmSync4, writeFileSync as writeFileSync5 } from "fs";
+import { mkdtempSync as mkdtempSync3, readFileSync as readFileSync11, rmSync as rmSync4, writeFileSync as writeFileSync4 } from "fs";
 import { tmpdir as tmpdir3 } from "os";
-import { join as join12 } from "path";
+import { join as join11 } from "path";
 import { createInterface } from "readline";
 function badArgument(s, args) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) return "arguments must be an object";
@@ -11837,9 +11785,9 @@ async function callTool(name, args, ctx) {
   }
   let dir;
   if (s.body) {
-    dir = mkdtempSync3(join12(tmpdir3(), "agentic-sdlc-mcp-"));
-    writeFileSync5(join12(dir, "body.md"), String(args.body));
-    argv.push("--body-file", join12(dir, "body.md"));
+    dir = mkdtempSync3(join11(tmpdir3(), "agentic-sdlc-mcp-"));
+    writeFileSync4(join11(dir, "body.md"), String(args.body));
+    argv.push("--body-file", join11(dir, "body.md"));
   }
   try {
     const { cli: cli13 } = await MODULES[s.group]();
@@ -12042,7 +11990,7 @@ var init_mcp = __esm({
     wire = (k) => "--" + k.replace(/_/g, "-");
     queue2 = Promise.resolve();
     realWrite = process.stdout.write.bind(process.stdout);
-    version = () => JSON.parse(readFileSync12(new URL("../package.json", import.meta.url), "utf8")).version;
+    version = () => JSON.parse(readFileSync11(new URL("../package.json", import.meta.url), "utf8")).version;
     isModern = (msg) => {
       const m = msg.params?._meta;
       return m !== null && typeof m === "object" && (`${META}protocolVersion` in m || `${META}clientCapabilities` in m);
@@ -12074,7 +12022,7 @@ var init_mcp = __esm({
 });
 
 // src/cli.ts
-import { readFileSync as readFileSync13 } from "fs";
+import { readFileSync as readFileSync12 } from "fs";
 async function main(argv, env = process.env) {
   let root = process.cwd();
   const args = [...argv];
@@ -12157,7 +12105,7 @@ var init_cli = __esm({
     INIT_FLAGS = "";
     version2 = () => {
       try {
-        return JSON.parse(readFileSync13(new URL("../package.json", import.meta.url), "utf8")).version;
+        return JSON.parse(readFileSync12(new URL("../package.json", import.meta.url), "utf8")).version;
       } catch {
         return "unknown";
       }
