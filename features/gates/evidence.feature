@@ -28,3 +28,9 @@ Feature: Gate evidence
     Then the exit code is 1
     And the output says "commands.evidence_check is unset"
 
+
+  Scenario: A revision with shell characters reaches the command as one word
+    Given the binding sets "product.evidence" to the list "report"
+    And the binding sets "commands.evidence_check" to 'node -e "process.exit(process.argv[1]===process.argv[2]?0:1)" {sha} "a b;c"'
+    When I run "gate evidence --sha 'a b;c'"
+    Then the exit code is 0

@@ -1,12 +1,12 @@
 // The run ledger, driven through the CLI on the local board (heartbeats are comments of the heartbeat ticket "1").
 // The fixtures write comments straight into .agents/board.json so that author and time are the scenario's own.
-// Exports capture() and the JSON-result steps' helpers for the bench steps.
+// Exports capture() and the JSON-result steps' helpers.
 // State on w.state: none. The JSON of the last run is w.last.json().
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { HEARTBEAT_MARKER, SCORES_MARKER, measures, hardFacts, type LedgerRun } from '../../src/ledger.ts';
-import { Given, When, Then, type DataTable } from '../support/steps.ts';
+import { HEARTBEAT_MARKER } from '../../src/ledger.ts';
+import { Given, Then, type DataTable } from '../support/steps.ts';
 import { Outcome, REPO, type World } from '../support/world.ts';
 import { usePack } from '../support/skillfix.ts';
 
@@ -94,14 +94,6 @@ Given('that heartbeat rescores:', (w, t: DataTable) => editLast(w, (hb) => {
   hb.rescores = t.hashes().map((r) => ({ id: r.id, ...(r.scorer ? { scorer: r.scorer } : {}), score: /^\d+$/.test(r.score) ? Number(r.score) : r.score, ...(r.by ? { by: r.by } : {}) }));
 }));
 Given('{string} posted the comment {string}', (w, by: string, text: string) => post(w, by, '1 hours ago', text));
-Given('{string} posted the scores {string} for run {string}', (w, by: string, scores: string, run: string) =>
-  post(w, by, '1 hours ago', `${SCORES_MARKER}\n\`\`\`json\n${JSON.stringify({ run, scores: scoresOf(scores), cap: 'outcome failed' })}\n\`\`\``));
-
-Given('a scorer {string} on the scale {string} that applies to {string}', (w, name: string, scale: string, applies: string) => {
-  const list = applies === '*' ? '*' : `[${applies}]`;
-  usePack(w, {});
-  w.write(`scorers/${name}.md`, `---\nname: ${name}\napplies_to: ${list}\nscale: ${scale}\n---\nq\n`);
-});
 Given('a skill pack with the build steps', (w) => usePack(w));
 Given('learning is enabled', (w) => w.binding({ learning: { enabled: true } }));
 Given('learning is due every {int} cycles', (w, n: number) => w.binding({ learning: { every_cycles: n } }));
@@ -134,43 +126,7 @@ Then('the JSON result has these values:', (w, t: DataTable) => {
 Then('the JSON result {string} is {string}', (w, path: string, value: string) => assert.equal(show(at(w, path)), value, path));
 Then('the JSON result {string} holds:', (w, path: string, doc: string) => assert.deepEqual(at(w, path), JSON.parse(doc), path));
 
-// ---- measures: the board and the forge are in memory, the clock is fixed ----
-const NOW = Date.parse('2026-11-14T00:00:00Z');
-const ago = (h: string) => new Date(NOW - Number(h) * 36e5).toISOString();
-const fieldsOf = (s: string) => Object.fromEntries(s.split(';').map((x) => x.trim()).filter(Boolean).map((p) => p.split('=').map((x) => x.trim())));
-type M = { items: unknown[]; crs: unknown[]; comments: Record<string, unknown[]> };
-const m = (w: World): M => (w.state.measures ??= { items: [], crs: [], comments: {} });
-
-Given('these tickets, with times in hours before 2026-11-14:', (w, t: DataTable) => {
-  for (const r of t.hashes()) {
-    m(w).items.push({
-      id: r.id, title: r.id, url: '', status: r.status, labels: (r.labels ?? '').split(',').map((x) => x.trim()).filter(Boolean), fields: fieldsOf(r.fields ?? ''),
-      children: [], assignees: [], createdAt: ago(r.created), updatedAt: ago(r.changed), statusChangedAt: ago(r.changed),
-    });
-  }
-});
-Given('the merged CRs:', (w, t: DataTable) => { for (const r of t.hashes()) m(w).crs.push({ n: r.cr, closes: r.closes.split(',').map((x) => x.trim()) }); });
-Given('{string} reported REMEDIATION REQUIRED on CR {string}', (w, author: string, cr: string) => {
-  (m(w).comments[cr] ??= []).push({ author, body: '<!-- verdict\nVerdict: REMEDIATION REQUIRED' });
-});
 Given('the change failure rate may be at most {string} over {int} days', (w, max: string, days: number) => w.binding({ product: { slo: { change_failure_rate_max: Number(max), window_days: days } } }));
-Given('the environments {string}', (w, list: string) => w.binding({ product: { environments: list.split(',').map((s) => s.trim()) } }));
 
-When('I measure the last {int} days', async (w, days: number) => {
-  const s = m(w);
-  const board: any = { list: async () => s.items }; // eslint-disable-line @typescript-eslint/no-explicit-any
-  const forge: any = { list: async () => s.crs, comments: async (n: string) => s.comments[n] ?? [] }; // eslint-disable-line @typescript-eslint/no-explicit-any
-  const result = await measures({ board, forge: s.crs.length ? forge : undefined, binding: w.adapterContext().binding, days, now: NOW });
-  w.last = new Outcome(0, JSON.stringify(result), '');
-});
-
-// ---- the hard-fact cap and the scores comment, as functions ----
-Given('a run {string} that ended {string} on CR {string} whose checks are:', (w, id: string, outcome: string, cr: string, t: DataTable) => {
-  w.state.cap = { run: { id, outcome, cr, skill: 'build' } as unknown as LedgerRun, checks: t.hashes().map((r) => ({ name: r.name, state: r.state })) };
-});
-When('the hard facts are read with the required checks {string}', (w, required: string) => {
-  const { run, checks } = w.state.cap;
-  w.last = new Outcome(0, JSON.stringify(hardFacts(run, { checks } as never, required.split(',').map((s) => s.trim()).filter(Boolean))), '');
-});
 Then('the JSON result {string} is the package file {string} followed by {string}', (w, path: string, file: string, tail: string) =>
   assert.equal(show(at(w, path)), `${w.path(file).replaceAll('\\', '/')}${tail}`, path));

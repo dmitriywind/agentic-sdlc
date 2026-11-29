@@ -161,16 +161,6 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
 
   return {
     async milestones() { return (await all('milestones?state=all')).map(toMilestone); },
-    async milestoneCreate(title, due) {
-      const had = (await all('milestones?state=open')).find((x) => x.title === title);
-      return toMilestone(had ?? await api('POST', 'milestones', { title, ...(due ? { due_on: `${due}T00:00:00Z` } : {}) }));
-    },
-    async milestoneDelete(title) {
-      const m = (await all('milestones?state=all')).find((x) => x.title === title);
-      if (!m) throw new Error(`${repo} has no milestone '${title}'`);
-      await api('DELETE', `milestones/${m.number}`);
-      return toMilestone(m);
-    },
     async list(q = {}) {
       const words = (q.search ?? '').toLowerCase().split(/\s+/).filter(Boolean);
       // Open issues only, with no body: the list is read every cycle. state 'all' adds the closed ones (Done, Cancelled).

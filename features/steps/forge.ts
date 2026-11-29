@@ -45,7 +45,7 @@ const pullRow = (r: Record<string, string>): Any => {
   };
 };
 
-function route(w: World, g: Fake, args: string[], input?: string): string {
+function route(_w: World, g: Fake, args: string[], input?: string): string {
   if (args[0] === 'pr') {
     if (args[1] === 'ready' && g.noDraft) throw new Error(DRAFT_ERR);
     return '';

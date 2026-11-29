@@ -1,10 +1,10 @@
 // What the process asks of a change request, decided from the binding: `forge verdict`, `forge land`, `forge queue`.
 // Merge safety lives here, on the agent side: the product's own CI and ruleset are the other half.
 // Built on the Forge port; no vendor call lives here.
-import type { AdapterContext, Binding, Board, CR, Comment, Forge, LandResult, QueueAction, QueueRow, VerdictResult } from '../ports.ts';
+import type { Binding, Board, CR, Comment, Forge, LandResult, QueueAction, QueueRow, VerdictResult } from '../ports.ts';
 import { ownersFor } from '../ports.ts';
 import { diffPaths, matchesAny } from '../gates.ts';
-import { isMarked, stamp, verdictOf } from '../comments.ts';
+import { approvedAt, isMarked, stamp, verdictOf } from '../comments.ts';
 import { pause } from '../exec.ts';
 import { UsageError } from './util.ts';
 
@@ -25,14 +25,14 @@ export function buildReport(body: string, headSha: string, pass: boolean): { tex
 }
 
 /** `forge verdict`: posts the report as a comment; `forge land` reads it. */
-export async function verdict(f: Forge, _ctx: AdapterContext, n: string, pass: boolean, body: string): Promise<VerdictResult> {
+export async function verdict(f: Forge, n: string, pass: boolean, body: string): Promise<VerdictResult> {
   const cr = await f.view(n);
   const { text, verdict: v } = buildReport(body, cr.headSha, pass);
   return { verdict: v, comment: await f.comment(n, text) };
 }
 
 /** The lane of a CR: its one ticket's Lane field (Fast only when it says so), and the forge accounts that must approve when the lane needs it. */
-export type Classify = (cr: CR) => Promise<{ class: string; who: string[] }>;
+type Classify = (cr: CR) => Promise<{ class: string; who: string[] }>;
 const needsApproval = (b: Binding, klass: string) => { const m = b.forge.human_approval ?? 'full-lane'; return m === 'always' || (m === 'full-lane' && klass === 'product-full'); };
 
 /**
@@ -68,9 +68,8 @@ async function ownerLabel(f: Forge, b: Binding, cr: CR, name: string): Promise<{
 }
 
 /** True when a product owner's `approve` comment names the CURRENT head sha: an approval binds to a commit. The label alone is not an approval. */
-async function approved(f: Forge, b: Binding, cr: CR): Promise<boolean> {
-  const owners = ownersFor(b.owners, 'forge').product.map((x) => x.toLowerCase());
-  return (await f.comments(cr.n)).some((c) => owners.includes(String(c.author ?? '').toLowerCase()) && isMarked(c.body, 'approve', cr.headSha));
+export async function approved(f: Forge, b: Binding, cr: CR): Promise<boolean> {
+  return approvedAt(await f.comments(cr.n), ownersFor(b.owners, 'forge').product, cr.headSha);
 }
 
 /** A required check's state: every entry of that name counts (a check run and a status may share a name); undefined when none reported. */
@@ -130,10 +129,10 @@ const trustedOf = (b: Binding): Set<string> => {
   return new Set([...o.bots, ...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance].filter(Boolean).map((x) => x.toLowerCase()));
 };
 
-export interface Next { action: QueueAction; reason: string; reworks: number; since?: string }
+interface Next { action: QueueAction; reason: string; reworks: number; since?: string }
 
 /** The Signal a `note` names: the second word of its marker ref (`<!-- note <head> <signal> -->`), else `Signal <id>`, `Signal #<id>` or `Signal: <id>` in the text. */
-export const noteSignal = (body: string): string | undefined => /^<!-- note \S+ ([^\s>]+) -->/.exec(body)?.[1] ?? /\bSignal[ \t]*[:#]?[ \t]*#?([A-Za-z][A-Za-z0-9]*-\d+|\d+)\b/i.exec(body)?.[1];
+const noteSignal = (body: string): string | undefined => /^<!-- note \S+ ([^\s>]+) -->/.exec(body)?.[1] ?? /\bSignal[ \t]*[:#]?[ \t]*#?([A-Za-z][A-Za-z0-9]*-\d+|\d+)\b/i.exec(body)?.[1];
 
 /** The Signal id the newest trusted `note` for the head names. */
 export function signalOfHead(cr: CR, comments: Comment[], b: Binding): string | undefined {

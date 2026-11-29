@@ -46,7 +46,7 @@ When('the hook receives the input {string}', (w, text: string) => { w.last = w.s
 // ---- Then ----
 Then(/the command is (blocked|allowed)/, (w, verdict: string) => assert.equal(w.last.code, verdict === 'blocked' ? 2 : 0, `${verdict} expected; stderr: ${w.last.stderr.trim()}`));
 Then('the agent is told {string}', (w, text: string) => assert.ok(w.last.stderr.includes(text), `stderr lacks "${text}":\n${w.last.stderr}`));
-Then('the hook entry that matches MCP tools matches {string}', (w, tool: string) => {
+Then('the hook entry that matches MCP tools matches {string}', (_w, tool: string) => {
   const entries = JSON.parse(readFileSync(HOOKS_JSON, 'utf8')).hooks.PreToolUse as { matcher: string }[];
   assert.ok(entries.some((e) => e.matcher !== 'Bash' && new RegExp(`^${e.matcher}$`).test(tool)), `no hook entry matches ${tool}`);
 });

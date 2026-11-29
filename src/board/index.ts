@@ -119,9 +119,6 @@ export const VERBS: Record<string, VerbSpec> = {
   close: { value: ['reason'] },
   child: {},
   bootstrap: {},
-  milestones: {},
-  'milestone-create': { value: ['due'] },
-  'milestone-delete': {},
   page: { value: ['out', 'connector'] },
 };
 
@@ -135,7 +132,6 @@ const USAGE = `usage: agentic-sdlc board <verb>
   comments <id> [--last <n>] [--kind <kind> [--ref <value>] | --marker <text>] [--author <a>]... [--trusted]
   hold <id> --kind <trigger> --body-file <f>    holds    release <id>
   close <id> --reason completed|not_planned    child <parent> <child>
-  milestones   milestone-create <title> [--due <YYYY-MM-DD>]   milestone-delete <title>   (github-issues)
   bootstrap   (the labels and the heartbeat ticket the binding needs; idempotent)
   page --out <dir> [--connector <name>]   (the owner's read-only board page and its data file, to publish on claude.ai)`;
 
@@ -213,14 +209,6 @@ export const cli: PortCli = async (argv, base) => {
         break;
       case 'child': need(2); out = await board.child(id, a.pos[1]); break;
       case 'bootstrap': out = await bootstrap(board, base.binding); break;
-      case 'milestones': case 'milestone-create': case 'milestone-delete': {
-        const m = { milestones: board.milestones, 'milestone-create': board.milestoneCreate, 'milestone-delete': board.milestoneDelete }[verb];
-        if (!m) throw new Error(`board ${verb}: this board has no milestones`);
-        if (verb !== 'milestones') need(1);
-        if (a.has('due') && !/^d{4}-d{2}-d{2}$/.test(a.get('due')!)) throw new Usage('board milestone-create: --due is YYYY-MM-DD');
-        out = verb === 'milestones' ? await board.milestones!() : verb === 'milestone-create' ? await board.milestoneCreate!(id, a.get('due')) : await board.milestoneDelete!(id);
-        break;
-      }
       case 'page': {
         if (!a.has('out')) throw new Usage('board page: --out <dir>');
         const dir = resolve(base.root, req('out'));

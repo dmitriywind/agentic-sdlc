@@ -1,4 +1,4 @@
-// The skill pack reader: one loader for validate, dispatch, the pack check, ledger and bench (references/architecture.md).
+// The skill pack reader: one loader for validate, dispatch, the pack check and the ledger (references/architecture.md).
 // A STEP is the unit that runs. Its id is `<skill>/<step>`, or the skill name alone for a one-step skill.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
-export const TIER_NAMES = ['fast', 'balanced', 'deep'];
+const TIER_NAMES = ['fast', 'balanced', 'deep'];
 
 /** The folder holding package.json, walking up from this file. AGENTIC_SDLC_PACKAGE overrides it (tests). */
 export function packageRoot(env: NodeJS.ProcessEnv = process.env): string {
@@ -19,14 +19,13 @@ export function packageRoot(env: NodeJS.ProcessEnv = process.env): string {
   }
   return d;
 }
-/** The skills and the scorers the CLI reads: its own package's, never a copy in the product. */
+/** The skills the CLI reads: its own package's, never a copy in the product. */
 export const skillsDir = (env: NodeJS.ProcessEnv = process.env) => join(packageRoot(env), 'skills');
-export const scorersDir = (env: NodeJS.ProcessEnv = process.env) => join(packageRoot(env), 'scorers');
 
 /** The skill a step id belongs to. */
 export const skillOf = (id: string): string => id.split('/')[0];
 /** The package's skill name for an installed folder name (copied installs write `sdlc-<name>`; `sdlc` stays). */
-export const logicalName = (folder: string): string => folder.replace(/^sdlc-(?=.)/, '');
+const logicalName = (folder: string): string => folder.replace(/^sdlc-(?=.)/, '');
 
 export interface Step {
   /** The logical skill name (`build`, never `sdlc-build`). */
@@ -41,8 +40,8 @@ export interface Step {
   /** Content hash of the skill folder (what a heartbeat row's skillHash holds). */
   hash: string;
 }
-export interface SkillInfo { skill: string; name: string; dir: string; file: string; steps: Step[] }
-export interface Pack { skills: SkillInfo[]; steps: Step[]; errors: string[]; warnings: string[] }
+interface SkillInfo { skill: string; name: string; dir: string; file: string; steps: Step[] }
+interface Pack { skills: SkillInfo[]; steps: Step[]; errors: string[]; warnings: string[] }
 
 /** Frontmatter (parsed) and body of a markdown file; undefined when either is missing or not YAML. */
 export function frontmatter(text: string): { fm: Record<string, any>; body: string } | undefined {
@@ -55,7 +54,7 @@ export function frontmatter(text: string): { fm: Record<string, any>; body: stri
 }
 
 /** Content hash of a skill folder: sorted relative paths and LF-normalised contents. 12 hex chars. */
-export function hashSkill(dir: string): string {
+function hashSkill(dir: string): string {
   const h = createHash('sha256');
   const files = (readdirSync(dir, { recursive: true, withFileTypes: true }) as import('node:fs').Dirent[])
     .filter((d) => d.isFile())
@@ -125,8 +124,8 @@ export function readSkills(dir: string): Pack {
 /** The step an id names, or undefined. */
 export const findStep = (pack: Pack, id: string): Step | undefined => pack.steps.find((s) => s.id === id);
 
-/** The ids a scorer's `applies_to` may name: every step id and every skill name. */
-export const scorerTargets = (pack: Pack): Set<string> => new Set([...pack.steps.map((s) => s.id), ...pack.skills.map((s) => s.skill)]);
+/** The ids an executors key may name: every step id and every skill name. */
+export const stepTargets = (pack: Pack): Set<string> => new Set([...pack.steps.map((s) => s.id), ...pack.skills.map((s) => s.skill)]);
 
 /**
  * Words and facts that tie a skill to one project setup. A skill holds process only:

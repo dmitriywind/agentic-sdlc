@@ -2,7 +2,7 @@
 // State on w.state: fetchCalls, result, error, failed, server, dist (path, or false when dist is not built), distOut.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { Given, When, Then, type DataTable } from '../support/steps.ts';

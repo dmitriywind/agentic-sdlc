@@ -9,7 +9,7 @@ import { createForge } from './forge/index.ts';
 import { createVcs } from './vcs/index.ts';
 import type { Binding, PortCli } from './ports.ts';
 import { lfSha } from './pristine.ts';
-import { packageRoot, readSkills, scorerTargets, skillsDir } from './skills.ts';
+import { packageRoot, readSkills, stepTargets, skillsDir } from './skills.ts';
 
 export { packageRoot };
 
@@ -20,7 +20,7 @@ const INSTALL_LOCK = '.agents/install.lock.json';
 const CLAUDE_IMPORT = 'CLAUDE.md#@AGENTS.md';
 
 /** Binding keys (top level and second level) that the template sets and this binding does not. */
-export function missingBindingKeys(template: string, binding: string): string[] {
+function missingBindingKeys(template: string, binding: string): string[] {
   const t = parse(template), b = parse(binding);
   const isMap = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
   if (!isMap(t) || !isMap(b)) return [];
@@ -170,7 +170,7 @@ export function validate(root: string, warnings: string[] = []): string[] {
   problems.push(...pack.errors.map((m) => `skill ${m}`));
   warnings.push(...pack.warnings.map((m) => `skill ${m}`));
   // An executors key names a step or a skill (or default).
-  const targets = scorerTargets(pack);
+  const targets = stepTargets(pack);
   for (const k of Object.keys(binding?.executors ?? {})) {
     if (k === 'default' || targets.has(k)) continue;
     warnings.push(`executors.${k} names no step or skill, so no dispatch uses it`);
@@ -218,13 +218,13 @@ export function trunkProtection(b: any, ctx: any): string[] { // eslint-disable-
 }
 
 /** The six labels by the binding's names (spec defaults where the binding names none). */
-export function labelNames(b: any): string[] { // eslint-disable-line @typescript-eslint/no-explicit-any
+function labelNames(b: any): string[] { // eslint-disable-line @typescript-eslint/no-explicit-any
   const l = b.board?.labels ?? {};
   return [l.signal ?? 'signal', l.idea ?? 'idea', l.human ?? 'needs-you', b.forge?.approval_label || 'approved', l.rework ?? 'rework', l.release ?? 'release'];
 }
 
 /** What only the owner can do (spec, Setup); doctor prints them, the setup skill walks through them. */
-export const OWNER_TODOS = [
+const OWNER_TODOS = [
   'install the Claude GitHub App on the repo',
   'install the agentic-sdlc plugin on claude.ai and create the cloud environment the four tasks run in',
   'protect the trunk with a ruleset that requires the product CI checks',

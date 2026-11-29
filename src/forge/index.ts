@@ -27,9 +27,7 @@ export const VERBS: Record<string, VerbSpec> = {
   verdict: { value: ['body-file'], bool: ['pass', 'fail'] },
   land: { value: ['wait'], num: ['wait'] },
   queue: {},
-  approvals: {},
   runs: { value: ['ref', 'workflow'], bool: ['failed'] },
-  run: {},
   whoami: {},
 };
 
@@ -65,7 +63,7 @@ export const cli: PortCli = (argv, ctx) =>
       }
       case 'verdict': {
         if (a.has('pass') === a.has('fail')) throw new UsageError('forge verdict: exactly one of --pass or --fail');
-        return verdict(f, { ...ctx, options: ctx.binding.forge.options }, n(), a.has('pass'), body());
+        return verdict(f, n(), a.has('pass'), body());
       }
       case 'label': {
         const [op, name] = [a.pos[1], a.pos[2]];
@@ -105,8 +103,6 @@ export const cli: PortCli = (argv, ctx) =>
           last: a.get('last') ? Number(a.get('last')) : undefined, marker,
         });
       }
-      case 'approvals': return f.approvals(n());
-      case 'run': return f.run(n());
       case 'whoami': if (!f.whoami) throw new Error('forge whoami: this forge adapter cannot say who it acts as'); return f.whoami();
       case 'runs': return f.runs({ ref: a.get('ref'), failed: a.has('failed'), workflow: a.get('workflow') });
       default: throw new UsageError(`unknown forge verb: ${verb}`);

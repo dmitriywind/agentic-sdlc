@@ -49,48 +49,38 @@ const TOOLS: Record<string, Spec> = {
   forge_label: S('forge', 'label', ['n', 'op', 'label'], {}, 'Add or remove a label on a change request (op: add|remove). Refuses to add forge.approval_label: only the owner approves.'),
   forge_release: S('forge', 'release', ['version'], { target: 'string' }, 'Create a GitHub Release: the tag (vcs.tag_prefix + version) is made on the target branch. Returns tag, url, id.', ['target']),
   forge_deployments: S('forge', 'deployments', [], { env: 'string', limit: 'integer' }, 'GitHub deployments of an environment, newest first, each with its latest status: id, sha, ref, state, createdAt, url.', ['env']),
-  forge_approvals: S('forge', 'approvals', ['n'], {}, 'Reviews of a change request: user, state, sha.'),
   forge_comment: S('forge', 'comment', ['n'], { kind: 'string', ref: 'string' }, 'Comment on a change request; kind stamps the marker first line (ref is its value).', [], true),
   forge_comments: S('forge', 'comments', ['n'], { last: 'integer', marker: 'string', kind: 'string', ref: 'string', author: 'strings', trusted: 'boolean' }, 'Read change request comments, newest first; kind (with ref) filters by marker; trusted keeps the binding bots and owners.'),
   forge_verdict: S('forge', 'verdict', ['n'], { pass: 'boolean', fail: 'boolean' }, 'Post the review report for the head (body) with its one Verdict line; forge_land reads it. Exactly one of pass or fail.', [], true),
   forge_land: S('forge', 'land', ['n'], { wait: 'integer' }, 'Squash-merge when the head is ready, every required check is green, a trusted verdict passes and the lane\'s approval is fresh; waits (minutes, default cycle.land_wait_minutes or 5) only for running checks: merged, waiting or blocked.'),
   forge_queue: S('forge', 'queue', [], {}, 'Every open change request with its one next action: review, rework, land, sync, wait or escalate.'),
   forge_runs: S('forge', 'runs', [], { ref: 'string', failed: 'boolean' }, 'List CI runs.'),
-  forge_run: S('forge', 'run', ['id'], {}, 'One CI run by id.'),
   vcs_start: S('vcs', 'start', ['name'], {}, 'Start a working tree.'),
   vcs_head: S('vcs', 'head', [], {}, 'Current ref and sha.'),
-  vcs_changed: S('vcs', 'changed', [], { since: 'string' }, 'Changed paths.'),
-  vcs_base: S('vcs', 'base', [], {}, 'Base sha.'),
   vcs_push: S('vcs', 'push', [], {}, 'Push the current work.'),
   vcs_cut: S('vcs', 'cut', ['rev', 'release'], {}, 'Cut a release ref.'),
-  vcs_tags: S('vcs', 'tags', [], { prefix: 'string' }, 'List tags.'),
-  vcs_drop: S('vcs', 'drop', ['name'], {}, 'Remove a tree made by vcs_start.'),
   dispatch: S('dispatch', '', ['skill'], { ticket: 'string', cr: 'string', run: 'string' }, 'Start a step (skill or skill/step) on a ticket or a change request (neither for learn/propose and steward/*). Prints the run\'s key and done line.'),
   steward: S('steward', '', ['env'], {}, 'Set Shipped to On <env> on the Done tickets merged at or before the newest successful deployment of the environment; a failed newest deployment files a Signal.'),
   ledger_runs: S('ledger', 'runs', [], { since: 'integer', skill: 'string' }, 'Runs read from heartbeats.'),
   ledger_summary: S('ledger', 'summary', [], { since: 'integer' }, 'Aggregated run measures and the learning trigger.'),
-  ledger_plan: S('ledger', 'plan', [], { run: 'string' }, 'Scorers, evidence and the hard-fact cap for one run.', ['run']),
-  ledger_record: S('ledger', 'record', [], { run: 'string', file: 'string' }, 'Record a scores file for one run.', ['run', 'file']),
-  ledger_hash: S('ledger', 'hash', ['skill_dir'], {}, 'Hash of a skill folder, for the heartbeat skillHash.'),
-  ledger_stale: S('ledger', 'stale', [], { max_hours: 'integer' }, 'Fails when the newest heartbeat is older than max_hours.', ['max_hours']),
 };
 
 const served = () => Object.keys(TOOLS);
 
 /** Legacy protocol versions (initialize handshake), newest first; the server uses only features common to all. */
-export const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 /** Modern protocol versions (per-request `_meta`, no handshake). */
-export const MODERN_VERSIONS = ['2026-07-28'];
+const MODERN_VERSIONS = ['2026-07-28'];
 const META = 'io.modelcontextprotocol/';
 const SERVER_INFO = () => ({ name: 'agentic-sdlc', version: version() });
 
 // Tool annotations come from these sets, keyed by tool name; no per-tool boilerplate.
-const READ = new Set(['board_list', 'board_get', 'board_comments', 'board_holds', 'forge_queue', 'forge_view', 'forge_diff', 'forge_list', 'forge_approvals', 'forge_comments', 'forge_runs', 'forge_run', 'forge_deployments',
-  'vcs_head', 'vcs_changed', 'vcs_base', 'vcs_tags', 'ledger_runs', 'ledger_summary', 'ledger_plan', 'ledger_hash', 'ledger_stale']);
-const DESTRUCTIVE = new Set(['board_close', 'forge_close', 'vcs_drop']);
+const READ = new Set(['board_list', 'board_get', 'board_comments', 'board_holds', 'forge_queue', 'forge_view', 'forge_diff', 'forge_list', 'forge_comments', 'forge_runs', 'forge_deployments',
+  'vcs_head', 'ledger_runs', 'ledger_summary']);
+const DESTRUCTIVE = new Set(['board_close', 'forge_close']);
 const IDEMPOTENT = new Set(['board_release', 'forge_land', 'board_move', 'board_set', 'board_label', 'board_assign', 'board_milestone', 'board_close', 'forge_ready', 'forge_draft', 'forge_sync', 'forge_label', 'steward',
-  'vcs_push', 'vcs_drop', 'ledger_record']);
-const LOCAL = new Set(['vcs_start', 'vcs_head', 'vcs_changed', 'vcs_base', 'vcs_tags', 'vcs_drop', 'ledger_hash']); // never reach an external system
+  'vcs_push']);
+const LOCAL = new Set(['vcs_start', 'vcs_head']); // never reach an external system
 const annotations = (name: string) => {
   const readOnlyHint = READ.has(name);
   return {

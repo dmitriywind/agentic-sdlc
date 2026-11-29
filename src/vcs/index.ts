@@ -12,9 +12,7 @@ export function createVcs(ctx: AdapterContext): Vcs {
 
 /** The flags each verb accepts; anything else is a usage error. */
 export const VERBS: Record<string, VerbSpec> = {
-  start: {}, head: {}, base: {}, push: {}, cut: {}, tag: {}, drop: {}, 'checkout-tests': {},
-  changed: { value: ['since'] },
-  tags: { value: ['prefix'] },
+  start: {}, head: {}, push: {}, cut: {},
 };
 
 export const cli: PortCli = (argv, ctx) =>
@@ -30,14 +28,8 @@ export const cli: PortCli = (argv, ctx) =>
     switch (verb) {
       case 'start': return v.start(need(0));
       case 'head': return v.head();
-      case 'changed': return v.changed(a.get('since'));
-      case 'base': return v.base();
       case 'push': return v.push();
       case 'cut': return v.cut(need(0), need(1));
-      case 'tag': await v.tag(need(0), need(1)); return {};
-      case 'drop': await v.drop(need(0)); return {};
-      case 'tags': return v.tags(a.get('prefix'));
-      case 'checkout-tests': await v.checkoutTests(need(0), a.pos.slice(1)); return {};
       default: throw new UsageError(`unknown vcs verb: ${verb ?? ''}`);
     }
   });

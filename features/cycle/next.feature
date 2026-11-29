@@ -328,6 +328,19 @@ Feature: The router asks the CLI what to do next and has the cycle write the hea
         | step               | ticket | cr |
         | steward/production |        |    |
 
+  Rule: The error budget of product.slo is reported spent when failures outrun the changes shipped
+
+    Scenario: A deploy failure with nothing shipped spends the budget
+      Given the change failure rate may be at most "0.5" over 30 days
+      And a deploy Signal "7" was filed just now
+      When the cycle asks what is next
+      Then the cycle reports the error budget as exhausted
+
+    Scenario: Without product.slo there is no budget to spend
+      Given a deploy Signal "7" was filed just now
+      When the cycle asks what is next
+      Then the cycle reports no error budget
+
   Rule: The heartbeat ends the cycle's claim
 
     Scenario: ledger heartbeat fills the run rows, posts the heartbeat and then the done line of the claim

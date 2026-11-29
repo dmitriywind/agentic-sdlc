@@ -19,16 +19,16 @@ type Action = { step?: string; group?: string; no_ticket?: boolean; by_person?: 
 type Sort = string | { label: string };
 type Group = { name: string; step?: string; from?: 'learning-due' | 'every-run'; min_envs?: number; scope?: string[]; sort?: Sort[]; cap?: unknown; fill?: { status: string; to: unknown } };
 type Guard = { step: string; trigger: string; no_ticket?: string };
-export interface Routes { tickets: Row[]; crs: Record<string, Action>; groups: Group[]; navigator: string[]; guards?: { over_budget?: Guard; repeat?: Guard } }
+interface Routes { tickets: Row[]; crs: Record<string, Action>; groups: Group[]; navigator: string[]; guards?: { over_budget?: Guard; repeat?: Guard } }
 
-export interface Work { step: string; ticket?: string; cr?: string; head?: string; trigger?: string; reason: string }
+interface Work { step: string; ticket?: string; cr?: string; head?: string; trigger?: string; reason: string }
 /** What an event task asks for: its tickets (issues), the CR of its head branch and that CR's ticket (prs), or the production steward (releases). */
-export type Scope = 'issues' | 'prs' | 'releases';
-export type Problem = { step: string; id?: string; msg: string };
-export interface NextResult { idle: boolean; holds: string[]; work: Work[]; later: Work[]; errors: Problem[]; budget?: 'exhausted' }
+type Scope = 'issues' | 'prs' | 'releases';
+type Problem = { step: string; id?: string; msg: string };
+interface NextResult { idle: boolean; holds: string[]; work: Work[]; later: Work[]; errors: Problem[]; budget?: 'exhausted' }
 
 /** The routes of the CLI's own skill pack. */
-export function readRoutes(): Routes {
+function readRoutes(): Routes {
   return parse(readFileSync(join(skillsDir(), 'sdlc', 'routes.yml'), 'utf8')) as Routes;
 }
 
@@ -59,7 +59,7 @@ const closed = (s: State, id: string) => (s.b.board.done_statuses ?? []).include
 const byPerson = (s: State, cr: CR) => !s.bots.has(String(cr.author).toLowerCase());
 
 /** Every condition of the row holds for the ticket (skills/sdlc/routes.yml names the vocabulary). */
-export function holdsFor(c: Cond, t: Item, s: State): boolean {
+function holdsFor(c: Cond, t: Item, s: State): boolean {
   return Object.entries(c).every(([k, v]) => {
     switch (k) {
       case 'step': case 'group': return true;
@@ -80,7 +80,7 @@ export function holdsFor(c: Cond, t: Item, s: State): boolean {
 
 const describe = (t: Item, r: Row) => [t.status, ...Object.entries(r).filter(([k]) => !['status', 'step', 'group'].includes(k)).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : v}`)].join('; ');
 
-export interface NextDeps {
+interface NextDeps {
   b: Binding; root: string; board: Board; forge?: Forge;
   classOf?: (cr: CR) => Promise<{ class: string; who: string[] }>;
   head?: () => Promise<string | undefined>;
@@ -158,7 +158,7 @@ export async function next(d: NextDeps): Promise<NextResult> {
   const all = comments ? flattenRuns(comments) : [];
   const learning = comments ? learningState(comments, b.learning?.every_cycles, b.learning?.enabled === true) : { due: false };
   const spend = new Map(ticketUse(all, b.cycle?.max_tokens_per_ticket).tickets.filter((t) => t.overBudget).map((t) => [t.ticket, t]));
-  const exhausted = b.product?.slo ? (await read('ledger measures', async () => errorBudget(await board.list({ state: 'all' }), b, now)))?.exhausted === true : false;
+  const exhausted = b.product?.slo ? (await read('error budget', async () => errorBudget(await board.list({ state: 'all' }), b, now)))?.exhausted === true : false;
 
   const s: State = { b, items, statusOf, crsOf, bots: new Set(ownersFor(b.owners, 'forge').bots.map((x) => x.toLowerCase())) };
   const trusted = new Set(Object.values(ownersFor(b.owners, 'forge')).flat().map((x) => x.toLowerCase()));

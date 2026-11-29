@@ -4,7 +4,7 @@
 // snap, listed, error.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Given, When, Then } from '../support/steps.ts';
 import type { World } from '../support/world.ts';
@@ -58,7 +58,15 @@ Given('a repository with a commit, and a later commit that adds {string}', (w, l
 });
 
 
-Given('a snapshot is taken of the first commit', async (w) => { w.state.snap = await w.state.vcs.snapshot!(w.state.base); });
+Given('the trunk has the tags {string}', (w, list: string) => {
+  // One day apart, oldest first, so the newest-first order does not depend on the clock.
+  for (const [i, n] of names(list).entries()) {
+    const at = `2026-01-0${i + 1}T00:00:00Z`;
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'tag', '-a', '-m', n, n], { cwd: main(w), stdio: 'pipe', env: { ...process.env, GIT_COMMITTER_DATE: at } });
+  }
+});
+When('the tags with the prefix {string} are listed', async (w, prefix: string) => { w.state.listed = await port(w).tags(prefix); });
+Then('the tags listed are {string}', (w, list: string) => assert.deepEqual(w.state.listed.map((t: { name: string }) => t.name), names(list)));
 
 Given('the change line {string} is started', async (w, name: string) => { await startLine(w, name); });
 When('the change line {string} is started again', async (w, name: string) => {
@@ -109,21 +117,12 @@ const attempt = async (w: World, f: () => Promise<unknown>) => {
 };
 When('I try the vcs verb {string} with {string} and {string}', (w, verb: string, a: string, b: string) => attempt(w, async () => {
   const v = port(w);
-  if (verb === 'changed') await v.changed(a);
-  else if (verb === 'start') await v.start(a);
-  else if (verb === 'tag') await v.tag(a, b);
+  if (verb === 'start') await v.start(a);
   else if (verb === 'cut') await v.cut(a, b);
-  else if (verb === 'snapshot') await v.snapshot!(a);
-  else if (verb === 'checkout-tests') await v.checkoutTests(a, b ? [b] : []);
   else throw new Error(`unknown verb ${verb}`);
 }));
 
-When('the snapshot gets the file {string} containing {string}', (w, file: string, text: string) => put(w.state.snap.workdir, file, text));
-When('the snapshot loses the file {string}', (w, file: string) => rmSync(join(w.state.snap.workdir, file)));
-
 // ---- Then ----
-Then('the files the line {string} changed are {string}', async (w, name: string, files: string) => assert.deepEqual(await line(w, name).vcs.changed(), names(files)));
-Then('the base of the line {string} is the trunk tip', async (w, name: string) => assert.equal((await line(w, name).vcs.base()).sha, git(main(w), 'rev-parse', 'main')));
 
 Then('the line {string} is at the commit that was pushed', (w, name: string) => assert.equal(git(line(w, name).workdir, 'rev-parse', 'HEAD'), w.state.pushed[name]));
 Then('the line {string} is at the commit the other clone pushed', (w, name: string) => assert.equal(git(line(w, name).workdir, 'rev-parse', 'HEAD'), w.state.otherSha));
@@ -135,7 +134,6 @@ Then('the call fails saying {string}', (w, text: string) => {
 });
 
 
-Then('the files the snapshot changed are {string}', async (w, files: string) => assert.deepEqual((await w.state.snap.changed()).sort(), names(files)));
 When('the line {string} cuts the release {string} at its head', async (w, name: string, release: string) => {
   const l = line(w, name);
   w.state.cut = await l.vcs.cut((await l.vcs.head()).sha, release);

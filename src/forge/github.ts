@@ -175,11 +175,6 @@ export function github(ctx: AdapterContext): Forge {
       const out = await gh(['api', '--paginate', `${api}/issues/${n}/comments`, '--jq', '.[] | {id: (.id | tostring), author: .user.login, createdAt: .created_at, body: .body, url: .html_url}']);
       return out.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
     },
-    async approvals(n) {
-      n = num(n);
-      const out = await gh(['api', '--paginate', `${api}/pulls/${n}/reviews`, '--jq', '.[] | {user: .user.login, state: (.state | ascii_downcase), sha: .commit_id, assoc: .author_association}']);
-      return out.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
-    },
     async labelEvents(n) {
       n = num(n);
       const out = await gh(['api', '--paginate', `${api}/issues/${n}/events?per_page=100`, '--jq', '.[] | select(.event == "labeled" or .event == "unlabeled") | {label: .label.name, action: .event, actor: (.actor.login // ""), bot: (.actor.type == "Bot"), at: .created_at}']);
@@ -191,10 +186,6 @@ export function github(ctx: AdapterContext): Forge {
       if (q.failed) a.push('--status', 'failure');
       if (q.workflow) a.push('--workflow', q.workflow);
       return JSON.parse(await gh(a)).map(runOf);
-    },
-    async run(id) {
-      if (!/^\d+$/.test(String(id))) throw new Error(`forge: not a run id: ${id}`);
-      return runOf(JSON.parse(await gh(['run', 'view', String(id), '--json', RUN_FIELDS])));
     },
     async whoami() {
       // The login gh acts as (a cloud session's proxy may refuse the user route: then the repo owner, said so).

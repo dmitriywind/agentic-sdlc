@@ -58,6 +58,13 @@ Feature: A binding is validated before anything runs
         | forge.ci_workflow          | "CI"                               |
         | paths.no_proof             | ["docs/**"]                        |
         | learning.judge_tier        | "fast"                             |
+        | learning.bench_size        | 20                                 |
+        | learning.bench_min_cases   | 20                                 |
+        | learning.bench_trials      | 3                                  |
+        | learning.bench_budget      | {"max_runs":10}                    |
+        | learning.auto_merge_classes | ["tuning"]                        |
+        | agent_command              | "claude -p"                        |
+        | traces                     | {"uri":"s3://t/{run_id}"}          |
 
   Rule: A bot that is also a product owner is the solo setup, and warns
 

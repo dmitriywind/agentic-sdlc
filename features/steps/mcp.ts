@@ -2,7 +2,7 @@
 // State on w.state: replies (every reply of the scenario, null for no reply), tools (the last tools/list).
 import assert from 'node:assert/strict';
 import { handle } from '../../src/mcp.ts';
-import { Given, When, Then, type DataTable } from '../support/steps.ts';
+import { When, Then, type DataTable } from '../support/steps.ts';
 import type { World } from '../support/world.ts';
 
 const M = 'io.modelcontextprotocol/';
