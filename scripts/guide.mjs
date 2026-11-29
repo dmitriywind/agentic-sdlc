@@ -38,7 +38,7 @@ const glossary = [...glossaryMd.matchAll(/^\| ([^|]+?) \| ([^|]+?) \|$/gm)]
 const components = readdirSync(join(root, 'scripts', 'guide', 'components')).filter((f) => f.endsWith('.js')).sort()
   .map((f) => `/* ---------- ${f} ---------- */\n${read('scripts', 'guide', 'components', f)}`).join('\n');
 if (/<\/script/i.test(components)) throw new Error('a component contains </script>');
-const data = JSON.stringify({ chapters, groups, glossary, blob: BLOB }).replaceAll('</', '<\\/');
+const data = JSON.stringify({ chapters, groups, glossary, blob: BLOB, version: JSON.parse(read('package.json')).version }).replaceAll('</', '<\\/');
 const page = read('scripts', 'guide', 'shell.html').replace('/*COMPONENTS*/', () => components).replace('/*GUIDE_DATA*/null', () => data);
 // GUIDE_OUT writes a preview copy elsewhere (for parallel work); the committed page is docs/guide.html.
 const out = process.env.GUIDE_OUT || join(root, 'docs', 'guide.html');

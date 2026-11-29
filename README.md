@@ -19,7 +19,7 @@ page, send a pull request back with the `rework` label, answer a question on an 
 and press **Release**. An approval binds to the commit you saw: a push makes it stale. Agents cannot approve; when the
 factory acts as your own account (solo), only the guard hook stands between the two: see
 [Your part](docs/guide/3-your-part.md). The design of the whole flow, with the four tasks and every
-step, is [the ticket flow](docs/ticket-flow.html).
+step, is [the ticket flow](docs/guide.html).
 
 ## Install
 
@@ -57,7 +57,7 @@ The CLI ships from Git only. The npm package named `agentic-sdlc` is a different
 
 ## Read more
 
-- [The ticket flow](docs/ticket-flow.html): who acts, the four tasks, the steps, the six labels.
+- [The ticket flow](docs/guide.html): who acts, the four tasks, the steps, the six labels.
 - [The guide](docs/guide/1-what-it-is.md), also as one page with interactive scenarios:
   [dmitriywind.github.io/agentic-sdlc](https://dmitriywind.github.io/agentic-sdlc/guide.html).
 - [The contract](references/architecture.md): ports, verbs, binding keys, tasks, the trust model.
