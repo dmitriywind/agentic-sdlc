@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rm
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, parseDocument } from 'yaml';
-import { ADAPTERS, BINDING_PATH, UNRESOLVED, bindingWarnings, loadBinding, unresolved, unresolvedValue, validateBinding } from './binding.ts';
+import { ADAPTERS, BINDING_PATH, PROFILES, UNRESOLVED, bindingWarnings, loadBinding, unresolved, unresolvedValue, validateBinding } from './binding.ts';
 import { HEARTBEAT, createBoard } from './board/index.ts';
 import { createForge } from './forge/index.ts';
 import { createVcs } from './vcs/index.ts';
@@ -267,15 +267,6 @@ function ignoreCliCache(root: string, log: string[]) {
   log.push(`added ${add.join(', ')} to .agents/.gitignore`);
 }
 
-/** The old pin lived in package.json: say how to drop it. Never edits the file. */
-function oldPinHint(root: string, log: string[]) {
-  try {
-    const doc = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-    if (doc?.devDependencies?.['agentic-sdlc'] !== undefined)
-      log.push(`package.json pins agentic-sdlc as a devDependency: remove it with npm rm agentic-sdlc (the pin is ${CLI_PIN})`);
-  } catch { /* no package.json, or not ours to judge */ }
-}
-
 /** Claude Code: tier subagents from binding.models, and CLAUDE.md importing AGENTS.md. Skills come from the plugin. */
 function claudeSetup(root: string, inst: Installer, log: string[], noPlugin: boolean, upgrade: boolean) {
   let models: Record<string, string> = {};
@@ -364,7 +355,7 @@ async function init(root: string, argv: string[], log: string[]) {
   const force = f.force === 'true';
   const profile = f.profile ?? 'individual';
   if (!ADAPTERS.board.includes(board)) throw new Error(`--board must be one of ${ADAPTERS.board.join('|')}, got '${board}'`);
-  if (!['individual', 'organization'].includes(profile)) throw new Error(`--profile must be individual or organization, got '${profile}'`);
+  if (!PROFILES.includes(profile)) throw new Error(`--profile must be individual or organization, got '${profile}'`);
   const org = profile === 'organization';
   if (vcs !== 'git') throw new Error(`--vcs must be git (v2 supports git only), got '${vcs}'`);
   if (!FORGES.includes(forge)) throw new Error(`--forge must be one of ${FORGES.join('|')}, got '${forge}'`);
@@ -387,7 +378,6 @@ async function init(root: string, argv: string[], log: string[]) {
   if (inst.copy('templates/bin/agentic-sdlc', LAUNCHER)) chmodSync(join(root, LAUNCHER), 0o755);
   ignoreCliCache(root, log);
   const upgrade = existsSync(join(root, BINDING_PATH)); // a binding means paths.factory: an upgrade writes only there
-  oldPinHint(root, log);
   if (noPlugin) registerMcp(pkg, root, force, log, upgrade);
   else log.push('MCP server: provided by the agentic-sdlc Claude Code plugin (use --no-plugin to write .mcp.json instead)');
   const scorers = join(pkg, 'scorers');

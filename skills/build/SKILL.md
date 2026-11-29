@@ -38,30 +38,30 @@ data.
    each red cause is listed for the fix, or the run stopped.
 4. **Change line.** `vcs start <name>` with the full name `vcs.change_pattern` gives, e.g. `feature/<ticket>-<name>` (it refuses any other); rework reuses the CR's source line.
    Work in the `workdir` it returns. Done when `vcs head` shows the change line.
-5. **Test first.** For each step of the spec's plan (Fast lane: its proof list), in order: write
+5. **Smallest solution.** Ask whether the code needs to exist at all. Reuse the codebase, then the
+   standard library, then the platform, then an installed dependency, before writing anything. Fix
+   a root cause once, where every caller routes through. Done when you can list, per changed
+   file, what was considered and why the new lines are needed.
+6. **Test first.** For each step of the spec's plan (Fast lane: its proof list), in order: write
    one failing proof through the public interface, see it red and keep the red output for the CR
    body, make it green, then refactor. Never test private internals. A fix commits its failing test
    first and weakens no assertion. Rework fixes each listed finding and cause first. Done when every
    proof of the plan passes.
-6. **Smallest solution.** Ask whether the code needs to exist at all. Reuse the codebase, then the
-   standard library, then the platform, then an installed dependency, before writing anything. Fix
-   a root cause once, where every caller routes through. Done when the CR body lists, per changed
-   file, what was considered and why the new lines are needed.
 7. **Fast check.** Apply `paths.review_checklist` and `paths.test_standard` to your own diff, run
    `commands.fast_check`, then `vcs push`. Done when no checklist line is breached, the command
    exits 0 and the push succeeded.
 8. **Draft CR.** New: `forge open --source <change line> --title <t> --body-file <f> --draft`,
    filling `paths.pr_template` in plain words: the one `Closes <id>`, what changed, why, how to see
-   it work, the step 6 list, and every deviation from the spec with its reason; then read `closes`
+   it work, the step 5 list, and every deviation from the spec with its reason; then read `closes`
    back with `forge view <n>`. Rework: the push is enough. Then `board move <id> "In review"
    --only-from "In progress"`. Done when `closes` lists exactly this ticket and it shows In review.
 
 ## Rules
 
 - Never mark the CR ready; `review/review` does.
-- Every deviation goes into a new spec comment. Promotion to Full follows
-  [Lanes](../sdlc/references/board.md#lanes). A deviation that changes design or scope is escalated,
-  not decided.
+- Record every deviation from the spec, with its reason, in the CR body and the done line; never post
+  a `spec` comment. Promotion to Full follows [Lanes](../sdlc/references/board.md#lanes). A deviation
+  that changes design or scope is escalated, not decided.
 - A defect outside the ticket becomes a new Signal, never a fix in this CR.
 - A diff that outgrows `ready_size_limit` is sent back to Backlog with the reason; a failure whose
   cause is unknown goes back to Backlog for `plan/shape` to diagnose.

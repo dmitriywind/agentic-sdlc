@@ -3,7 +3,7 @@
 
 agentic-sdlc delivers a product for you with Claude Code agents. Your GitHub issues are the board.
 A scheduled cloud run, the **cycle**, moves each issue one step at a time, from a raw signal to a
-merged and shipped change. CI checks decide what may merge, and no agent can skip them. You act
+merged and shipped change. CI checks decide what may merge, and no agent can skip the CI checks. You act
 when a rule says a person must decide, and you can do that from a phone.
 
 The skills (the process), your settings (the **binding**, `.agents/binding.yml`), the `agentic-sdlc`
@@ -40,8 +40,7 @@ issues, and a Claude subscription.
 <div class="callout warn">
 
 **Not a fit:** a forge other than GitHub, work with no automated checks, or a need for a second
-person to approve every change. It is early (0.2): interfaces may change before 1.0, and no full
-cycle has run yet on a real repository in a cloud routine.
+person to approve every change. It is early: the README states the status.
 
 </div>
 

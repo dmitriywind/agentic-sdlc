@@ -69,6 +69,7 @@ else the primary of `owners.product`, or of `owners.factory` for a factory chang
 ## Rules
 
 - One question per topic; walk decision branches one at a time, each with a default.
-- Ask about product intent; design, code and tooling choices are engineering's.
+- Ask about product intent. Engineering choices that fall under no trigger above are not asked; an
+  Architecture trigger always is.
 - The answer is recorded on the ticket. When it settles a term or a rule, the next step writes it
   into its owning doc.

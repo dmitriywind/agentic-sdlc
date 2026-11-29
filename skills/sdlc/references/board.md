@@ -21,7 +21,9 @@ Follow the [contract](contract.md).
   label, `board.labels.release` on a release request, one `signal:<stream>` per signal, and one of
   `board.env_labels` on a signal from a deployed environment.
 - **Moves** are explicit; the tracker's own automations are off. Read one ticket at a time (`board
-  get`); only the navigator lists the board, once per cycle.
+  get`); `next` reads the whole board once per cycle. A step may search (`board list --search`,
+  `--label`) or `forge list` for a duplicate, a CR or a release request, never to scan the board for
+  work.
 - **Milestone**: every open ticket carries one, the phase it ships in; children take the parent's.
   A due date, if any, is the only date. `board.later_milestone` holds accepted nice-to-have work:
   nothing shapes or builds it until `plan/groom` moves it to a dated milestone.

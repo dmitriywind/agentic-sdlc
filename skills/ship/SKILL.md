@@ -54,8 +54,8 @@ line and this step never runs.
    run; the Product owner approves its environment. Read the run once a minute within its wait in
    the contract; still running or awaiting approval then, post `board comment <request> --kind
    release-cut --ref <version> --body-file <f>` naming the run, and stop. A failed or rejected cut
-   sets the tickets back to On <env before last> and clears their version. Once the line exists,
-   `board close <request> --reason completed` and report progress per milestone. Done when the
+   sets the tickets back to On <env before last> and clears their version. Do that only if gate
+   `shipped` has not; check each ticket's `shipped` and `release_version` first. Once the line exists, `board close <request> --reason completed`. Done when the
    request is closed, or the `release-cut` comment is posted.
 
 ## Rules

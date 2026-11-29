@@ -7,7 +7,7 @@ metadata:
 
 # SDLC
 
-Seven skills, one per phase. A skill's steps are the units that run: `dispatch <skill>/<step>`, or
+Six skills, one per phase. A skill's steps are the units that run: `dispatch <skill>/<step>`, or
 `dispatch <skill>` for a one-step skill. Every step follows the [contract](references/contract.md).
 Statuses and Shipped: [statuses.md](references/statuses.md). Fields, lanes, sub-issues:
 [board.md](references/board.md).
@@ -43,13 +43,13 @@ One unattended run by a scheduler. On a fresh runner run `commands.setup` first.
    - `land`: `forge land <cr>`, then as the contract's Land says.
    - `sync`: `forge sync <cr>`.
    - `note`: one `forge comment <cr> --kind note --ref <head>` asking its author to update the CR.
-   - `escalate`, `ask`: follow the `escalate` skill with the entry's `trigger` and `reason`; `ask`
-     is one `board comment <heartbeat.ticket> --kind ask` to `owners.factory`, no hold.
+   - `escalate`: follow the `escalate` skill with the entry's `trigger` and `reason`.
+   - `ask`: one `board comment <heartbeat.ticket> --kind ask` to `owners.factory`; no hold, no skill.
 
    Any other step: `dispatch <step>` with the entry's `--ticket`, `--cr`, and for `learn/judge`
    `--run` and `--run-model`. Run the task it prints in a fresh context with its own scratch
-   folder, or leave a run it started elsewhere; `{ skipped: true }` or `{ skip: true }` goes in
-   your errors. When a run finishes, `next --ticket <its ticket>` and act on what it gives, under
+   folder, or leave a run it started elsewhere. On `{ skipped: true }` leave that entry alone and list it under `did` as skipped, not in
+   `errors`. `{ skip: true }` (a judge tier skip) is the same. Only a failed step goes in `errors`. When a run finishes, `next --ticket <its ticket>` and act on what it gives, under
    the caps the first `next` applied (`cycle.max_implementations` claims in all). Done when every
    entry is acted on, or the time budget is spent.
 5. **Review.** `next` again, since this cycle may have opened CRs; dispatch each `review/review`

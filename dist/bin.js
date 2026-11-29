@@ -11710,14 +11710,6 @@ function ignoreCliCache(root, log) {
   writeFileSync5(file, text);
   log.push(`added ${add.join(", ")} to .agents/.gitignore`);
 }
-function oldPinHint(root, log) {
-  try {
-    const doc = JSON.parse(readFileSync11(join12(root, "package.json"), "utf8"));
-    if (doc?.devDependencies?.["agentic-sdlc"] !== void 0)
-      log.push(`package.json pins agentic-sdlc as a devDependency: remove it with npm rm agentic-sdlc (the pin is ${CLI_PIN})`);
-  } catch {
-  }
-}
 function claudeSetup(root, inst, log, noPlugin, upgrade) {
   let models = {};
   try {
@@ -11801,7 +11793,7 @@ async function init(root, argv, log) {
   const force = f.force === "true";
   const profile = f.profile ?? "individual";
   if (!ADAPTERS.board.includes(board)) throw new Error(`--board must be one of ${ADAPTERS.board.join("|")}, got '${board}'`);
-  if (!["individual", "organization"].includes(profile)) throw new Error(`--profile must be individual or organization, got '${profile}'`);
+  if (!PROFILES.includes(profile)) throw new Error(`--profile must be individual or organization, got '${profile}'`);
   const org = profile === "organization";
   if (vcs !== "git") throw new Error(`--vcs must be git (v2 supports git only), got '${vcs}'`);
   if (!FORGES.includes(forge)) throw new Error(`--forge must be one of ${FORGES.join("|")}, got '${forge}'`);
@@ -11820,7 +11812,6 @@ async function init(root, argv, log) {
   if (inst.copy("templates/bin/agentic-sdlc", LAUNCHER)) chmodSync2(join12(root, LAUNCHER), 493);
   ignoreCliCache(root, log);
   const upgrade = existsSync8(join12(root, BINDING_PATH));
-  oldPinHint(root, log);
   if (noPlugin) registerMcp(pkg, root, force, log, upgrade);
   else log.push("MCP server: provided by the agentic-sdlc Claude Code plugin (use --no-plugin to write .mcp.json instead)");
   const scorers = join12(pkg, "scorers");

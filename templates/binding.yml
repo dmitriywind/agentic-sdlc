@@ -53,7 +53,7 @@ mcps: { browser: { command: "npx @playwright/mcp" } }
 # optional: traces { uri }, agent_command (bench run)
 models: { fast: sonnet, balanced: sonnet, deep: opus } # tier -> model, the one home: init writes .claude/agents/sdlc-<tier>.md from it
 
-commands: # optional: setup, preview, rollback, evidence_check
+commands: # optional: preview, evidence_check
   install: "unresolved: install dependencies in a fresh checkout"
   fast_check: "unresolved: the quick check build runs before the draft CR (typecheck or lint)"
   verify: "unresolved: the full test command the Required CI job runs"

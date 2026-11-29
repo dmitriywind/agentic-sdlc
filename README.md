@@ -5,7 +5,7 @@
 
 agentic-sdlc delivers a product for you with Claude Code agents, using your GitHub issues as the
 board. A scheduled Claude cloud routine moves each issue one step at a time, from a signal to a
-merged and shipped change, and CI checks that no agent can skip decide what merges. You answer the
+merged and shipped change, and CI checks decide what merges, and no agent can skip them. You answer the
 few questions a rule reserves for a person, from your phone.
 
 ```mermaid

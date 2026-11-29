@@ -15,13 +15,13 @@ One first call decides the job: `agentic-sdlc status` (compact JSON). Follow
 
 ## Install or repair
 
-1. **Install.** Not installed: run the `install` command `status` printed. Installed:
-   `agentic-sdlc init --upgrade`. Done when it exits 0; keep its `kept` and `next` lines for the report.
+1. **Install.** Not installed: run the `install` command `status` printed. Installed: skip to step 2,
+   since step 4 upgrades. Done when the install exits 0; keep its `kept` and `next` lines for the report.
 2. **Read the project** as [reading the project](references/project.md) says, and
    `agentic-sdlc forge whoami` for the login, the repo and the default branch.
 3. **Resolve the binding.** `agentic-sdlc validate --json` lists every `unresolved` key with a hint, and under
-   `missing` the keys the template has and an older binding lacks: add those from the template, and delete
-   `forge.options.token_env` unless the project sets that secret.
+   `missing` the keys the template has and an older binding lacks: add those from the template, and (organization
+   profile) keep `forge.options.token_env` only if the project sets that secret.
    Replace each in `.agents/binding.yml` with the value the project states; delete a key the project
    has no use for only where the reference says it may go. A value no source states stays unresolved
    and goes on the person's list: never write a guess as a fact. Done when every remaining unresolved

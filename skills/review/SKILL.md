@@ -23,5 +23,6 @@ Rules for every step:
 - Read the diff, the ticket and the spec, not the builder's notes.
 - `review/review` never runs the CR's code: no install, test or build command; CI runs it and posts
   checks. `review/verify` runs the head only through the product's own interface, on a preview.
-- Two questions only: is the diff correct, and does it meet the ticket.
+- Two questions drive the verdict: is the diff correct, and does it meet the ticket. Checks, the hunt
+  and the security and compliance passes serve those two.
 - A new push clears the verdict; the queue asks for a review of the new head.
