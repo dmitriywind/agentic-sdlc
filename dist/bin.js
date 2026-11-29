@@ -9486,7 +9486,6 @@ __export(ledger_exports, {
   pickRescores: () => pickRescores,
   plan: () => plan,
   readLedger: () => readLedger,
-  readRuns: () => readRuns,
   scorersFor: () => scorersFor,
   scoresComment: () => scoresComment,
   stats: () => stats,
@@ -9622,9 +9621,6 @@ async function readLedger(board, ticket, authors, graders = []) {
     if (parseHeartbeat(c.body) || isScores(c)) return trusted.includes(by);
     return owners.includes(by) && c.body.includes(GRADE_MARKER);
   });
-}
-async function readRuns(board, ticket, authors, q = {}, graders = []) {
-  return flattenRuns(await readLedger(board, ticket, authors, graders), q);
 }
 function learningState(comments, everyCycles, enabled = false) {
   const beats = comments.map((c) => parseHeartbeat(c.body)).filter((hb) => hb && (hb.kind ?? "cycle") === "cycle");
