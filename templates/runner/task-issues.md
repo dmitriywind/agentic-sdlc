@@ -5,4 +5,4 @@ and starts the step that call names (a Signal to `intake/triage`, an approved id
 ticket to `plan/groom`, a release issue to `ship/cut`). When `next` names nothing, stop: say so in one line.
 Never take the global `dispatch sdlc` lock. End with `ledger heartbeat --scope issues --file report.json`
 (the event record; only `sdlc-cycle` writes the cycle heartbeat).
-If the plugin skill is not loaded, read `$(npm root -g)/agentic-sdlc/skills/sdlc/SKILL.md` and follow it; run each step it dispatches on a general subagent with the model that `dispatch` prints.
+Fail closed: if the `agentic-sdlc` plugin skill and its guard hook are not loaded, make no writes: post nothing, take no lock, and stop with one line saying the plugin is not loaded.

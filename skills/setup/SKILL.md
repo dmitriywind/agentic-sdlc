@@ -27,15 +27,17 @@ Nothing of agentic-sdlc is installed in the product: setup writes one file, `.ag
    unresolved and goes on the person's list: never write a guess as a fact. Done when every remaining
    unresolved key has a reason.
 4. **Binding PR.** The binding reaches the trunk through a CR: `agentic-sdlc vcs start` a change line
-   (`feature/`), commit `.agents/binding.yml`, `agentic-sdlc vcs push`, then `agentic-sdlc forge open
-   --draft` the CR with a body naming what it adds. Done when the CR is open. The owner merges it
-   before the tasks run (step 8 lists it).
+   (`feature/`), commit `.agents/binding.yml`, `agentic-sdlc vcs push`, then `agentic-sdlc forge open`
+   the CR ready (not a draft) with a body naming what it adds. Done when the CR is open. Tell the owner
+   to merge it now.
 5. **Board.** `agentic-sdlc board bootstrap` creates the six labels and, while `heartbeat.ticket` is
    unresolved, the ledger issue; put the `heartbeat.id` it prints into `heartbeat.ticket`. A second run
    creates nothing. Done when it prints no new heartbeat.
-6. **Tasks.** Four tasks, each created with `/schedule` (Claude Code 2.1.225 or later) in a cloud
+6. **Tasks.** Only once the binding is on the trunk: check with `agentic-sdlc forge view <n>` that the
+   binding CR is merged. Not merged: create no task, stop here and end with the owner's to-do "merge the
+   binding PR, then run setup again". Merged: four tasks, each created with `/schedule` (Claude Code 2.1.225 or later) in a cloud
    environment of this repo whose setup script is `templates/runner/environment-setup.sh` of the plugin,
-   its `<version>` the plugin's version. The task's prompt is the plugin's file; its model is
+   its `<version>` the release tag of the plugin (e.g. `v0.3.2`). The task's prompt is the plugin's file; its model is
    `models.fast` (use `models.balanced` when the task stalls). Attach the triggers; on each pull request
    trigger add the filter *Head branch starts with* `feature/` (the prefix of `vcs.change_pattern`).
 
@@ -60,7 +62,7 @@ Nothing of agentic-sdlc is installed in the product: setup writes one file, `.ag
    both exit 0, or each remaining line is on the person's list.
 9. **Report.** Call `agentic-sdlc status` and end with a short checklist of the owner's to-dos, each marked
    checked or not checked by its `verified` value (`null`: cannot be checked from here, say so):
-   - merge the binding PR (before the tasks run);
+   - merge the binding PR (the tasks are created only after it is merged);
    - install the Claude GitHub App on the repo (https://github.com/apps/claude/installations/new, pick
      the repo only);
    - create the cloud tasks (`sdlc-issues`, `sdlc-prs`, `sdlc-releases`, `sdlc-cycle`) and their

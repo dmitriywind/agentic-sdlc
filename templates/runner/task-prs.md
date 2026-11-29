@@ -7,4 +7,4 @@ and starts the step that call names (`review/review` then `review/ready` and, on
 `build/feedback` for the owner's `rework` label; `merge/land` for the owner's `approved` label). When `next` names nothing, stop: say so in one line.
 Work on that pull request only. Never take the global `dispatch sdlc` lock. End with `ledger heartbeat --scope prs --file report.json`
 (the event record; only `sdlc-cycle` writes the cycle heartbeat).
-If the plugin skill is not loaded, read `$(npm root -g)/agentic-sdlc/skills/sdlc/SKILL.md` and follow it; run each step it dispatches on a general subagent with the model that `dispatch` prints.
+Fail closed: if the `agentic-sdlc` plugin skill and its guard hook are not loaded, make no writes: post nothing, take no lock, and stop with one line saying the plugin is not loaded.

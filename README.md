@@ -31,7 +31,7 @@ Once, on a computer with Claude Code 2.1.225 or later and Node 22.18 or later:
    binding (and opens a pull request with it, which you merge), creates the six labels and the ledger issue,
    creates the four tasks with their triggers, publishes the board page, runs `doctor`, and ends with your to-dos.
 3. **Do your to-dos in the product's own setup:** install the Claude GitHub App on the repo, make a
-   cloud environment (its setup script is `templates/runner/environment-setup.sh`), require the product's
+   cloud environment (its setup script is `templates/runner/environment-setup.sh`; replace `<version>` in its install line with the release tag, e.g. `v0.3.2`), require the product's
    CI checks in the trunk ruleset, deploy to at least two GitHub environments (the first staging-like, the last `production`), and
    have monitoring open issues labelled `signal`.
 

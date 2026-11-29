@@ -143,14 +143,14 @@ export async function boardPage(d: { board: Board; forge?: Forge; vcs?: Vcs; bin
   return {
     html, title,
     data: { at: now.toISOString(), repo: `${owner}/${repo}`, milestones, envs: envRows, items, done, runs, release },
-    capabilities: { mcp: { servers: [{ server: cfg.server, tools: ['list_issues', 'issue_read', 'issue_write', 'add_issue_comment'] }] } },
+    capabilities: { mcp: { servers: [{ server: cfg.server, tools: ['list_issues', 'issue_read', 'issue_write', 'add_issue_comment', 'list_pull_requests', 'pull_request_read'] }] } },
   };
 }
 
 /**
  * The newest merged commit whose tickets (Done, merged at or before it) are all on the first environment, the tickets it would
  * release, the next version and what blocks the Release button (references/architecture.md, ship/cut checks the same rule).
- * ponytail: "merged at or before" is the order of `forge list --state merged` (newest first), not a commit-graph check.
+ * ponytail: "merged at or before" is the order of `merged_at` (newest first), not a commit-graph check.
  */
 async function releaseOf(d: { forge?: Forge; vcs?: Vcs; binding: Binding }, all: Item[], envs: string[], ship: Record<string, number>, p0: string, now: Date) {
   const blockers: string[] = [], b = d.binding, last = envs.length - 1;
@@ -158,7 +158,8 @@ async function releaseOf(d: { forge?: Forge; vcs?: Vcs; binding: Binding }, all:
   if (!d.forge || envs.length < 2) { blockers.push(!d.forge ? 'no forge: the page was built without a connection to the repo' : 'a release needs two environments'); return out; }
   const idx = (i: Item) => ship[i.fields.shipped ?? 'Not shipped'] ?? -1;
   const doneTickets = all.filter((i) => i.status === 'Done');
-  const merged = (await d.forge.list({ state: 'merged', limit: 100 })).filter((c) => c.mergeSha);
+  // Merge order: `merged_at` descending (the forge lists by update, which a later comment changes).
+  const merged = (await d.forge.list({ state: 'merged', limit: 100 })).filter((c) => c.mergeSha).sort((x, y) => (y.mergedAt ?? '').localeCompare(x.mergedAt ?? ''));
   const mergedAt = (i: Item) => merged.findIndex((c) => c.closes.includes(i.id)); // -1: older than the list, taken as ready
   let cand = -1, stuck: Item[] = [];
   for (let k = 0; k < merged.length; k++) {

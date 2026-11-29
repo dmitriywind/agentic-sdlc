@@ -60,7 +60,7 @@ export function github(ctx: AdapterContext): Forge {
       n: String(p.number), url: p.html_url, title: p.title, source: p.head.ref, target: p.base.ref,
       headSha: p.head.sha, baseSha: p.base.sha, draft: !!p.draft || labelled(p),
       state: p.merged_at ? 'merged' : p.state === 'open' ? 'open' : 'closed',
-      behind: p.mergeable_state === 'behind', mergeSha: p.merged_at ? p.merge_commit_sha : undefined, closes: parseCloses(p.body ?? ''),
+      behind: p.mergeable_state === 'behind', mergeSha: p.merged_at ? p.merge_commit_sha : undefined, mergedAt: p.merged_at ?? undefined, closes: parseCloses(p.body ?? ''),
       checks: [
         // A re-run adds a check run with the same name: only the newest (highest id) counts.
         ...Object.values(Object.fromEntries([...runs].sort((x: any, y: any) => x.id - y.id).map((c: any) => [c.name, c])))
@@ -77,7 +77,7 @@ export function github(ctx: AdapterContext): Forge {
     n: String(p.number), url: p.html_url, title: p.title, source: p.head.ref, target: p.base.ref,
     headSha: p.head.sha, baseSha: p.base.sha, draft: !!p.draft || labelled(p),
     state: p.merged_at ? 'merged' : p.state === 'open' ? 'open' : 'closed',
-    behind: false, mergeSha: p.merged_at ? p.merge_commit_sha : undefined, closes: parseCloses(p.body ?? ''),
+    behind: false, mergeSha: p.merged_at ? p.merge_commit_sha : undefined, mergedAt: p.merged_at ?? undefined, closes: parseCloses(p.body ?? ''),
     checks: [], body: p.body ?? '', author: p.user?.login ?? '', labels: (p.labels ?? []).map((l: any) => l.name),
     ...(p.head.repo?.full_name ? { headRepo: p.head.repo.full_name } : {}),
   });

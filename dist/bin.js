@@ -8847,7 +8847,7 @@ async function boardPage(d) {
     html: html2,
     title,
     data: { at: now.toISOString(), repo: `${owner}/${repo}`, milestones, envs: envRows, items, done, runs, release },
-    capabilities: { mcp: { servers: [{ server: cfg.server, tools: ["list_issues", "issue_read", "issue_write", "add_issue_comment"] }] } }
+    capabilities: { mcp: { servers: [{ server: cfg.server, tools: ["list_issues", "issue_read", "issue_write", "add_issue_comment", "list_pull_requests", "pull_request_read"] }] } }
   };
 }
 async function releaseOf(d, all, envs, ship, p0, now) {
@@ -8859,7 +8859,7 @@ async function releaseOf(d, all, envs, ship, p0, now) {
   }
   const idx = (i) => ship[i.fields.shipped ?? "Not shipped"] ?? -1;
   const doneTickets = all.filter((i) => i.status === "Done");
-  const merged = (await d.forge.list({ state: "merged", limit: 100 })).filter((c) => c.mergeSha);
+  const merged = (await d.forge.list({ state: "merged", limit: 100 })).filter((c) => c.mergeSha).sort((x, y) => (y.mergedAt ?? "").localeCompare(x.mergedAt ?? ""));
   const mergedAt = (i) => merged.findIndex((c) => c.closes.includes(i.id));
   let cand = -1, stuck = [];
   for (let k = 0; k < merged.length; k++) {
@@ -9474,6 +9474,7 @@ function github(ctx) {
       state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
       behind: p.mergeable_state === "behind",
       mergeSha: p.merged_at ? p.merge_commit_sha : void 0,
+      mergedAt: p.merged_at ?? void 0,
       closes: parseCloses(p.body ?? ""),
       checks: [
         // A re-run adds a check run with the same name: only the newest (highest id) counts.
@@ -9499,6 +9500,7 @@ function github(ctx) {
     state: p.merged_at ? "merged" : p.state === "open" ? "open" : "closed",
     behind: false,
     mergeSha: p.merged_at ? p.merge_commit_sha : void 0,
+    mergedAt: p.merged_at ?? void 0,
     closes: parseCloses(p.body ?? ""),
     checks: [],
     body: p.body ?? "",

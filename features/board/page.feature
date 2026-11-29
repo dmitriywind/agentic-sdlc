@@ -6,7 +6,8 @@ Feature: The board page shows the owner the whole board and lets the owner act
   the pull request's state and the shipped field; each card names its current step and who it waits for. The data file also
   holds the latest runs of the heartbeat ticket's ledger and the release candidate with what blocks it. The page shows the
   file read-only; with the claude.ai GitHub connector it acts (label changes, comments, a new Signal, the Release issue) and
-  checks the open P0 and deploy Signals again before it opens the Release issue. Every project value comes from the binding.
+  checks the open P0 and deploy Signals again before it opens the Release issue. It also lists the open pull requests and their
+  current head live, and Approve reads the head at the click. Every project value comes from the binding.
 
   Background:
     Given the github-issues board adapter
@@ -52,7 +53,7 @@ Feature: The board page shows the owner the whole board and lets the owner act
   Scenario: The page has the nine stages and asks for the GitHub connector
     When the factory builds the board page on "2026-11-28T12:00:00Z"
     Then the page lists the stages "intake, plan, build, review, checks, merge, staging, release, production"
-    And the page asks for the connector "GitHub" with the tools "list_issues, issue_read, issue_write, add_issue_comment"
+    And the page asks for the connector "GitHub" with the tools "list_issues, issue_read, issue_write, add_issue_comment, list_pull_requests, pull_request_read"
 
   Scenario: Each card sits in the stage its GitHub state says and names who it waits for
     Given the repo has these issues:
@@ -220,3 +221,17 @@ Feature: The board page shows the owner the whole board and lets the owner act
     Given the binding sets "board.adapter" to "local"
     When the factory builds the board page on "2026-11-28T12:00:00Z"
     Then the verb fails matching "needs the github-issues board"
+
+  Scenario: The release candidate follows merge order, not update order
+    Given the repo has these issues:
+      | number | state  | closed at            | state reason | state line                      |
+      | 1      | closed | 2026-11-20T10:00:00Z | completed    | status=Done, shipped=On staging |
+      | 2      | closed | 2026-11-21T10:00:00Z | completed    | status=Done, shipped=On staging |
+    And these pull requests are merged, listed by last update:
+      | number | closes | merge sha | merged at            |
+      | 30     | 1      | aaa       | 2026-11-20T10:00:00Z |
+      | 31     | 2      | bbb       | 2026-11-21T10:00:00Z |
+    And the newest staging deployment is "success"
+    And the repo has the tags "v2026.11.1"
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data says the release candidate is "bbb" as version "2026.11.2" with the tickets "1, 2"

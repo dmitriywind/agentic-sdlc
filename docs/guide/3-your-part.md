@@ -64,10 +64,9 @@ without them those asks come to you.
 - **The whole board on one page.** `setup` publishes a board page on claude.ai and puts its link into
   `board.page`. One column per stage, from Intake to Production; each card shows its current step and who it
   waits for. It lists the newest runs, the health of the factory and every `needs-you`. With the GitHub
-  connector on claude.ai it also acts: change the action labels, comment, file a Signal, cancel a ticket, set a
-  milestone and press Release. The connector cannot clear a milestone or create or delete one: the page queues
-  those as "waiting" and the `setup` skill applies them at the next board update
-  ([the board page feature](../../features/board/page.feature), [the outbox feature](../../features/board/outbox.feature)).
+  connector on claude.ai it also lists the open pull requests live, and acts: change the action labels, comment,
+  file a Signal and press Release. Without the connector it is a read-only snapshot
+  ([the board page feature](../../features/board/page.feature)).
 - **A question.** GitHub notifications show new asks. Filter the issues on `needs-you`; reply to each.
 - **A pull request waits.** Read the diff and the review comment, then press **Approve** on the board page,
   or comment and add `rework`.

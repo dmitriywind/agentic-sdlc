@@ -270,7 +270,7 @@ Then('the bootstrap found the same heartbeat ticket', (w) => assert.deepEqual(w.
 // ---- board page ----
 // The forge the page reads: open and merged pull requests, their label history and the deployments; the vcs gives the tags.
 const crOf = (r: Record<string, string>, state: 'open' | 'merged') => ({
-  n: r.number, url: '', title: r.title || `pr${r.number}`, source: `feature/${r.number}`, target: 'main', headSha: `h${r.number}`, baseSha: '', ...(r['merge sha'] ? { mergeSha: r['merge sha'] } : {}),
+  n: r.number, url: '', title: r.title || `pr${r.number}`, source: `feature/${r.number}`, target: 'main', headSha: `h${r.number}`, baseSha: '', ...(r['merge sha'] ? { mergeSha: r['merge sha'] } : {}), ...(r['merged at'] ? { mergedAt: r['merged at'] } : {}),
   draft: r.draft === 'yes', state, behind: false, closes: csv(r.closes ?? ''), body: '', author: 'bot',
   checks: r.checks && r.checks !== 'none' ? [{ name: 'ci', state: r.checks }] : [],
 });
@@ -284,6 +284,7 @@ Given('the pull request {int} has an approve comment by {string} for the head {s
 Given('the pull request {int} was labeled {string} by {string}', (w, n: number, label: string, actor: string) => {
   (w.state.prEvents[String(n)] ??= []).push({ label, action: 'labeled', actor, bot: false, at: '2026-11-28T11:00:00Z' });
 });
+Given('these pull requests are merged, listed by last update:', (w, t: DataTable) => { w.state.mergedPrs = t.hashes().map((r) => crOf(r, 'merged')); });
 Given('these pull requests are merged, newest first:', (w, t: DataTable) => { w.state.mergedPrs = t.hashes().map((r) => crOf(r, 'merged')); });
 Given('the newest {word} deployment is {string}', (w, env: string, state: string) => { (w.state.deploys ??= {})[env] = [{ id: '1', sha: 'x', ref: 'main', state, createdAt: '', url: '' }]; });
 Given('the repo has the tags {string}', (w, tags: string) => { w.state.tags = csv(tags); });

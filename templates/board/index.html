@@ -144,6 +144,19 @@ function explain(e){
 const call=(tool,args)=>S.mcp.callTool(CFG.server,tool,{owner:CFG.owner,repo:CFG.repo,...args},{cache:false});
 async function labelsOf(n){const r=await call("issue_read",{method:"get_labels",issue_number:n});return((r.payload||{}).labels||[]).map(l=>typeof l==="string"?l:l.name).filter(Boolean)}
 async function addLabel(n,l){const cur=await labelsOf(n);if(!cur.includes(l))await call("issue_write",{method:"update",issue_number:n,labels:cur.concat(l)})}
+// Live pull requests: the open PRs and their current head sha, read now (the snapshot may be older). The payload shape is read tolerantly.
+const prList=p=>Array.isArray(p)?p:(p&&(p.pullRequests||p.pull_requests||p.items))||[];
+const headOf=p=>p&&((p.head&&p.head.sha)||p.head_sha||p.headSha)||"";
+async function liveHead(n){const r=await call("pull_request_read",{method:"get",pullNumber:Number(n)});const h=headOf(r.payload);if(!h)throw{code:"tool_error",message:"GitHub did not return the head of PR #"+n+"."};return h}
+async function loadLivePrs(){
+  const r=await call("list_pull_requests",{state:"open",perPage:100});
+  for(const p of prList(r.payload)){
+    const n=p.number,hs=headOf(p);if(!n)continue;
+    const it=S.items.find(i=>i.pr===n)||S.items.find(i=>new RegExp("(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#"+i.n+"\\b","i").test(p.body||""));
+    if(it){it.pr=n;if(hs)it.hs=hs}
+    else S.items.push({n,t:p.title||"PR #"+n,s:"In review",z:"",p:"",l:"",sh:"",h:false,k:"",m:"",c:"",st:p.draft?"review":"checks",step:p.draft?"review/review":"PR checks",w:p.draft?"agent":"",pr:n,hs,isPr:true});
+  }
+}
 const comment=(n,body)=>call("add_issue_comment",{issue_number:n,body});
 const closeIdea=n=>call("issue_write",{method:"update",issue_number:n,state:"closed",state_reason:"not_planned"});
 const newIssue=(title,body,labels)=>call("issue_write",{method:"create",title,body,labels});
@@ -273,7 +286,7 @@ function openCard(n,keep){
   if(it.h)sheet.append(el("p","msg","The factory waits for you here. Answer below; the next hourly run reads it.")); 
   const msg=el("p","msg");
   const run=(label,done,fn,cls)=>{const b=el("button","btn"+(cls?" "+cls:""),label);b.type="button";b.onclick=async()=>{b.disabled=true;msg.className="msg";msg.textContent="Working...";
-    try{await fn();msg.className="msg ok";msg.textContent=done}catch(e){msg.className="msg err";msg.textContent=explain(e)}b.disabled=false};return b};
+    try{await fn();msg.className="msg ok";msg.textContent=typeof done==="function"?done():done}catch(e){msg.className="msg err";msg.textContent=explain(e)}b.disabled=false};return b};
   if(S.live){
     const ta=field("Comment","Write a comment. The factory reads it on its next run."),row=el("div","line");
     const pr=it.pr||n;
@@ -283,14 +296,19 @@ function openCard(n,keep){
     }
     if(it.pr&&["review","checks","merge"].includes(it.st)){
       // The approval binds to the head this page shows: the comment names its sha, and a later push makes it stale.
-      row.append(run("Approve PR","Approved head "+(it.hs||"").slice(0,7)+" of #"+pr+": labeled "+CFG.labels.approved+" and commented. It merges when CI is green.",async()=>{
-        if(!it.hs)throw{code:"tool_error",message:"This PR's head is not in the board data. Ask Claude to publish the board again."};
-        await comment(pr,"<!-- approve "+it.hs+" -->\n\nApproved by the owner on the board page, for head "+it.hs);await addLabel(pr,CFG.labels.approved)},"primary"),
+      // The head is read from GitHub at the click, not from the snapshot.
+      let sha="";
+      row.append(run("Approve PR",()=>"Approval covers commit "+sha.slice(0,7)+" of #"+pr+". Merge/land runs when the owner-approved head is green; a later push needs a new approval.",async()=>{
+        sha=await liveHead(pr);
+        await comment(pr,"<!-- approve "+sha+" -->\n\nApproved by the owner on the board page, for head "+sha);await addLabel(pr,CFG.labels.approved)},"primary"),
         run("Send back","Sent back with your comment.",async()=>{const t=ta.value.trim();if(!t)throw{code:"tool_error",message:"Write the comment first."};await comment(pr,t);await addLabel(pr,CFG.labels.rework);ta.value=""}));
     }
     row.append(run("Comment","Comment posted.",async()=>{const t=ta.value.trim();if(!t)throw{code:"tool_error",message:"Write the comment first."};await comment(n,t);ta.value=""}));
     sheet.append(ta,row,msg);
-  }else sheet.append(el("p","msg","Actions need the "+CFG.server+" connector."));
+  }else{
+    if(it.pr&&["review","checks","merge"].includes(it.st)){const b=el("button","btn primary","Approve PR");b.type="button";b.disabled=true;sheet.append(b)}
+    sheet.append(el("p","msg","Read-only: approving and the other actions need the "+CFG.server+" connector."));
+  }
   const mine=S.runs.filter(r=>r.t===String(n)||(it.pr&&r.cr===String(it.pr)));
   sheet.append(el("h2",null,"Runs"),el("div","tw"));sheet.lastChild.append(runsTable(mine));
   $("scrim").hidden=false;if(!keep)x.focus();
@@ -316,6 +334,7 @@ $("title").textContent=CFG.repo+" board";
   await loadSnapshot();render();
   try{S.mcp=window.claude&&window.claude.use?await window.claude.use("mcp"):null}catch{S.mcp=null}
   S.live=!!S.mcp;render();
+  if(S.live){try{await loadLivePrs();render()}catch(e){note("Open pull requests could not be read live: "+explain(e),true)}}
   note(S.live?"Board as of "+(S.at?new Date(S.at).toLocaleString():"the snapshot")+".":"Board as of "+(S.at?new Date(S.at).toLocaleString():"the snapshot")+", read-only. Actions need the "+CFG.server+" connector on claude.ai.",!S.live);
 })();
 </script>

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SessionStart: a few lines of orientation, printed to stdout (Claude Code adds it to the session's context).
-// Under the plugin the skills are agentic-sdlc:<name>; a project install (init --no-plugin) names them sdlc and sdlc-<name>.
+// Under the plugin the skills are agentic-sdlc:<name>; outside it they are named sdlc and sdlc-<name>.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 

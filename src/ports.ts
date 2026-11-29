@@ -65,6 +65,8 @@ export interface CR {
   headSha: string;
   baseSha: string;
   mergeSha?: string;
+  /** When the CR merged (ISO time); the order of releases. */
+  mergedAt?: string;
   draft: boolean;
   state: 'open' | 'merged' | 'closed';
   behind: boolean;
