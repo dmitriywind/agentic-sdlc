@@ -12,7 +12,7 @@ import { exec } from '../../src/exec.ts';
 import { createVcs } from '../../src/vcs/index.ts';
 import type { Vcs } from '../../src/ports.ts';
 
-const binding = { vcs: { adapter: 'git', options: {}, trunk: 'main', release_prefix: 'release/', tag_prefix: 'v', change_pattern: 'claude/feature/<ticket>-<name>', factory_change_pattern: 'claude/factory/<name>' } } as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const binding = { vcs: { adapter: 'git', options: {}, trunk: 'main', release_prefix: 'release/', tag_prefix: 'v', change_pattern: 'claude/feature/<ticket>-<name>' } } as any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const portAt = (root: string): Vcs => createVcs({ root, binding, options: {}, env: process.env, exec, http: async () => ({}) });
 const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
 const put = (dir: string, name: string, text: string) => { mkdirSync(dirname(join(dir, name)), { recursive: true }); writeFileSync(join(dir, name), text); };

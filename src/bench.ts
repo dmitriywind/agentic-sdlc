@@ -26,7 +26,7 @@ export interface BenchCase {
   area?: string; // the most touched top-two-level directory of the CR's product files
   mergedAt?: string; // the ticket's last update, as the merge time
 }
-/** scorerInput: the prompt and the agent's changed files, for learn/judge to score later. */
+/** scorerInput: the prompt and the agent's changed files, for a scorer to score later. */
 export interface CaseResult { id: string; trial?: number; pass: boolean; minutes: number; error?: string; scorerInput?: string; skipped?: 'budget' /* not run: learning.bench_budget was spent; never a failure, never a pass */ }
 export interface BenchResult { model: string; factory?: string; suite?: string; at: string; cases: CaseResult[]; passRate: number; minutes: number }
 export interface Suite { name: string; cases: BenchCase[] }

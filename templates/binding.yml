@@ -62,7 +62,7 @@ sizes: [XS, S, M, L, XL]
 ready_size_limit: M
 fast_lane_max_size: S
 priorities: [P0, High, Default, Low]
-p0_setters: [owner, plan/triage]
+p0_setters: [owner, intake/triage]
 max_subissue_depth: 1
 spec_marker: "spec.md"
 stall_minutes: 60 # keep it above the longest step run

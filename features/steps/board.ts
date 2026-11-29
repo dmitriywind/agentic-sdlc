@@ -6,7 +6,6 @@ import { Given, When, Then, type DataTable } from '../support/steps.ts';
 import type { World } from '../support/world.ts';
 import { bootstrap, createBoard } from '../../src/board/index.ts';
 import { boardPage, type BoardPage } from '../../src/board/page.ts';
-import { applyOutbox } from '../../src/board/outbox.ts';
 import { HEARTBEAT_MARKER } from '../../src/ledger.ts';
 import type { AdapterContext, Board, Forge, Item, LogicalField, Vcs } from '../../src/ports.ts';
 
@@ -333,11 +332,6 @@ Then('the board data says the release is blocked by {string}', (w, list: string)
 Then('the board data says the release is not blocked', (w) => assert.deepEqual(pageOf(w).data.release.blockers, []));
 Then('the board data lists the runs {string}', (w, list: string) => assert.equal(pageOf(w).data.runs.map((r: Any) => `${r.step}=${r.out}${r.t ? '#' + r.t : ''}`).join(', '), list));
 
-// ---- board page --apply: the outbox documents the page stored, one file each ----
-Given('the outbox holds the document {string}:', (w, id: string, doc: string) => w.write(`outbox/${id}.json`, doc));
-When('the factory applies the outbox', async (w) => attempt(w, (b) => applyOutbox(b, w.path('outbox'))));
-Then('the outbox result is {string}', (w, want: string) => assert.equal((w.state.result as Any[]).map((r) => `${r.id}:${r.ok ? 'ok' : 'failed'}`).join(', '), want));
-Then('the outbox note of {string} matches {string}', (w, id: string, re: string) => assert.match((w.state.result as Any[]).find((r) => r.id === id).note, new RegExp(re)));
 Then('the page names the repo {string} and the environments {string}', (w, repo: string, envs: string) => {
   const c = cfgOf(w); assert.equal(c.owner + '/' + c.repo, repo); assert.equal(c.envs.join(', '), envs);
 });

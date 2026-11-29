@@ -258,22 +258,15 @@ export interface Binding {
     human_approval?: 'full-lane' | 'always' | 'never';
     /** The label an owner applies to a CR to approve its current head (GitHub refuses a review by the CR's author). Absent: approved. */
     approval_label?: string;
-    /** Gate provenance: agent commits carry Agent-Run and Agent-Model trailers. off (default) does nothing; warn reports; require fails the check `agent-provenance`. */
-    provenance?: 'off' | 'warn' | 'require';
-    review_check_name?: string;
-    verify_check_name?: string;
     required_checks: string[];
-    planned_checks?: string[];
-    /** The trunk CI workflow and the deploy workflows (first, last environment) the delivery workflow watches; init writes them there. */
+    /** The trunk CI workflow. */
     ci_workflow?: string;
-    deploy_workflows?: string[];
   };
   vcs: {
     adapter: 'git';
     options?: Record<string, unknown>;
     trunk: string;
     change_pattern: string;
-    factory_change_pattern?: string;
     release_prefix: string;
     tag_prefix: string;
     version_scheme: 'calver' | 'semver';
@@ -284,10 +277,8 @@ export interface Binding {
   agent_command?: string;
   commands: {
     setup?: string; install: string; fast_check: string; verify: string; rollback?: string;
-    /** Deploys a CR head for review/verify (run by that step, not by the CLI). */
+    /** Deploys a CR head for build/verify (run by that step, not by the CLI). */
     preview?: string;
-    /** Runs proof files on the merge base; {files} is filled. Without it, gate proofs-on-base fails closed. */
-    proofs_on_base?: string;
     /** Exits 0 when every product.evidence kind exists for {sha}; the release ready check runs it. */
     evidence_check?: string;
   };
@@ -304,7 +295,7 @@ export interface Binding {
   cycle: { max_implementations: number; min_ready: number; time_budget_minutes: number; failure_limit: number; dedupe_minutes?: number; max_rework?: number; land_wait_minutes?: number; max_tokens_per_ticket?: number };
   heartbeat: { ticket: string };
   /** delivery: release-line (default) cuts release lines for the last environment; continuous ships every environment from the trunk. */
-  product: { environments: string[]; proofs: string[]; delivery?: 'release-line' | 'continuous'; evidence?: ('sbom' | 'provenance' | 'signature')[]; slo?: { change_failure_rate_max: number; window_days: number } };
+  product: { environments: string[]; proofs: string[]; evidence?: ('sbom' | 'provenance' | 'signature')[]; slo?: { change_failure_rate_max: number; window_days: number } };
   /** Per-step overrides of the one harness run (model, caps): the key is `<skill>/<step>`, else `<skill>`, else `default` is used (a one-step skill is named by the skill alone). */
   executors?: { default?: StageDef; [step: string]: StageDef | undefined };
   learning: {
@@ -331,5 +322,4 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const patternRe = (p: string) =>
   new RegExp('^' + p.split(/(<ticket>|<name>)/).map((x) => x === '<ticket>' ? '[A-Za-z0-9_-]+' : x === '<name>' ? '[a-z0-9]+(?:-[a-z0-9]+)*' : esc(x)).join('') + '$');
 
-/** A name that fits `vcs.change_pattern` or `vcs.factory_change_pattern`. */
-export const isChangeLine = (b: Binding, n: string): boolean => patternRe(b.vcs.change_pattern).test(n) || (!!b.vcs.factory_change_pattern && patternRe(b.vcs.factory_change_pattern).test(n));
+export const isChangeLine = (b: Binding, n: string): boolean => patternRe(b.vcs.change_pattern).test(n);

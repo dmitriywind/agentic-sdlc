@@ -26,7 +26,7 @@ export interface LedgerRun {
   tokens?: number;
   minutes?: number;
   outcome: string; // done | sent_back | failed | escalated | timeout | capped (ended on a turn, token or minute cap)
-  score?: number; // 0-4: the done-conditions scorer from learn/judge
+  score?: number; // 0-4: the done-conditions scorer from the scorer
   scores?: Record<string, ScoreValue>; // v6: one per scorer in .agents/scorers/
   trace?: string; // v6: run id for traces.uri
   error?: string;

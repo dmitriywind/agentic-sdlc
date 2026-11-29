@@ -65,12 +65,12 @@ const TOOLS: Record<string, Spec> = {
   vcs_cut: S('vcs', 'cut', ['rev', 'release'], {}, 'Cut a release ref.'),
   vcs_tags: S('vcs', 'tags', [], { prefix: 'string' }, 'List tags.'),
   vcs_drop: S('vcs', 'drop', ['name'], {}, 'Remove a tree made by vcs_start.'),
-  dispatch: S('dispatch', '', ['skill'], { ticket: 'string', cr: 'string', run: 'string', run_model: 'string' }, 'Start a step (skill or skill/step) on a ticket or, for a factory CR, on cr (neither for learn/improve). Prints the run\'s key and done line.'),
+  dispatch: S('dispatch', '', ['skill'], { ticket: 'string', cr: 'string', run: 'string' }, 'Start a step (skill or skill/step) on a ticket or a change request (neither for learn/propose and steward/*). Prints the run\'s key and done line.'),
   steward: S('steward', '', ['env'], {}, 'Set Shipped to On <env> on the Done tickets merged at or before the newest successful deployment of the environment; a failed newest deployment files a Signal.'),
   ledger_runs: S('ledger', 'runs', [], { since: 'integer', skill: 'string' }, 'Runs read from heartbeats.'),
   ledger_summary: S('ledger', 'summary', [], { since: 'integer' }, 'Aggregated run measures and the learning trigger.'),
   ledger_plan: S('ledger', 'plan', [], { run: 'string' }, 'Scorers, evidence and the hard-fact cap for one run.', ['run']),
-  ledger_record: S('ledger', 'record', [], { run: 'string', file: 'string' }, 'Record a judge run\'s scores file for one run.', ['run', 'file']),
+  ledger_record: S('ledger', 'record', [], { run: 'string', file: 'string' }, 'Record a scores file for one run.', ['run', 'file']),
   ledger_hash: S('ledger', 'hash', ['skill_dir'], {}, 'Hash of a skill folder, for the heartbeat skillHash.'),
   ledger_stale: S('ledger', 'stale', [], { max_hours: 'integer' }, 'Fails when the newest heartbeat is older than max_hours.', ['max_hours']),
 };
@@ -154,7 +154,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: Ctx) {
   const s = served().includes(name) ? TOOLS[name] : undefined;
   const fail = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
   if (!s) return fail(`unknown tool '${name}'`);
-  if (name === 'dispatch' && args.ticket === undefined && args.cr === undefined && args.skill !== 'learn/improve') return fail('dispatch: ticket or cr required');
+  if (name === 'dispatch' && args.ticket === undefined && args.cr === undefined && args.skill !== 'learn/propose' && !String(args.skill).startsWith('steward/')) return fail('dispatch: ticket or cr required');
   const missing = [...s.pos, ...s.req, ...(s.body ? ['body'] : [])].filter((k) => args[k] === undefined);
   if (missing.length) return fail(`${name}: ${missing.join(', ')} required`);
   if (name === 'forge_view' && args.n === undefined && args.sha === undefined) return fail('forge_view: n or sha required');

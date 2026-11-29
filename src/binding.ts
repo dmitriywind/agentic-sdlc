@@ -148,7 +148,6 @@ export function validateBinding(b: Binding): string[] {
   for (const [k, v] of lists) if (v !== undefined && !Array.isArray(v) && hintOf(v) === undefined) p.push(`${k} must be a list`);
   for (const k of ['human', 'signal', 'idea', 'rework', 'release']) if (x.board?.labels !== undefined && typeof x.board.labels?.[k] !== 'string') p.push(`board.labels.${k} must be a label name`);
   if (x.vcs?.version_scheme !== undefined && !['calver', 'semver'].includes(x.vcs.version_scheme)) p.push(`vcs.version_scheme '${x.vcs.version_scheme}' is not one of calver|semver`);
-  if (x.learning?.judge_tier !== undefined && !TIERS.includes(x.learning.judge_tier)) p.push(`learning.judge_tier '${x.learning.judge_tier}' is not one of ${TIERS.join('|')}`);
   for (const c of x.learning?.auto_merge_classes ?? []) if (c !== 'tuning') p.push(`learning.auto_merge_classes '${c}': only tuning may merge without the factory owner`);
   return p;
 }
@@ -159,7 +158,7 @@ const REMOVED: [string, (x: any) => unknown][] = [
   ['board.fields', (x) => x.board?.fields], ['board.options.field_ids', (x) => x.board?.options?.field_ids],
   ['forge.review_check_name', (x) => x.forge?.review_check_name], ['forge.verify_check_name', (x) => x.forge?.verify_check_name], ['forge.planned_checks', (x) => x.forge?.planned_checks],
   ['forge.provenance', (x) => x.forge?.provenance], ['forge.deploy_workflows', (x) => x.forge?.deploy_workflows], ['vcs.factory_change_pattern', (x) => x.vcs?.factory_change_pattern],
-  ['paths.factory', (x) => x.paths?.factory], ['commands.proofs_on_base', (x) => x.commands?.proofs_on_base], ['product.delivery', (x) => x.product?.delivery],
+  ['paths.factory', (x) => x.paths?.factory], ['commands.proofs_on_base', (x) => x.commands?.proofs_on_base], ['product.delivery', (x) => x.product?.delivery], ['learning.judge_tier', (x) => x.learning?.judge_tier],
 ];
 
 /** Non-fatal advice; validateBinding holds the hard rules. */

@@ -6,7 +6,8 @@ import { UsageError, bodyFile, parseStrict, type VerbSpec } from '../forge/util.
 import { createGithubIssuesBoard, HEARTBEAT } from './github-issues.ts';
 import { createLocalBoard } from './local.ts';
 import { boardPage } from './page.ts';
-import { applyOutbox } from './outbox.ts';
+import { createForge } from '../forge/index.ts';
+import { createVcs } from '../vcs/index.ts';
 import { packageRoot } from '../install.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -119,7 +120,7 @@ export const VERBS: Record<string, VerbSpec> = {
   milestones: {},
   'milestone-create': { value: ['due'] },
   'milestone-delete': {},
-  page: { value: ['out', 'apply'] },
+  page: { value: ['out', 'connector'] },
 };
 
 const USAGE = `usage: agentic-sdlc board <verb>
@@ -134,7 +135,7 @@ const USAGE = `usage: agentic-sdlc board <verb>
   close <id> --reason completed|not_planned    child <parent> <child>
   milestones   milestone-create <title> [--due <YYYY-MM-DD>]   milestone-delete <title>   (github-issues)
   bootstrap   (the labels and the heartbeat ticket the binding needs; idempotent)
-  page [--out <dir>] [--apply <dir>]   (the owner's read-only board page and its data file, to publish on claude.ai; --apply: do what the page's outbox holds)`;
+  page --out <dir> [--connector <name>]   (the owner's read-only board page and its data file, to publish on claude.ai)`;
 
 export const cli: PortCli = async (argv, base) => {
   const [verb, ...rest] = argv;
@@ -219,15 +220,16 @@ export const cli: PortCli = async (argv, base) => {
         break;
       }
       case 'page': {
-        if (!a.has('out') && !a.has('apply')) throw new Usage('board page: --out <dir> or --apply <dir>');
-        const applied = a.has('apply') ? await applyOutbox(board, resolve(base.root, a.get('apply')!)) : undefined;
-        if (!a.has('out')) { out = applied; break; }
+        if (!a.has('out')) throw new Usage('board page: --out <dir>');
         const dir = resolve(base.root, req('out'));
-        const p = await boardPage({ board, binding: base.binding, template: readFileSync(join(packageRoot(), 'templates/board/index.html'), 'utf8') });
+        const b = base.binding;
+        const forge = createForge({ ...base, options: b.forge.options });
+        const vcs = createVcs({ ...base, options: b.vcs.options ?? {} });
+        const p = await boardPage({ board, forge, vcs, binding: b, template: readFileSync(join(packageRoot(), 'templates/board/index.html'), 'utf8'), connector: a.get('connector') });
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, 'index.html'), p.html);
         writeFileSync(join(dir, 'board.json'), JSON.stringify(p.data));
-        out = { page: join(dir, 'index.html'), data: join(dir, 'board.json'), title: p.title, capabilities: p.capabilities, ...(applied ? { applied } : {}) };
+        out = { page: join(dir, 'index.html'), data: join(dir, 'board.json'), title: p.title, capabilities: p.capabilities };
         break;
       }
       default: throw new Usage(`unknown board verb '${verb}'`);

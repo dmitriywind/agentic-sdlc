@@ -44,10 +44,7 @@ Nothing of agentic-sdlc is installed in the product: setup writes one file, `.ag
 
    Done when each task lists its prompt and triggers. A task that exists is updated, never duplicated.
 6. **Board page.** Only with a tool that publishes a page on claude.ai:
-   - When a tool reads the page's store, write each document of its `outbox` collection to a scratch folder as
-     `<id>.json`, and run `agentic-sdlc board page --apply <that folder> --out <a scratch folder>`. Delete from
-     the store each document the `applied` list marks `ok: true`; on each other set `state: "failed"` and `note`.
-   - Without the outbox: `agentic-sdlc board page --out <a scratch folder>`.
+   - Run `agentic-sdlc board page --out <a scratch folder> [--connector <name>]`.
    - Publish its `page` with its `data` file beside it as `board.json`, under the `title` and with the
      `capabilities` it prints. `board.page` set: publish to that URL. Not set: put the new URL into `board.page`.
    Never commit the two files. Without a publishing tool, skip the step and say so in the report.
