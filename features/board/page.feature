@@ -55,6 +55,10 @@ Feature: The board page shows the owner the whole board and lets the owner act
     Then the page lists the stages "intake, plan, build, review, checks, merge, staging, release, production"
     And the page asks for the connector "GitHub" with the tools "list_issues, issue_read, issue_write, add_issue_comment, list_pull_requests, pull_request_read"
 
+  Scenario: The page is told the bot logins, so a stranger's pull request never takes a card
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the page lists the bot logins "bot"
+
   Scenario: Each card sits in the stage its GitHub state says and names who it waits for
     Given the repo has these issues:
       | number | labels | state  | closed at            | state reason | state line                          |

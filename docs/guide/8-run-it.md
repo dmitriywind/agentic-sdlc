@@ -3,7 +3,7 @@
 
 What you do after the first run: watch it, upgrade it, and, if you want, let it learn. The commands run in a
 Claude Code session with the plugin (it puts `agentic-sdlc` on the Bash path) or after `npm install -g
-github:dmitriywind/agentic-sdlc#v<version>`.
+github:dmitriywind/agentic-sdlc#v0.3.2` (the full tag of the release you want).
 
 ## Watch it
 

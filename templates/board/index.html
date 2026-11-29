@@ -153,7 +153,10 @@ async function loadLivePrs(){
   for(const p of prList(r.payload)){
     const n=p.number,hs=headOf(p);if(!n)continue;
     const it=S.items.find(i=>i.pr===n)||S.items.find(i=>new RegExp("(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#"+i.n+"\\b","i").test(p.body||""));
-    if(it){it.pr=n;if(hs)it.hs=hs}
+    // A stranger's PR never replaces or claims a card's PR: only a PR by one of the binding's bots does.
+    const bot=CFG.bots.includes(String((p.user&&p.user.login)||"").toLowerCase());
+    if(it&&(it.pr===n||bot)){it.pr=n;if(hs)it.hs=hs}
+    else if(it)continue;
     else S.items.push({n,t:p.title||"PR #"+n,s:"In review",z:"",p:"",l:"",sh:"",h:false,k:"",m:"",c:"",st:p.draft?"review":"checks",step:p.draft?"review/review":"PR checks",w:p.draft?"agent":"",pr:n,hs,isPr:true});
   }
 }
@@ -300,6 +303,7 @@ function openCard(n,keep){
       let sha="";
       row.append(run("Approve PR",()=>"Approval covers commit "+sha.slice(0,7)+" of #"+pr+". Merge/land runs when the owner-approved head is green; a later push needs a new approval.",async()=>{
         sha=await liveHead(pr);
+        if(it.hs&&sha!==it.hs)throw{code:"tool_error",message:"the PR changed since this page loaded; reload to review the new head"};
         await comment(pr,"<!-- approve "+sha+" -->\n\nApproved by the owner on the board page, for head "+sha);await addLabel(pr,CFG.labels.approved)},"primary"),
         run("Send back","Sent back with your comment.",async()=>{const t=ta.value.trim();if(!t)throw{code:"tool_error",message:"Write the comment first."};await comment(pr,t);await addLabel(pr,CFG.labels.rework);ta.value=""}));
     }

@@ -65,6 +65,22 @@ Feature: Board bootstrap creates what the board needs, once
     When the factory bootstraps the board
     Then the bootstrap migrated the issues ""
 
+  Scenario: A stranger's issue with a state line in its body and no trusted state comment gets one, once
+    Given the github-issues board adapter
+    And the binding sets "heartbeat.ticket" to "unresolved: the heartbeat ticket id"
+    And the repo has these issues:
+      | number | author   | state line           |
+      | 5      | stranger | status=Ready, size=S |
+      | 6      | stranger | status=Ready         |
+      | 7      | fo       | status=Ready         |
+      | 8      | stranger |                      |
+    And the issue 6 has the comment by "bot" saying '<!-- agentic-sdlc:state {"status":"In progress"} -->'
+    When the factory bootstraps the board
+    Then the bootstrap migrated the issues "5"
+    And the issue 5 has the state comment "Ready"
+    When the factory bootstraps the board
+    Then the bootstrap migrated the issues ""
+
   Scenario: A repo with no status label shows no 0.2 trace, so no issue is touched
     Given the github-issues board adapter
     And the binding sets "heartbeat.ticket" to "unresolved: the heartbeat ticket id"

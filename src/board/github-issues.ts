@@ -27,6 +27,8 @@ const parseState = (body?: string): State | undefined => {
   const m = [...(body ?? '').matchAll(STATE)].pop(); // the last state line, anywhere in the body
   try { return m ? JSON.parse(m[1]) : undefined; } catch { return undefined; }
 };
+// A state comment is nothing but the marker line: a person's comment that merely quotes one never counts.
+const parseStateComment = (body?: string): State | undefined => (/^<!-- agentic-sdlc:state \{.*\} -->$/.test((body ?? '').trim()) ? parseState(body) : undefined);
 const stripState = (body?: string) => (body ?? '').replace(STATE, '').replace(/\s+$/, '');
 const withState = (body: string | undefined, st: State) => `${stripState(body)}\n\n<!-- agentic-sdlc:state ${JSON.stringify(st)} -->`;
 
@@ -66,14 +68,20 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
   const o = ownersFor(ctx.binding?.owners, 'board');
   const trusted = new Set([...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance, ...o.bots].map((x) => x.toLowerCase()));
   const isTrusted = (x: any) => trusted.has(String(x?.user?.login ?? '').toLowerCase());
-  // ponytail: one comments read per untrusted-author issue that has comments; cache or label it if a list of strangers' issues grows large.
-  const stateOf = async (i: any): Promise<State | undefined> => {
+  // ponytail: one comments read per open untrusted-author issue that has comments (4 at a time); cache or label it if a list of strangers' issues grows large.
+  // `lite` skips the read for a closed issue: its status comes from `state`, and only its fields are lost.
+  const stateOf = async (i: any, lite = false): Promise<State | undefined> => {
     if (isTrusted(i)) return parseState(i.body);
-    if (i.comments === 0) return undefined;
-    return (await all(`issues/${i.number}/comments`)).filter((c) => isTrusted(c)).map((c) => parseState(c.body)).filter(Boolean).pop();
+    if (i.comments === 0 || (lite && i.state === 'closed')) return undefined;
+    return (await all(`issues/${i.number}/comments`)).filter((c) => isTrusted(c)).map((c) => parseStateComment(c.body)).filter(Boolean).pop();
+  };
+  /** Posts the state comment of a stranger's issue; the CLI's own identity must be trusted, or the next read would not see it. */
+  const postState = async (i: any, st: State) => {
+    const c = await api('POST', `issues/${i.number}/comments`, { body: `<!-- agentic-sdlc:state ${JSON.stringify(st)} -->` });
+    if (!isTrusted(c)) throw new Error(`the state comment on #${i.number} was posted by '${c?.user?.login}', who is not trusted: add that login to owners.bots in the binding`);
   };
   const toItem = async (i: any, withBody = true): Promise<Item> => {
-    const st = (await stateOf(i)) ?? {}, status = statusOf(i, st);
+    const st = (await stateOf(i, true)) ?? {}, status = statusOf(i, st);
     const fields: Item['fields'] = {};
     for (const f of LOGICAL) if (st[f] !== undefined) fields[f] = String(st[f]);
     const since = i.state === 'closed' ? i.closed_at : st.since;
@@ -97,7 +105,7 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
     if (isTrusted(i)) return void await api('PATCH', `issues/${i.number}`, { ...extra, body: withState(i.body, st) });
     // A stranger's issue keeps its body: the state goes in a comment by the CLI's own identity (the newest one wins).
     if (Object.keys(extra).length) await api('PATCH', `issues/${i.number}`, extra);
-    await api('POST', `issues/${i.number}/comments`, { body: `<!-- agentic-sdlc:state ${JSON.stringify(st)} -->` });
+    await postState(i, st);
   };
   const get = async (id: string): Promise<Item> => {
     const raw = await issue(id);
@@ -159,6 +167,18 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
     return ids;
   };
 
+  /** An open stranger's issue whose body holds a state line but no trusted state comment gets one (its body line is ignored). The ids it changed. */
+  const adopt = async (): Promise<string[]> => {
+    const ids: string[] = [];
+    for (const i of (await all('issues?state=open')).filter((x) => boarded(x) && !isTrusted(x))) {
+      const st = parseState(i.body);
+      if (!st || await stateOf(i)) continue;
+      await postState(i, st);
+      ids.push(String(i.number));
+    }
+    return ids;
+  };
+
   const toMilestone = (m: any): Milestone => ({
     title: m.title, number: m.number, ...(m.due_on ? { due: String(m.due_on).slice(0, 10) } : {}), open: m.open_issues ?? 0, closed: m.closed_issues ?? 0, state: m.state === 'closed' ? 'closed' : 'open',
   });
@@ -173,7 +193,9 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
         .filter((i) => boarded(i) || (q.label?.toLowerCase() === releaseLabel && has(i, releaseLabel) && !i.pull_request && !heartbeat(i)))
         .filter((i) => words.every((w) => `${i.title}\n${stripState(i.body)}`.toLowerCase().includes(w)))
         ;
-      return (await Promise.all(found.map((i) => toItem(i, false))))
+      const items: Item[] = [];
+      for (let k = 0; k < found.length; k += 4) items.push(...(await Promise.all(found.slice(k, k + 4).map((i) => toItem(i, false)))));
+      return items
         .filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));
     },
     get,
@@ -229,7 +251,7 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
       const uniq = [...new Set(ls)];
       const created = uniq.filter((l) => !known!.has(l.toLowerCase())), existing = uniq.filter((l) => known!.has(l.toLowerCase()));
       await ensureLabels(created);
-      const migrated = await migrate();
+      const migrated = [...await migrate(), ...await adopt()];
       if (!hb) return { created, existing, migrated };
       // The heartbeat is off the board by its title, so a second run finds it again.
       const had = (await all('issues?state=open')).find((i) => !i.pull_request && i.title === hb.title);

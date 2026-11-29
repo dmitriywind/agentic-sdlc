@@ -7878,7 +7878,7 @@ var init_comments = __esm({
   "src/comments.ts"() {
     "use strict";
     init_util();
-    KINDS = ["spec", "verdict", "note", "verify", "manual-check", "ask", "heartbeat", "dispatch", "done", "approve"];
+    KINDS = ["spec", "verdict", "note", "verify", "manual-check", "ask", "heartbeat", "dispatch", "done", "approve", "agentic-sdlc:state"];
     html = (name, ref) => ({ ref, style: "html", open: () => `<!-- ${name}` });
     REGISTRY = {
       spec: { ref: "none", style: "text", open: (c) => c.specMarker ?? "spec.md" },
@@ -7895,11 +7895,13 @@ var init_comments = __esm({
       // ref: the run key
       done: html("agentic-sdlc:done", "required"),
       // ref: the run key
+      "agentic-sdlc:state": html("agentic-sdlc:state", "none"),
+      // a stranger's issue state, posted by the github-issues board only
       approve: html("approve", "required")
       // ref: the CR head sha the owner approved; posted by the board page as the owner
     };
     isKind = (k) => KINDS.includes(k);
-    VERB_ONLY = { verdict: "forge verdict", dispatch: "dispatch", approve: "the owner on the board page" };
+    VERB_ONLY = { verdict: "forge verdict", dispatch: "dispatch", "agentic-sdlc:state": "board move|set", approve: "the owner on the board page" };
     oneLine = (ref) => {
       if (ref !== void 0 && (!ref.trim() || /[\r\n]/.test(ref))) throw new UsageError("--ref must be one non-empty line");
       return ref?.trim();
@@ -7946,13 +7948,17 @@ function createGithubIssuesBoard(ctx) {
   const o = ownersFor(ctx.binding?.owners, "board");
   const trusted = new Set([...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance, ...o.bots].map((x) => x.toLowerCase()));
   const isTrusted = (x) => trusted.has(String(x?.user?.login ?? "").toLowerCase());
-  const stateOf = async (i) => {
+  const stateOf = async (i, lite = false) => {
     if (isTrusted(i)) return parseState(i.body);
-    if (i.comments === 0) return void 0;
-    return (await all(`issues/${i.number}/comments`)).filter((c) => isTrusted(c)).map((c) => parseState(c.body)).filter(Boolean).pop();
+    if (i.comments === 0 || lite && i.state === "closed") return void 0;
+    return (await all(`issues/${i.number}/comments`)).filter((c) => isTrusted(c)).map((c) => parseStateComment(c.body)).filter(Boolean).pop();
+  };
+  const postState = async (i, st) => {
+    const c = await api("POST", `issues/${i.number}/comments`, { body: `<!-- agentic-sdlc:state ${JSON.stringify(st)} -->` });
+    if (!isTrusted(c)) throw new Error(`the state comment on #${i.number} was posted by '${c?.user?.login}', who is not trusted: add that login to owners.bots in the binding`);
   };
   const toItem = async (i, withBody = true) => {
-    const st = await stateOf(i) ?? {}, status = statusOf(i, st);
+    const st = await stateOf(i, true) ?? {}, status = statusOf(i, st);
     const fields = {};
     for (const f of LOGICAL) if (st[f] !== void 0) fields[f] = String(st[f]);
     const since = i.state === "closed" ? i.closed_at : st.since;
@@ -7990,7 +7996,7 @@ function createGithubIssuesBoard(ctx) {
     }
     if (isTrusted(i)) return void await api("PATCH", `issues/${i.number}`, { ...extra, body: withState(i.body, st) });
     if (Object.keys(extra).length) await api("PATCH", `issues/${i.number}`, extra);
-    await api("POST", `issues/${i.number}/comments`, { body: `<!-- agentic-sdlc:state ${JSON.stringify(st)} -->` });
+    await postState(i, st);
   };
   const get = async (id) => {
     const raw = await issue(id);
@@ -8050,6 +8056,16 @@ function createGithubIssuesBoard(ctx) {
     }
     return ids;
   };
+  const adopt = async () => {
+    const ids = [];
+    for (const i of (await all("issues?state=open")).filter((x) => boarded(x) && !isTrusted(x))) {
+      const st = parseState(i.body);
+      if (!st || await stateOf(i)) continue;
+      await postState(i, st);
+      ids.push(String(i.number));
+    }
+    return ids;
+  };
   const toMilestone = (m) => ({
     title: m.title,
     number: m.number,
@@ -8066,7 +8082,9 @@ function createGithubIssuesBoard(ctx) {
       const words = (q.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       const found = (await all(`issues?state=${q.state === "all" ? "all" : "open"}`)).filter((i) => boarded(i) || q.label?.toLowerCase() === releaseLabel && has(i, releaseLabel) && !i.pull_request && !heartbeat(i)).filter((i) => words.every((w) => `${i.title}
 ${stripState(i.body)}`.toLowerCase().includes(w)));
-      return (await Promise.all(found.map((i) => toItem(i, false)))).filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));
+      const items = [];
+      for (let k = 0; k < found.length; k += 4) items.push(...await Promise.all(found.slice(k, k + 4).map((i) => toItem(i, false))));
+      return items.filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));
     },
     get,
     async create(t) {
@@ -8121,7 +8139,7 @@ ${stripState(i.body)}`.toLowerCase().includes(w)));
       const uniq = [...new Set(ls)];
       const created = uniq.filter((l) => !known.has(l.toLowerCase())), existing = uniq.filter((l) => known.has(l.toLowerCase()));
       await ensureLabels(created);
-      const migrated = await migrate();
+      const migrated = [...await migrate(), ...await adopt()];
       if (!hb) return { created, existing, migrated };
       const had = (await all("issues?state=open")).find((i) => !i.pull_request && i.title === hb.title);
       if (had) return { created, existing, migrated, heartbeat: { id: String(had.number), created: false } };
@@ -8129,7 +8147,7 @@ ${stripState(i.body)}`.toLowerCase().includes(w)));
     }
   };
 }
-var LOGICAL, PAGE, KNOWN, OLD, HEARTBEAT, STATE, parseState, stripState, withState;
+var LOGICAL, PAGE, KNOWN, OLD, HEARTBEAT, STATE, parseState, parseStateComment, stripState, withState;
 var init_github_issues = __esm({
   "src/board/github-issues.ts"() {
     "use strict";
@@ -8158,6 +8176,7 @@ var init_github_issues = __esm({
         return void 0;
       }
     };
+    parseStateComment = (body) => /^<!-- agentic-sdlc:state \{.*\} -->$/.test((body ?? "").trim()) ? parseState(body) : void 0;
     stripState = (body) => (body ?? "").replace(STATE, "").replace(/\s+$/, "");
     withState = (body, st) => `${stripState(body)}
 
@@ -8839,7 +8858,8 @@ async function boardPage(d) {
     ship,
     labels: { signal: lab.signal ?? "signal", human, approved: approvedLabel, rework: reworkLabel, release: lab.release ?? "release" },
     p0,
-    trunk: b.vcs?.trunk ?? "master"
+    trunk: b.vcs?.trunk ?? "master",
+    bots: ownersFor(b.owners, "board").bots.map((x) => x.toLowerCase())
   };
   const title = `${repo} board`;
   const json = JSON.stringify(cfg).replaceAll("<", "\\u003c");

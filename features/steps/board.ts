@@ -97,7 +97,7 @@ const issuesExec = (w: World) => (cmd: string, args: string[], o?: { input?: str
     if (method === 'PATCH') Object.assign(it, input, input.labels ? { labels: names(input.labels) } : {});
     return JSON.stringify(it);
   }
-  if (path.endsWith('/comments')) return method === 'POST' ? JSON.stringify((it.comments = [...(it.comments ?? []), { id: 5, user: { login: 'bot' }, created_at: String((it.comments ?? []).length + 100), body: input.body, html_url: 'c5' }]).at(-1)) : pageOf(it.comments ?? []);
+  if (path.endsWith('/comments')) return method === 'POST' ? JSON.stringify((it.comments = [...(it.comments ?? []), { id: 5, user: { login: s.commentAuthor ?? 'bot' }, created_at: String((it.comments ?? []).length + 100), body: input.body, html_url: 'c5' }]).at(-1)) : pageOf(it.comments ?? []);
   if (path.endsWith('/sub_issues')) return '[]';
   if (path.endsWith('/parent')) throw new Error('404');
   return '{}';
@@ -161,6 +161,7 @@ Then('the issue {int} has the state comment {string}', (w, n: number, status: st
   const c = w.state.issues.find((x: Any) => x.number === n).comments.at(-1);
   assert.equal(JSON.parse(/\{.*\}/.exec(c.body)![0]).status, status);
 });
+Given('the CLI posts its comments as {string}', (w, login: string) => { w.state.commentAuthor = login; });
 Given('the comment {int} of the issue {int} says {string}', (w, k: number, n: number, text: string) => { w.state.issues.find((i: Any) => i.number === n).comments[k].body = text; });
 Given('gh fails {int} times with {string} before it answers', (w, times: number, message: string) => {
   w.state.failure = { times, message, done: 0 };
@@ -327,6 +328,7 @@ Then('the board data lists the open tickets with the statuses {string}', (w, lis
 Then('the board data marks the ticket {string} as held, kind {string}, priority {string}', (w, n: string, kind: string, p: string) => {
   const i = pageOf(w).data.items.find((x: Any) => String(x.n) === n); assert.equal(i.h, true); assert.equal(i.k, kind); assert.equal(i.p, p);
 });
+Then('the page lists the bot logins {string}', (w, bots: string) => assert.equal(cfgOf(w).bots.join(', '), bots));
 Then('the page lists the stages {string}', (w, stages: string) => assert.equal(cfgOf(w).stages.join(', '), stages));
 Then('the page asks for the connector {string} with the tools {string}', (w, server: string, tools: string) => {
   assert.equal(cfgOf(w).server, server);

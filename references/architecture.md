@@ -124,7 +124,7 @@ Adapters:
   the board reads Done. GitHub has no compare-and-swap: `--only-from` reads, then writes. Option `repo`.
   An issue whose author is not in `owners.*` or `owners.bots` can edit its own body, so its body line is
   ignored whole: its state comes from the newest `<!-- agentic-sdlc:state {…} -->` comment by a trusted
-  author, which `move` and `set` post for such an issue; with none, status follows the label rule and
+  author whose whole body is that line (a quoting comment does not count), which `move` and `set` post for such an issue (an error names the login to add to `owners.bots` when the CLI's own login is not trusted; `bootstrap` posts it for an open issue whose body holds a state line and has no trusted comment; a closed issue's comments are not read on `list`); with none, status follows the label rule and
   fields are unset. A CR counts for a ticket (In review, reworks) only when `owners.bots` or a product
   owner authored it.
 
@@ -410,7 +410,7 @@ that scope, so the task costs no model call to decide what is due.
 | `sdlc-releases` | GitHub Release published | `agentic-sdlc next --scope releases` |
 | `sdlc-cycle` | Schedule, hourly | `agentic-sdlc next --idle-exit` (everything; the only task that takes the global lock and writes the heartbeat) |
 
-A task is not told which event woke it. A PR task checks out the PR head; with `--head` it works on that PR and its ticket only, without it on every open CR. Each prompt has a fallback when the plugin skill is not loaded: read the installed `skills/sdlc/SKILL.md` and run each dispatched step on a general subagent on the model `dispatch` prints. The
+A task is not told which event woke it. A PR task checks out the PR head; with `--head` it works on that PR and its ticket only, without it on every open CR. Each prompt fails closed when the plugin skill and its guard hook are not loaded: no writes, one line saying so. The
 steps each scope can start are the groups' `scope` lists in `routes.yml` (section 11.3). No trigger on PR closed:
 a merged PR with `Closes <id>` closes its issue on GitHub's side, and the board reads that. A comment is not an
 event: the hourly task reads the owner's reply and releases the hold.
@@ -419,7 +419,7 @@ event: the hourly task reads the owner's reply and releases the hold.
 plugin (`.claude-plugin/`) carries the skills, hooks, the MCP server, `agents/` and `bin/`, and the owner adds it to
 the claude.ai account, so a cloud task loads it. `templates/runner/environment-setup.sh` is the cloud
 environment's setup script: it refuses to start when `ANTHROPIC_API_KEY` is set (it outranks the subscription
-login and bills the API) and runs `npm install -g "github:dmitriywind/agentic-sdlc#v<version>"`, the plugin's
+login and bills the API) and runs `npm install -g "github:dmitriywind/agentic-sdlc#v<version>" (the full tag, for example `#v0.3.2`)`, the plugin's
 version. Nothing is installed in the product.
 
 **Install and uninstall.** `init` writes only `.agents/binding.yml`, filled from the git origin (repo, trunk) and

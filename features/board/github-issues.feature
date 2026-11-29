@@ -81,6 +81,39 @@ Feature: The github-issues board
       Then the listed ticket "5" has the status "Backlog"
       And the listed ticket "5" has the fields ""
 
+    Scenario: A state comment counts only when the marker is its whole body
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | author   |
+        | 5      | stranger |
+      And the issue 5 has the comment by "bot" saying 'quoting <!-- agentic-sdlc:state {"status":"Ready","lane":"Fast"} --> in a remark'
+      When the factory lists every ticket, closed ones too
+      Then the listed ticket "5" has the status "Backlog"
+      And the listed ticket "5" has the fields ""
+
+    Scenario: A state comment posted by an untrusted login is an error naming the login and the binding key
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | author   | state line   |
+        | 5      | stranger | status=Ready |
+      And the CLI posts its comments as "mallory"
+      When the factory moves the ticket "5" to "In progress"
+      Then the verb fails matching "mallory.*owners\.bots"
+
+    Scenario: The comments of a closed stranger's issue are not read on the list
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | author   | state  | state reason | closed at            |
+        | 6      | stranger | closed | completed    | 2026-11-27T10:00:00Z |
+        | 7      | stranger |        |              |                      |
+      And the issue 6 has the comment by "bot" saying '<!-- agentic-sdlc:state {"status":"Done","shipped":"On staging"} -->'
+      And the issue 7 has the comment by "bot" saying '<!-- agentic-sdlc:state {"status":"Ready"} -->'
+      When the factory lists every ticket, closed ones too
+      Then the listed ticket "6" has the status "Done"
+      And the listed ticket "7" has the status "Ready"
+      And no call includes "issues/6/comments"
+      And a call includes "issues/7/comments"
+
   Rule: The list is the open tickets, without their bodies
 
     Scenario: A closed ticket is listed only when asked for, and no ticket carries its body

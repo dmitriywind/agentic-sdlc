@@ -133,7 +133,7 @@ export async function boardPage(d: { board: Board; forge?: Forge; vcs?: Vcs; bin
   const cfg = {
     owner, repo, server: d.connector ?? 'GitHub', stages: STAGES, statuses: (bb.statuses ?? []).filter((s) => !doneAt.includes(s)), priorities: b.priorities ?? [], envs, ship,
     labels: { signal: lab.signal ?? 'signal', human, approved: approvedLabel, rework: reworkLabel, release: lab.release ?? 'release' }, p0,
-    trunk: b.vcs?.trunk ?? 'master',
+    trunk: b.vcs?.trunk ?? 'master', bots: ownersFor(b.owners, 'board').bots.map((x) => x.toLowerCase()),
   };
   const title = `${repo} board`;
   // JSON inside a script element: no "<" may start a tag there.

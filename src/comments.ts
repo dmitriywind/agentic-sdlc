@@ -6,7 +6,7 @@ import { UsageError } from './forge/util.ts';
  * A marker is always the first line of a comment; readers match it with `matches`, writers stamp it with `stamp`.
  * Formats are the ones existing boards already hold (references/architecture.md section 11.1).
  */
-const KINDS = ['spec', 'verdict', 'note', 'verify', 'manual-check', 'ask', 'heartbeat', 'dispatch', 'done', 'approve'] as const;
+const KINDS = ['spec', 'verdict', 'note', 'verify', 'manual-check', 'ask', 'heartbeat', 'dispatch', 'done', 'approve', 'agentic-sdlc:state'] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** What the registry needs from the binding: the spec comment's first line (`spec_marker`). */
@@ -32,6 +32,7 @@ const REGISTRY: Record<Kind, Def> = {
   heartbeat: html('heartbeat', 'none'),
   dispatch: html('agentic-sdlc:dispatch', 'required'), // ref: the run key
   done: html('agentic-sdlc:done', 'required'), // ref: the run key
+  'agentic-sdlc:state': html('agentic-sdlc:state', 'none'), // a stranger's issue state, posted by the github-issues board only
   approve: html('approve', 'required'), // ref: the CR head sha the owner approved; posted by the board page as the owner
 };
 
@@ -44,7 +45,7 @@ export function parseKind(k: string): Kind {
 }
 
 /** Kinds only one verb writes; `comment --kind` refuses them, so no step can post a verdict, a dispatch or a score by hand. */
-const VERB_ONLY: Partial<Record<Kind, string>> = { verdict: 'forge verdict', dispatch: 'dispatch', approve: 'the owner on the board page' };
+const VERB_ONLY: Partial<Record<Kind, string>> = { verdict: 'forge verdict', dispatch: 'dispatch', 'agentic-sdlc:state': 'board move|set', approve: 'the owner on the board page' };
 
 /** A kind from `comment --kind`: as `parseKind`, and not a kind only a verb writes. */
 export function parseWritableKind(k: string): Kind {
