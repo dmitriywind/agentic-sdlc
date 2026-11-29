@@ -1,4 +1,4 @@
-# Source: src/forge/github.ts "view", "viewBySha", "diff", "list", "approvals", "run"; src/ports.ts "parseCloses"; references/architecture.md section 3.2
+# Source: src/forge/github.ts "view", "viewBySha", "diff", "list"; src/ports.ts "parseCloses"; references/architecture.md section 3.2
 @cli:forge
 Feature: The github forge reads a CR from the REST API
   The forge port gives a CR as one value: its checks, its draft state, how far behind the trunk it is, the ticket it

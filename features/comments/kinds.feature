@@ -40,7 +40,6 @@ Feature: Comment kinds are one registry of first lines
       Examples:
         | kind     |
         | verdict  |
-        | scores   |
 
   Rule: The owner's approve comment is not an agent's to write
 

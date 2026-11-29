@@ -17,7 +17,7 @@ export function flagError(e: Error): string {
 
 /** The flags a verb accepts: `value` flags take an argument (repeatable), `bool` flags take none, `num` lists the value flags that take a whole number. */
 export type VerbSpec = { value?: string[]; bool?: string[]; num?: string[] };
-export type Flags = ReturnType<typeof parseStrict>;
+type Flags = ReturnType<typeof parseStrict>;
 
 /**
  * The one flag parser of the board, forge and vcs CLIs. A flag the verb does not declare is a usage error;

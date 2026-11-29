@@ -282,7 +282,10 @@ function openCard(n,keep){
         run("Close idea","Closed as not planned.",async()=>{await closeIdea(n)}));
     }
     if(it.pr&&["review","checks","merge"].includes(it.st)){
-      row.append(run("Approve PR","Labeled "+CFG.labels.approved+" on #"+pr+". It merges when CI is green.",()=>addLabel(pr,CFG.labels.approved),"primary"),
+      // The approval binds to the head this page shows: the comment names its sha, and a later push makes it stale.
+      row.append(run("Approve PR","Approved head "+(it.hs||"").slice(0,7)+" of #"+pr+": labeled "+CFG.labels.approved+" and commented. It merges when CI is green.",async()=>{
+        if(!it.hs)throw{code:"tool_error",message:"This PR's head is not in the board data. Ask Claude to publish the board again."};
+        await comment(pr,"<!-- approve "+it.hs+" -->\n\nApproved by the owner on the board page, for head "+it.hs);await addLabel(pr,CFG.labels.approved)},"primary"),
         run("Send back","Sent back with your comment.",async()=>{const t=ta.value.trim();if(!t)throw{code:"tool_error",message:"Write the comment first."};await comment(pr,t);await addLabel(pr,CFG.labels.rework);ta.value=""}));
     }
     row.append(run("Comment","Comment posted.",async()=>{const t=ta.value.trim();if(!t)throw{code:"tool_error",message:"Write the comment first."};await comment(n,t);ta.value=""}));

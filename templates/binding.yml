@@ -36,7 +36,6 @@ product: # optional: slo { change_failure_rate_max, window_days }
   proofs: [test, eval, visual, data-check, computer-use, manual]
 
 # optional: executors.<skill>[/<step>] (and default): { model?, max_turns?, max_tokens?, max_minutes? }, the step's overrides
-# optional: traces { uri }, agent_command (bench run)
 models: { fast: haiku, balanced: sonnet, deep: opus } # tier -> model; an executors.<step>.model overrides it per step
 
 commands: # optional: preview, evidence_check
@@ -69,5 +68,5 @@ cycle: # optional: max_tokens_per_ticket
   { max_implementations: 1, min_ready: 2, time_budget_minutes: 45, failure_limit: 2, dedupe_minutes: 10, max_rework: 3, land_wait_minutes: 5 }
 heartbeat:
   ticket: "unresolved: the heartbeat ticket id (agentic-sdlc board bootstrap creates it)"
-learning: # optional: bench_budget { max_runs, max_minutes }; auto_merge_classes: [tuning] once a bench baseline exists
-  { enabled: false, every_cycles: 20, min_evidence_runs: 5, bench_size: 20, bench_min_cases: 20, bench_trials: 3, auto_merge_classes: [] }
+learning:
+  { enabled: false, every_cycles: 20, min_evidence_runs: 5 }

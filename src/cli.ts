@@ -10,19 +10,16 @@ export const GROUPS: Record<string, [() => Promise<{ cli: PortCli }>, boolean, s
   validate: [() => import('./install.ts'), false, '[--json]: check the binding and skills; --json also lists the unresolved binding values'],
   doctor: [() => import('./install.ts'), false, 'validate, then probe board, forge and vcs'],
   status: [() => import('./status.ts'), false, 'what waits on you (holds, approvals), what the next cycle does, what is broken, the steps only you can take'],
-  board: [() => import('./board/index.ts'), true, 'list get create move set label assign milestone comment comments hold holds release close child bootstrap page milestones milestone-create milestone-delete'],
-  forge: [() => import('./forge/index.ts'), true, 'open view diff list ready draft sync close label release deployments approvals comment comments verdict land queue runs run whoami'],
-  vcs: [() => import('./vcs/index.ts'), true, 'start head changed base push cut tag tags drop checkout-tests'],
+  board: [() => import('./board/index.ts'), true, 'list get create move set label assign milestone comment comments hold holds release close child bootstrap page'],
+  forge: [() => import('./forge/index.ts'), true, 'open view diff list ready draft sync close label release deployments comment comments verdict land queue runs whoami'],
+  vcs: [() => import('./vcs/index.ts'), true, 'start head push cut'],
   dispatch: [() => import('./dispatch.ts'), true, 'dispatch <skill>[/<step>] --ticket <id> | --cr <n> (none for learn/propose and steward/*) [--run <id>]: start the step'],
   gate: [() => import('./gates.ts'), true, 'evidence signal'],
   steward: [() => import('./steward.ts'), true, '<env>: set Shipped to On <env> on the Done tickets merged at or before the newest successful GitHub deployment; a failed newest one files a Signal'],
   next: [() => import('./next.ts'), true, '[--scope issues|prs|releases] [--head <branch>] [--ticket <id>] [--idle-exit]: the work due, in order, from the board, holds, forge queue and ledger (a scope is one event task\'s share)'],
-  ledger: [() => import('./ledger.ts'), true, 'runs summary plan record stale hash measures heartbeat: the run ledger from heartbeats'],
-  bench: [() => import('./bench.ts'), true, 'build propose run report compare'],
+  ledger: [() => import('./ledger.ts'), true, 'runs summary heartbeat: the run ledger from heartbeats'],
   mcp: [() => import('./mcp.ts'), true, 'serve the port verbs as MCP tools over stdio'],
 };
-
-const INIT_FLAGS = '';
 
 /** The package version: package.json sits one folder above src/ and dist/. */
 const version = () => {
@@ -49,7 +46,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env)
   if (!Object.hasOwn(GROUPS, group)) { console.error(`unknown group '${group}'\n${help()}`); return 2; }
   const entry = GROUPS[group];
   // `<group> --help` (or -h) prints that group's usage; a group that needs a verb and has none is a usage error.
-  const usage = `usage: agentic-sdlc ${group} ${group === 'init' ? INIT_FLAGS : entry[1] && group !== 'next' ? '<verb> ...' : ''}\n  ${entry[2]}`;
+  const usage = `usage: agentic-sdlc ${group} ${entry[1] && group !== 'next' ? '<verb> ...' : ''}\n  ${entry[2]}`;
   const isHelp = (a?: string) => a === '--help' || a === '-h';
   if (isHelp(rest[0]) || (entry[1] && isHelp(rest[1]))) { console.log(usage); return 0; }
   if (!rest.length && entry[1] && group !== 'mcp' && group !== 'next') { console.error(usage); return 2; }

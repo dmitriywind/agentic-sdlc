@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { next } from '../../src/next.ts';
-import { liveStatus } from '../../src/status.ts';
+import { liveStatus, personSteps } from '../../src/status.ts';
 import { createLocalBoard } from '../support/fakes.ts';
 import { stamp } from '../../src/comments.ts';
 import { parseHeartbeat } from '../../src/ledger.ts';
@@ -117,13 +117,15 @@ Given('the open CR {string} closes {string} and waits for an approval by {string
   (w.state.crs ??= []).push(cr);
   (w.state.approvers ??= {})[n] = who;
 });
-Given('the owner labeled CR {string} {string} after its last push', (w, n: string, label: string) => {
-  (w.state.labelEvents ??= {})[n] = [{ label, action: 'labeled', at: new Date(Date.now() + 60_000).toISOString() }];
+Given('the owner {string} approved the head {string} of CR {string}', (w, who: string, sha: string, n: string) => {
+  ((w.state.comments ??= {})[n] ??= []).push({ id: '1', author: who, createdAt: '2026-11-01T00:00:00Z', body: stamp('approve', sha) });
 });
+When('the person steps are listed', (w) => { w.state.person = personSteps(w.adapterContext().binding, []); });
+Then('the person steps include {string}', (w, step: string) => assert.ok(w.state.person.some((p: { step: string }) => p.step === step), JSON.stringify(w.state.person)));
 When('the person asks for the status',async (w) => {
   const ctx = w.adapterContext() as AdapterContext;
   const crs: CR[] = w.state.crs ?? [];
-  const forge = { list: async () => crs, comments: async () => [], labelEvents: async (n: string) => w.state.labelEvents?.[n] ?? [] } as unknown as Forge;
+  const forge = { list: async () => crs, comments: async (n: string) => w.state.comments?.[n] ?? [] } as unknown as Forge;
   const classOf = async (cr: CR) => (w.state.approvers?.[cr.n] ? { class: 'product-full', who: [w.state.approvers[cr.n]] } : { class: 'product-fast', who: [] });
   w.state.status = await liveStatus({ b: ctx.binding, root: w.root, board: createLocalBoard(ctx), forge, crs, classOf });
 });
@@ -132,3 +134,12 @@ Then('the status waits on the hold of {string}', (w, id: string) =>
 Then('the status waits on the approval of CR {string} by {string} with the label {string}', (w, n: string, who: string, label: string) =>
   assert.deepEqual(w.state.status.waiting.find((x: { kind: string; cr?: string }) => x.kind === 'approval' && x.cr === n), { kind: 'approval', cr: n, url: `cr${n}`, ticket: w.state.crs.find((c: CR) => c.n === n).closes[0], class: 'product-full', who: [who], label }));
 Then('the status waits on no approval', (w) => assert.deepEqual(w.state.status.waiting.filter((x: { kind: string }) => x.kind === 'approval'), []));
+
+// ---- the error budget (src/ledger.ts "errorBudget", read by `next`) ----
+Given('a deploy Signal {string} was filed just now', (w, id: string) => {
+  const db = load(w);
+  db.items.push(item(id, 'Signals', ['signal'], { source: 'deploy' }, new Date().toISOString()));
+  save(w, db);
+});
+Then('the cycle reports the error budget as exhausted', (w) => assert.equal(w.state.next.budget, 'exhausted', JSON.stringify(w.state.next)));
+Then('the cycle reports no error budget', (w) => assert.equal(w.state.next.budget, undefined, JSON.stringify(w.state.next)));

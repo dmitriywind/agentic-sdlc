@@ -7278,7 +7278,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse7(src, reviver, options) {
+    function parse6(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7319,7 +7319,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse7;
+    exports.parse = parse6;
     exports.parseAllDocuments = parseAllDocuments;
     exports.parseDocument = parseDocument2;
     exports.stringify = stringify;
@@ -7494,30 +7494,16 @@ function validateBinding(b) {
   if (ha !== void 0 && !HUMAN_APPROVAL.includes(ha)) p.push(`forge.human_approval '${ha}' is not one of ${HUMAN_APPROVAL.join("|")}`);
   const al = x.forge?.approval_label;
   if (al !== void 0 && (typeof al !== "string" || !al.trim())) p.push("forge.approval_label must be a label name");
-  for (const k of ["bench_min_cases", "bench_trials"]) {
-    const v = x.learning?.[k];
-    if (v !== void 0 && !(Number.isInteger(v) && v > 0)) p.push(`learning.${k} must be a positive integer`);
-  }
   if (x.cycle?.land_wait_minutes !== void 0 && !(Number.isInteger(x.cycle.land_wait_minutes) && x.cycle.land_wait_minutes >= 0)) p.push("cycle.land_wait_minutes must be a whole number of minutes");
   if (x.cycle?.max_rework !== void 0 && !(Number.isInteger(x.cycle.max_rework) && x.cycle.max_rework > 0)) p.push("cycle.max_rework must be a positive integer");
   if (x.cycle?.max_tokens_per_ticket !== void 0 && !(Number.isInteger(x.cycle.max_tokens_per_ticket) && x.cycle.max_tokens_per_ticket > 0)) p.push("cycle.max_tokens_per_ticket must be a positive integer");
-  const bb = x.learning?.bench_budget;
-  if (bb !== void 0) {
-    if (!bb || typeof bb !== "object" || Array.isArray(bb)) p.push("learning.bench_budget must be { max_runs, max_minutes }");
-    else for (const [k, v] of Object.entries(bb)) {
-      if (!["max_runs", "max_minutes"].includes(k)) p.push(`learning.bench_budget.${k} is not a bench cap (max_runs, max_minutes; bench results carry no token count)`);
-      else if (!(Number.isInteger(v) && v > 0)) p.push(`learning.bench_budget.${k} must be a positive integer`);
-    }
-  }
   if (x.learning?.enabled !== void 0 && typeof x.learning.enabled !== "boolean") p.push("learning.enabled must be true or false");
   for (const k of ["preview", "evidence_check"]) if (x.commands?.[k] !== void 0 && typeof x.commands[k] !== "string") p.push(`commands.${k} must be a command line`);
-  if (x.traces && !String(x.traces.uri ?? "").includes("{run_id}")) p.push("traces.uri must contain {run_id}");
   if (x.heartbeat && !String(x.heartbeat.ticket ?? "").trim()) p.push("heartbeat.ticket is empty: create the heartbeat ticket and put its id here");
   const lists = [["board.done_statuses", x.board?.done_statuses], ["board.signal_streams", x.board?.signal_streams], ["forge.required_checks", x.forge?.required_checks]];
   for (const [k, v] of lists) if (v !== void 0 && !Array.isArray(v) && hintOf(v) === void 0) p.push(`${k} must be a list`);
   for (const k of ["human", "signal", "idea", "rework", "release"]) if (x.board?.labels !== void 0 && typeof x.board.labels?.[k] !== "string") p.push(`board.labels.${k} must be a label name`);
   if (x.vcs?.version_scheme !== void 0 && !["calver", "semver"].includes(x.vcs.version_scheme)) p.push(`vcs.version_scheme '${x.vcs.version_scheme}' is not one of calver|semver`);
-  for (const c of x.learning?.auto_merge_classes ?? []) if (c !== "tuning") p.push(`learning.auto_merge_classes '${c}': only tuning may merge without the factory owner`);
   return p;
 }
 function bindingWarnings(b) {
@@ -7535,13 +7521,10 @@ function bindingWarnings(b) {
   if (x?.board?.adapter === "github-issues" && hb && !/^\d+$/.test(hb) && hintOf(hb) === void 0) w.push(`heartbeat.ticket '${hb}' is not an issue number; the ${x.board.adapter} board addresses tickets by number`);
   for (const [k, v] of REMOVED) if (v(x) !== void 0) w.push(`${k} was removed; delete it`);
   if ((x?.product?.evidence ?? []).length && !x?.commands?.evidence_check) w.push("product.evidence is set but commands.evidence_check is unset: no release can show its evidence");
-  const size = x?.learning?.bench_size, min = x?.learning?.bench_min_cases ?? 20;
-  if (size !== void 0 && Number(size) < min) w.push(`learning.bench_size ${size} is below bench_min_cases ${min}: bench compare reports regressed for every change`);
-  if (x?.learning?.enabled === true && !x.agent_command) w.push("learning.enabled is true but agent_command is unset: bench cannot run");
   if (x?.learning?.budget_usd_per_week !== void 0) w.push("learning.budget_usd_per_week is unused; learning.enabled turns learning on; remove it");
   return w;
 }
-function shippedOptions(envs, _delivery) {
+function shippedOptions(envs) {
   const inRelease = envs.length > 1;
   return ["Not shipped", ...envs.slice(0, -1).map((e) => `On ${e}`), ...inRelease ? ["In release"] : [], `On ${envs[envs.length - 1]}`];
 }
@@ -7612,13 +7595,26 @@ var init_binding = __esm({
       ["paths.no_proof", (x) => x.paths?.no_proof],
       ["commands.proofs_on_base", (x) => x.commands?.proofs_on_base],
       ["product.delivery", (x) => x.product?.delivery],
-      ["learning.judge_tier", (x) => x.learning?.judge_tier]
+      ["learning.judge_tier", (x) => x.learning?.judge_tier],
+      ["learning.bench_size", (x) => x.learning?.bench_size],
+      ["learning.bench_min_cases", (x) => x.learning?.bench_min_cases],
+      ["learning.bench_trials", (x) => x.learning?.bench_trials],
+      ["learning.bench_budget", (x) => x.learning?.bench_budget],
+      ["learning.auto_merge_classes", (x) => x.learning?.auto_merge_classes],
+      ["agent_command", (x) => x.agent_command],
+      ["traces", (x) => x.traces]
     ];
   }
 });
 
 // src/exec.ts
 import { execFileSync } from "child_process";
+function quote(v, win = process.platform === "win32") {
+  if (/[\r\n\0]/.test(v)) throw new Error(`refusing a command value with a newline or NUL: ${JSON.stringify(v)}`);
+  if (!win) return `'${v.replaceAll("'", `'\\''`)}'`;
+  if (v.includes('"')) throw new Error(`refusing a command value with a double quote: ${v}`);
+  return `"${v.replace(/(\\+)$/, "$1$1")}"`;
+}
 function retryWait(retryAfter, attempt, now = Date.now()) {
   let ms = 1e3 * 2 ** (attempt - 1);
   if (retryAfter) {
@@ -7665,11 +7661,13 @@ async function ghRetry(exec2, args, opts) {
     }
   }
 }
-var exec, sleep, pause, HTTP_TIMEOUT_MS, TRIES, MAX_WAIT_MS, http, failureText, retryAfterOf;
+var exec, fill, shell, sleep, pause, HTTP_TIMEOUT_MS, TRIES, MAX_WAIT_MS, http, failureText, retryAfterOf;
 var init_exec = __esm({
   "src/exec.ts"() {
     "use strict";
     exec = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: "utf8", cwd: opts.cwd, input: opts.input, env: opts.env ?? process.env, stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+    fill = (tpl, vars, win) => tpl.replace(/\{(\w+)\}/g, (m, k) => vars[k] === void 0 ? m : quote(vars[k], win));
+    shell = (exec2, cmd, cwd) => process.platform === "win32" ? exec2("cmd", ["/d", "/v:off", "/c", "%AGENTIC_SDLC_CMD%"], { cwd, env: { ...process.env, AGENTIC_SDLC_CMD: cmd } }) : exec2("sh", ["-c", cmd], { cwd });
     sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     pause = (ms) => sleep(ms);
     HTTP_TIMEOUT_MS = 3e4;
@@ -7875,12 +7873,12 @@ function selectComments(list, o) {
   }
   return o.last ? out.slice(0, o.last) : out;
 }
-var KINDS, html, REGISTRY, isKind, VERB_ONLY, oneLine, firstLine, isMarked, isFactoryComment, VERDICT_LINE;
+var KINDS, html, REGISTRY, isKind, VERB_ONLY, oneLine, firstLine, isMarked, approvedAt, isFactoryComment, VERDICT_LINE;
 var init_comments = __esm({
   "src/comments.ts"() {
     "use strict";
     init_util();
-    KINDS = ["spec", "verdict", "note", "verify", "manual-check", "ask", "heartbeat", "scores", "dispatch", "done", "approve"];
+    KINDS = ["spec", "verdict", "note", "verify", "manual-check", "ask", "heartbeat", "dispatch", "done", "approve"];
     html = (name, ref) => ({ ref, style: "html", open: () => `<!-- ${name}` });
     REGISTRY = {
       spec: { ref: "none", style: "text", open: (c) => c.specMarker ?? "spec.md" },
@@ -7893,7 +7891,6 @@ var init_comments = __esm({
       ask: { ref: "optional", style: "heading", open: () => "### Needs human" },
       // ref: the trigger
       heartbeat: html("heartbeat", "none"),
-      scores: html("scores", "none"),
       dispatch: html("agentic-sdlc:dispatch", "required"),
       // ref: the run key
       done: html("agentic-sdlc:done", "required"),
@@ -7902,13 +7899,17 @@ var init_comments = __esm({
       // ref: the CR head sha the owner approved; posted by the board page as the owner
     };
     isKind = (k) => KINDS.includes(k);
-    VERB_ONLY = { verdict: "forge verdict", dispatch: "dispatch", scores: "ledger record", approve: "the owner on the board page" };
+    VERB_ONLY = { verdict: "forge verdict", dispatch: "dispatch", approve: "the owner on the board page" };
     oneLine = (ref) => {
       if (ref !== void 0 && (!ref.trim() || /[\r\n]/.test(ref))) throw new UsageError("--ref must be one non-empty line");
       return ref?.trim();
     };
     firstLine = (body) => body.split("\n")[0];
     isMarked = (body, kind, ref, ctx = {}) => firstLine(body).startsWith(matches(kind, ref, ctx));
+    approvedAt = (list, owners, headSha2) => {
+      const own = owners.map((x) => x.toLowerCase());
+      return list.some((c) => own.includes(String(c.author ?? "").toLowerCase()) && isMarked(c.body, "approve", headSha2));
+    };
     isFactoryComment = (body, ctx = {}) => KINDS.some((k) => isMarked(body, k, void 0, ctx));
     VERDICT_LINE = /^Verdict:[ \t]*(PASS|REMEDIATION REQUIRED)[ \t]*$/gm;
   }
@@ -8059,16 +8060,6 @@ function createGithubIssuesBoard(ctx) {
   return {
     async milestones() {
       return (await all("milestones?state=all")).map(toMilestone);
-    },
-    async milestoneCreate(title, due) {
-      const had = (await all("milestones?state=open")).find((x) => x.title === title);
-      return toMilestone(had ?? await api("POST", "milestones", { title, ...due ? { due_on: `${due}T00:00:00Z` } : {} }));
-    },
-    async milestoneDelete(title) {
-      const m = (await all("milestones?state=all")).find((x) => x.title === title);
-      if (!m) throw new Error(`${repo} has no milestone '${title}'`);
-      await api("DELETE", `milestones/${m.number}`);
-      return toMilestone(m);
     },
     async list(q = {}) {
       const words = (q.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
@@ -8248,10 +8239,10 @@ function readSkills(dir) {
             errors.push(`${e.name}: step name '${step}' is not lower-case words with hyphens`);
             continue;
           }
-          const stepFile2 = join2(d, "steps", `${step}.md`);
-          if (!existsSync(stepFile2)) errors.push(`${e.name}: step ${step} has no file steps/${step}.md`);
-          if (!tierOk(`metadata.steps.${step}.tier`, def?.tier) || !existsSync(stepFile2)) continue;
-          steps.push({ skill, step, id: `${skill}/${step}`, tier: def.tier, file: stepFile2, dir: d, hash });
+          const stepFile = join2(d, "steps", `${step}.md`);
+          if (!existsSync(stepFile)) errors.push(`${e.name}: step ${step} has no file steps/${step}.md`);
+          if (!tierOk(`metadata.steps.${step}.tier`, def?.tier) || !existsSync(stepFile)) continue;
+          steps.push({ skill, step, id: `${skill}/${step}`, tier: def.tier, file: stepFile, dir: d, hash });
         }
         const sdir = join2(d, "steps");
         if (existsSync(sdir)) {
@@ -8283,19 +8274,18 @@ function forbiddenHits(text) {
   });
   return hits;
 }
-var import_yaml2, TIER_NAMES, skillsDir, scorersDir, skillOf, logicalName, STEP_NAME, findStep, scorerTargets, FORBIDDEN;
+var import_yaml2, TIER_NAMES, skillsDir, skillOf, logicalName, STEP_NAME, findStep, stepTargets, FORBIDDEN;
 var init_skills = __esm({
   "src/skills.ts"() {
     "use strict";
     import_yaml2 = __toESM(require_dist(), 1);
     TIER_NAMES = ["fast", "balanced", "deep"];
     skillsDir = (env = process.env) => join2(packageRoot(env), "skills");
-    scorersDir = (env = process.env) => join2(packageRoot(env), "scorers");
     skillOf = (id) => id.split("/")[0];
     logicalName = (folder) => folder.replace(/^sdlc-(?=.)/, "");
     STEP_NAME = /^[a-z][a-z0-9-]*$/;
     findStep = (pack, id) => pack.steps.find((s) => s.id === id);
-    scorerTargets = (pack) => /* @__PURE__ */ new Set([...pack.steps.map((s) => s.id), ...pack.skills.map((s) => s.skill)]);
+    stepTargets = (pack) => /* @__PURE__ */ new Set([...pack.steps.map((s) => s.id), ...pack.skills.map((s) => s.skill)]);
     FORBIDDEN = [
       { re: /\bgh\b/, reason: "a skill calls `agentic-sdlc forge <verb>`, never the vendor CLI" },
       { re: /\bnpm\b|\bnpx\b|\bnode\b|\bpnpm\b|\byarn\b/i, reason: "a skill names no package manager or runtime; commands come from the binding" },
@@ -8310,19 +8300,15 @@ var init_skills = __esm({
 });
 
 // src/vcs/git.ts
-import { existsSync as existsSync2, mkdtempSync, rmSync } from "fs";
-import { tmpdir } from "os";
+import { existsSync as existsSync2 } from "fs";
 import { join as join3 } from "path";
 function git(ctx) {
   const { trunk, release_prefix } = ctx.binding.vcs;
   const g = (...a) => ctx.exec("git", a, { cwd: ctx.root }).trim();
-  const lines = (s) => s.split("\n").map((l) => l.trim()).filter(Boolean);
   const plain = (what, v) => {
     if (typeof v !== "string" || !v || v.startsWith("-")) throw new Error(`vcs: ${what} not allowed: ${v}`);
     return v;
   };
-  const NAMES = ["-c", "core.quotepath=off"];
-  const base = () => g("merge-base", "HEAD", `origin/${trunk}`);
   const safeName = (name) => {
     if (!name || name.startsWith("-") || name.includes("..") || /[\s\\~^:?*[]/.test(name)) throw new Error(`change line name not allowed: ${name}`);
     g("check-ref-format", "--branch", name);
@@ -8375,13 +8361,6 @@ function git(ctx) {
     async head() {
       return { ref: g("rev-parse", "--abbrev-ref", "HEAD"), sha: g("rev-parse", "HEAD") };
     },
-    async changed(since) {
-      if (since !== void 0) plain("revision", since);
-      return lines(g(...NAMES, "diff", "--name-only", "--end-of-options", `${since ?? `origin/${trunk}`}...HEAD`));
-    },
-    async base() {
-      return { sha: base() };
-    },
     async push() {
       const ref = g("rev-parse", "--abbrev-ref", "HEAD");
       if (ref === trunk || ref === "HEAD") throw new Error(`vcs push: refusing to push ${ref === "HEAD" ? "a detached HEAD" : `the trunk '${trunk}'`}: start a change line`);
@@ -8395,56 +8374,12 @@ function git(ctx) {
       g("push", "origin", `${rev}:${ref}`);
       return { ref };
     },
-    async tag(name, rev) {
-      plain("tag name", name);
-      plain("revision", rev);
-      g("tag", "-a", "-m", name, "--end-of-options", name, rev);
-      g("push", "origin", `refs/tags/${name}`);
-    },
     async tags(prefix) {
       const out = g("tag", "--sort=-creatordate", "--format=%(refname:short) %(*objectname) %(objectname)", "-l", `${prefix ?? ""}*`);
       return out.split("\n").filter(Boolean).map((l) => {
         const [name, a, b] = l.split(" ");
         return { name, sha: a || b };
       });
-    },
-    async drop(name) {
-      safeName(name);
-      g("worktree", "remove", "--force", join3(ctx.root, ".agents", "work", name));
-      try {
-        g("branch", "-D", name);
-      } catch {
-      }
-    },
-    async checkoutTests(rev, paths) {
-      plain("revision", rev);
-      paths.forEach((p) => plain("path", p));
-      g("read-tree", "-u", "--reset", "--end-of-options", rev);
-      if (paths.length) g("checkout", "HEAD", "--", ...paths);
-    },
-    async snapshot(rev) {
-      plain("revision", rev);
-      const workdir = mkdtempSync(join3(tmpdir(), "agentic-bench-"));
-      g("worktree", "add", "--detach", workdir, rev);
-      const w = (...a) => ctx.exec("git", a, { cwd: workdir });
-      return {
-        workdir,
-        async changed() {
-          w("add", "-A");
-          return lines(w(...NAMES, "diff", "--cached", "--name-only", "--no-renames", "--end-of-options", rev));
-        },
-        async drop() {
-          try {
-            g("worktree", "remove", "--force", workdir);
-          } catch {
-          }
-          rmSync(workdir, { recursive: true, force: true });
-          try {
-            g("worktree", "prune");
-          } catch {
-          }
-        }
-      };
     }
   };
 }
@@ -8477,14 +8412,8 @@ var init_vcs = __esm({
     VERBS = {
       start: {},
       head: {},
-      base: {},
       push: {},
-      cut: {},
-      tag: {},
-      drop: {},
-      "checkout-tests": {},
-      changed: { value: ["since"] },
-      tags: { value: ["prefix"] }
+      cut: {}
     };
     cli = (argv, ctx) => guard(async () => {
       const [verb, ...rest] = argv;
@@ -8500,25 +8429,10 @@ var init_vcs = __esm({
           return v.start(need(0));
         case "head":
           return v.head();
-        case "changed":
-          return v.changed(a.get("since"));
-        case "base":
-          return v.base();
         case "push":
           return v.push();
         case "cut":
           return v.cut(need(0), need(1));
-        case "tag":
-          await v.tag(need(0), need(1));
-          return {};
-        case "drop":
-          await v.drop(need(0));
-          return {};
-        case "tags":
-          return v.tags(a.get("prefix"));
-        case "checkout-tests":
-          await v.checkoutTests(need(0), a.pos.slice(1));
-          return {};
         default:
           throw new UsageError(`unknown vcs verb: ${verb ?? ""}`);
       }
@@ -8526,336 +8440,248 @@ var init_vcs = __esm({
   }
 });
 
-// src/bench.ts
-var bench_exports = {};
-__export(bench_exports, {
-  BENCH_STEP: () => BENCH_STEP,
-  CASES_FILE: () => CASES_FILE,
+// src/ledger.ts
+var ledger_exports = {};
+__export(ledger_exports, {
+  HEARTBEAT_MARKER: () => HEARTBEAT_MARKER,
   OPTIONS: () => OPTIONS2,
-  PROOF_FILE: () => PROOF_FILE,
-  RESULTS_DIR: () => RESULTS_DIR,
-  SUITES_DIR: () => SUITES_DIR,
-  VERIFY_CONFIG: () => VERIFY_CONFIG,
-  addedFiles: () => addedFiles,
-  agentCommand: () => agentCommand,
-  area: () => area,
-  benchStepFile: () => benchStepFile,
-  buildCases: () => buildCases,
   cli: () => cli2,
-  compare: () => compare,
-  diverse: () => diverse,
-  fill: () => fill,
-  prompt: () => prompt,
-  quote: () => quote,
-  report: () => report,
-  rule: () => rule,
-  runBench: () => runBench,
-  shell: () => shell,
-  specAuthors: () => specAuthors,
-  stratify: () => stratify,
-  suiteFile: () => suiteFile,
-  wilsonLower: () => wilsonLower
+  errorBudget: () => errorBudget,
+  flattenRuns: () => flattenRuns,
+  headSha: () => headSha,
+  learningState: () => learningState,
+  parseHeartbeat: () => parseHeartbeat,
+  readLedger: () => readLedger,
+  ticketUse: () => ticketUse,
+  writeHeartbeat: () => writeHeartbeat
 });
-import { cpSync, existsSync as existsSync3, mkdirSync, mkdtempSync as mkdtempSync2, readdirSync as readdirSync2, readFileSync as readFileSync4, rmSync as rmSync2, writeFileSync } from "fs";
-import { tmpdir as tmpdir2 } from "os";
-import { dirname as dirname2, join as join4, relative as relative2, resolve as resolve2 } from "path";
+import { readFileSync as readFileSync4 } from "fs";
+import { resolve as resolve2 } from "path";
 import { parseArgs as parseArgs2 } from "util";
-function agentCommand(binding, vars) {
-  if (!binding.agent_command) throw new Error("binding.agent_command is not set");
-  return fill(binding.agent_command, vars);
-}
-function quote(v, win = process.platform === "win32") {
-  if (/[\r\n\0]/.test(v)) throw new Error(`refusing a command value with a newline or NUL: ${JSON.stringify(v)}`);
-  if (!win) return `'${v.replaceAll("'", `'\\''`)}'`;
-  if (v.includes('"')) throw new Error(`refusing a command value with a double quote: ${v}`);
-  return `"${v.replace(/(\\+)$/, "$1$1")}"`;
-}
-function area(paths, isProof = PROOF_FILE) {
-  const n = /* @__PURE__ */ new Map();
-  for (const p of paths) if (!isProof.test(p)) {
-    const a = p.split("/").slice(0, -1).slice(0, 2).join("/") || ".";
-    n.set(a, (n.get(a) ?? 0) + 1);
+function parseHeartbeat(body) {
+  const lines = body.trimStart().split(/\r?\n/);
+  while (lines.length && lines[0].startsWith("<!-- agentic-sdlc:")) lines.shift();
+  body = lines.join("\n");
+  if (!body.trimStart().startsWith(HEARTBEAT_MARKER)) return void 0;
+  const m = body.match(/```json\s*\r?\n([\s\S]*?)\r?\n```/);
+  try {
+    return JSON.parse(m ? m[1] : body.split(/\r?\n/).slice(1).join("\n"));
+  } catch {
+    return void 0;
   }
-  return [...n].sort((x, y) => y[1] - x[1])[0]?.[0] ?? "";
 }
-function stratify(cases, perSize, sizes = []) {
-  const g = /* @__PURE__ */ new Map();
-  for (const c of cases) g.set(c.size ?? "", [...g.get(c.size ?? "") ?? [], c]);
-  const rank = (k) => sizes.includes(k) ? sizes.indexOf(k) : sizes.length + (k ? 0 : 1);
-  return [...g].sort(([a], [b]) => rank(a) - rank(b)).flatMap(([, cs]) => {
-    const s = [...cs].sort((a, b) => (a.mergedAt ?? "").localeCompare(b.mergedAt ?? ""));
-    if (s.length <= perSize) return s;
-    const idx = new Set(Array.from({ length: perSize }, (_, i) => perSize === 1 ? 0 : Math.round(i * (s.length - 1) / (perSize - 1))));
-    return [...idx].map((i) => s[i]);
-  });
-}
-function diverse(cases, n) {
-  const g = /* @__PURE__ */ new Map();
-  for (const c of cases) {
-    const k = `${c.size ?? ""}|${c.area ?? ""}`;
-    g.set(k, [...g.get(k) ?? [], c]);
+function pickRescores(rescores) {
+  const won = /* @__PURE__ */ new Map();
+  for (const r of rescores) {
+    const k = `${r.id}\0${r.scorer ?? SCORE_SCORER}`;
+    const prev = won.get(k);
+    if (!prev || r.by === "human" && prev.by !== "human") won.set(k, r);
   }
-  const out = [];
-  for (let i = 0; out.length < n && [...g.values()].some((cs) => cs.length > i); i++)
-    for (const cs of g.values()) if (cs[i] && out.length < n) out.push(cs[i]);
+  const out = /* @__PURE__ */ new Map();
+  for (const r of won.values()) out.set(r.id, (out.get(r.id) ?? /* @__PURE__ */ new Map()).set(r.scorer ?? SCORE_SCORER, r.score));
   return out;
 }
-async function buildCases(board, forge, binding, limit, o = {}) {
-  const isTest = rule(binding, "proof_pattern", PROOF_FILE);
-  const trusted = specAuthors(binding).map((a) => a.toLowerCase());
-  const mergedLimit = o.mergedLimit ?? (Number.isFinite(limit) ? Math.max(100, limit * 10) : 500);
-  const read = await forge.list({ state: "merged", limit: mergedLimit, since: o.since });
-  if (read.length >= mergedLimit) console.error(`bench: read the newest ${mergedLimit} merged CRs; older CRs were not read. Raise the cap with --merged-limit <n> or narrow the window with --since <date>.`);
-  const merged = read.filter((c) => c.state === "merged");
-  const tickets = (await board.list({ status: binding.board.done_statuses, state: "all" })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const cases = [];
-  for (const t of tickets) {
-    if (!o.perSize && cases.length >= limit) break;
-    const cr = merged.find((c) => c.closes.includes(t.id));
-    if (!cr) continue;
-    const d = await forge.diff(cr.n);
-    const oracleTests = addedFiles(d).filter((p) => isTest.test(p));
-    if (!oracleTests.length) continue;
-    const touched = diffPaths(d);
-    if (o.paths?.length && !touched?.some((p) => matchesAny(p, o.paths))) continue;
-    const [spec] = (await board.comments(t.id, { marker: binding.spec_marker })).filter((s) => trusted.includes(s.author?.toLowerCase()));
-    const body = spec?.body ?? t.body ?? (await board.get(t.id)).body ?? "";
-    const size = t.fields?.size;
-    cases.push({ id: t.id, ticket: t.id, title: t.title, spec: body, baseSha: cr.baseSha, headSha: cr.headSha, oracleTests, ...size ? { size } : {}, area: area(touched ?? [], isTest), mergedAt: t.updatedAt });
+function applyRescores(r, m) {
+  if (!m) return r;
+  if (m.get(SCORE_SCORER) === "unscorable" && hardFacts(r)) {
+    m = new Map(m);
+    m.delete(SCORE_SCORER);
   }
-  return o.perSize ? stratify(cases, o.perSize, binding.sizes).slice(0, limit) : cases;
+  const s = m.get(SCORE_SCORER);
+  const { score: _old, ...rest } = r;
+  return { ...s === "unscorable" ? rest : r, scores: { ...r.scores, ...Object.fromEntries(m) }, ...typeof s === "number" ? { score: s } : {} };
 }
-function prompt(c, skillPath, workdir, fastCheck) {
-  return [
-    `Bench run. Implement ticket ${c.ticket} ("${c.title}") in ${workdir}.`,
-    `Follow the skill at ${skillPath}, with one change: skip every board, forge and push step.`,
-    `Stop when the code and its tests are written and \`${fastCheck}\` passes.`,
-    "",
-    "Spec:",
-    "",
-    c.spec,
-    ""
-  ].join("\n");
-}
-function carry(from, to, p) {
-  const src = join4(from, p), dst = join4(to, p);
-  if (!existsSync3(src)) return rmSync2(dst, { recursive: true, force: true });
-  mkdirSync(dirname2(dst), { recursive: true });
-  cpSync(src, dst, { recursive: true });
-}
-async function runBench(cases, o, deps) {
-  const now = deps.now ?? Date.now;
-  const promptFile = (scratch, c) => join4(scratch, `${c.id}.md`);
-  const command = (b, c, scratch, workdir) => agentCommand(b, { model: o.model, ticket: c.ticket, prompt_file: promptFile(scratch, c), workdir });
-  if (o.dryRun) return { dryRun: cases.map((c) => ({ id: c.id, command: command(o.binding, c, "<scratch>", "<workdir>") })) };
-  const budget = o.binding.learning?.bench_budget ?? {};
-  const trials = o.trials ?? 1;
-  const planned = cases.length * trials;
-  if (budget.max_runs && planned > budget.max_runs && !o.allowOverBudget)
-    throw new Error(`bench plans ${planned} runs (${cases.length} cases x ${trials} trials), over learning.bench_budget.max_runs ${budget.max_runs}; lower --cases or --trials, raise the budget, or pass --allow-over-budget`);
-  const vcs = deps.vcs;
-  const snap = (rev) => vcs.snapshot(rev);
-  const factory = o.factory ? await snap(o.factory) : void 0;
-  const results = [];
-  try {
-    const binding = factory ? loadBinding(factory.workdir) : o.binding;
-    if (cases[0]) command(binding, cases[0], "<scratch>", "<workdir>");
-    const skillPath = benchStepFile(factory?.workdir);
-    const isProof = rule(binding, "proof_pattern", PROOF_FILE);
-    const isConfig = rule(binding, "verify_config_pattern", VERIFY_CONFIG);
-    const scratch = mkdtempSync2(join4(tmpdir2(), "agentic-bench-prompts-"));
-    const began = now();
-    const spent = () => !!budget.max_minutes && (now() - began) / 6e4 >= budget.max_minutes;
-    for (const c of cases) for (let trial = 1; trial <= trials; trial++) {
-      if (spent()) {
-        results.push({ id: c.id, ...trials > 1 ? { trial } : {}, pass: false, minutes: 0, skipped: "budget" });
-        continue;
-      }
-      const trees = [];
-      try {
-        const agent = await snap(c.baseSha);
-        trees.push(agent);
-        writeFileSync(promptFile(scratch, c), prompt(c, skillPath, agent.workdir, binding.commands.fast_check));
-        const t0 = now();
-        let error;
-        try {
-          shell(deps.exec, command(binding, c, scratch, agent.workdir), agent.workdir);
-        } catch (e) {
-          error = `agent: ${e.message.split("\n")[0]}`;
-        }
-        const minutes = Math.round((now() - t0) / 6e4 * 10) / 10;
-        const touched = await agent.changed();
-        const verify = await snap(c.baseSha);
-        trees.push(verify);
-        const scorerInput = o.scorerDir ? writeScorerInput(o.scorerDir, o.root, c, trials > 1 ? trial : 0, readFileSync4(promptFile(scratch, c), "utf8"), touched, verify.workdir, agent.workdir) : void 0;
-        const oracle = await snap(c.headSha);
-        trees.push(oracle);
-        for (const p of touched) {
-          if (isProof.test(p)) continue;
-          carry(isConfig.test(p) ? oracle.workdir : agent.workdir, verify.workdir, p);
-        }
-        for (const p of c.oracleTests) carry(oracle.workdir, verify.workdir, p);
-        let pass = true;
-        try {
-          if (binding.commands.install) shell(deps.exec, binding.commands.install, verify.workdir);
-          shell(deps.exec, binding.commands.verify, verify.workdir);
-        } catch {
-          pass = false;
-        }
-        results.push({ id: c.id, ...trials > 1 ? { trial } : {}, pass, minutes, ...error ? { error } : {}, ...scorerInput ? { scorerInput } : {} });
-      } finally {
-        await dropAll(trees);
-      }
-    }
-    rmSync2(scratch, { recursive: true, force: true });
-  } finally {
-    if (factory) await dropAll([factory]);
-  }
-  const ran = results.filter((r) => !r.skipped);
-  return {
-    model: o.model,
-    ...o.factory ? { factory: o.factory } : {},
-    ...o.suite ? { suite: o.suite } : {},
-    at: new Date(now()).toISOString(),
-    cases: results,
-    passRate: ran.length ? ran.filter((r) => r.pass).length / ran.length : 0,
-    minutes: Math.round(results.reduce((t, r) => t + r.minutes, 0) * 100) / 100
-  };
-}
-function writeScorerInput(dir, root, c, trial, promptText, touched, base, after) {
-  const read = (d, p) => {
-    if (!existsSync3(join4(d, p))) return "(absent)";
-    const t = readFileSync4(join4(d, p), "utf8");
-    return t.length > MAX_FILE_CHARS ? `${t.slice(0, MAX_FILE_CHARS)}
-\u2026 cut` : t;
-  };
-  const fence = "````";
-  const parts = [promptText, "## Changed files", ...touched.flatMap((p) => [`### ${p}`, "Before:", fence, read(base, p), fence, "After:", fence, read(after, p), fence])];
-  const file = join4(dir, `${c.id.replace(/[^\w.-]/g, "_")}${trial ? `-t${trial}` : ""}.md`);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(file, parts.join("\n\n") + "\n");
-  return relative2(root, file).replaceAll("\\", "/");
-}
-function report(results) {
-  const g = /* @__PURE__ */ new Map();
-  for (const r of results) {
-    const k = JSON.stringify([r.model, r.factory ?? null]);
-    const prev = g.get(k);
-    g.set(k, { r, cases: [...prev?.cases ?? [], ...r.cases.filter((c) => !c.skipped)], skipped: (prev?.skipped ?? 0) + r.cases.filter((c) => c.skipped).length });
-  }
-  const rows = [...g.values()].map(({ r, cases, skipped }) => ({
-    model: r.model,
-    ...r.factory ? { factory: r.factory } : {},
-    passRate: cases.length ? cases.filter((c) => c.pass).length / cases.length : 0,
-    medianMinutes: median(cases.map((c) => c.minutes)),
-    n: cases.length,
-    pareto: false,
-    // Budget-skipped cases: the row is incomplete, like too few cases, and never on the Pareto front.
-    ...skipped ? { incomplete: true, skipped } : {}
+function flattenRuns(comments, q = {}) {
+  const want = q.skill;
+  const cutoff = q.sinceDays === void 0 ? -Infinity : (q.now ?? Date.now()) - q.sinceDays * 864e5;
+  const beats = comments.map((c) => ({ c, hb: parseHeartbeat(c.body) })).filter((x) => x.hb);
+  const rescore = pickRescores(comments.flatMap((c) => {
+    const hb = parseHeartbeat(c.body);
+    return hb ? hb.rescores ?? [] : parseGrades(c.body);
   }));
-  const cost = (x) => x.medianMinutes ?? Infinity;
-  for (const a of rows) a.pareto = !a.incomplete && !rows.some((b) => b !== a && !b.incomplete && b.passRate >= a.passRate && cost(b) <= cost(a) && (b.passRate > a.passRate || cost(b) < cost(a)));
-  return rows.sort((a, b) => b.passRate - a.passRate || cost(a) - cost(b));
+  return beats.flatMap(({ c, hb }) => (hb.runs ?? []).map((r) => ({ ...r, at: r.at ?? hb.at ?? c.createdAt }))).map((r) => applyRescores(r, rescore.get(r.id))).filter((r) => Date.parse(r.at) >= cutoff && (!want || r.skill === want || skillOf(r.skill) === want));
 }
-function wilsonLower(pass, n, z = 1.96) {
-  if (!n) return 0;
-  const p = pass / n, z2 = z * z;
-  return (p + z2 / (2 * n) - z * Math.sqrt(p * (1 - p) / n + z2 / (4 * n * n))) / (1 + z2 / n);
+function median(xs) {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
-function compare(a0, b0, o = {}) {
-  const ran = (r) => ({ ...r, cases: r.cases.filter((c) => !c.skipped) });
-  const skippedOf = (r) => r.cases.length - ran(r).cases.length;
-  const [a, b] = [ran(a0), ran(b0)];
-  const minCases = o.minCases ?? 20, trials = o.trials ?? 3;
-  const ids = new Set(b.cases.map((c) => c.id));
-  const common = [...new Set(a.cases.map((c) => c.id))].filter((id) => ids.has(id));
-  const side = (r) => {
-    const cs = r.cases.filter((c) => common.includes(c.id));
-    const pass = cs.filter((c) => c.pass).length;
-    const minTrials = common.length ? Math.min(...common.map((id) => cs.filter((c) => c.id === id).length)) : 0;
-    const round = (x) => Math.round(x * 1e3) / 1e3;
-    return { model: r.model, factory: r.factory, passRate: cs.length ? pass / cs.length : 0, lower: round(wilsonLower(pass, cs.length)), trials: minTrials, minutes: Math.round(cs.reduce((t, c) => t + c.minutes, 0) * 100) / 100 };
-  };
-  const [sa, sb] = [side(a), side(b)];
-  const d = (x, y) => Math.round((y - x) * 1e3) / 1e3;
-  const short = [
-    ...[["a", a0], ["b", b0]].flatMap(([n, r]) => skippedOf(r) ? [`${n} skipped ${skippedOf(r)} runs on its budget`] : []),
-    ...common.length < minCases ? [`${common.length} shared cases, need ${minCases}`] : [],
-    ...Math.min(sa.trials, sb.trials) < trials ? [`${Math.min(sa.trials, sb.trials)} trials on a shared case, need ${trials}`] : [],
-    ...new Set(b.cases.map((c) => c.id)).size < new Set(a.cases.map((c) => c.id)).size ? ["b ran fewer cases than a"] : []
-  ];
+function stats(rows) {
   return {
-    cases: common.length,
-    a: sa,
-    b: sb,
-    delta: { passRate: d(sa.passRate, sb.passRate), lower: d(sa.lower, sb.lower), minutes: d(sa.minutes, sb.minutes) },
-    // Too little evidence proves nothing: fail closed.
-    ...short.length ? { insufficient: short } : {},
-    regressed: short.length > 0 || sb.lower < sa.lower
+    runs: rows.length,
+    medianScore: median(rows.flatMap((r) => typeof r.score === "number" ? [r.score] : [])),
+    failureRate: rows.length ? rows.filter((r) => r.outcome !== "done").length / rows.length : 0,
+    minutes: Math.round(rows.reduce((t, r) => t + (r.minutes ?? 0), 0) * 100) / 100
   };
 }
-var BENCH_STEP, benchStepFile, CASES_FILE, SUITES_DIR, RESULTS_DIR, suiteFile, PROOF_FILE, addedFiles, VERIFY_CONFIG, rule, fill, shell, specAuthors, dropAll, MAX_FILE_CHARS, USAGE, readJson, OPTIONS2, cli2;
-var init_bench = __esm({
-  "src/bench.ts"() {
+function groupStats(rows, key) {
+  const g = /* @__PURE__ */ new Map();
+  for (const r of rows) g.set(key(r), [...g.get(key(r)) ?? [], r]);
+  return Object.fromEntries([...g].map(([k, v]) => [k, stats(v)]));
+}
+function clusters(rows, top = 10) {
+  const g = /* @__PURE__ */ new Map();
+  const add = (r, key) => {
+    const k = `${r.skill}\0${JSON.stringify(key)}`;
+    const c = g.get(k) ?? { skill: r.skill, ...key, count: 0, tickets: [] };
+    c.count++;
+    if (r.ticket && !c.tickets.includes(r.ticket)) c.tickets.push(r.ticket);
+    g.set(k, c);
+  };
+  for (const r of rows) {
+    if (r.outcome !== "done" && r.error) add(r, { error: normaliseError(r.error) });
+    for (const [scorer, v] of Object.entries(r.scores ?? {})) if (isFail(v)) add(r, { scorer });
+  }
+  return [...g.values()].filter((c) => c.count >= 2).sort((a, b) => b.count - a.count).slice(0, top);
+}
+function byScorer(rows) {
+  const g = /* @__PURE__ */ new Map();
+  for (const r of rows) for (const [k, v] of Object.entries(r.scores ?? {})) g.set(k, [...g.get(k) ?? [], v]);
+  return Object.fromEntries([...g].map(([k, all]) => {
+    const vs = all.filter((v) => v !== "unscorable");
+    const un = all.length - vs.length;
+    return [k, {
+      runs: vs.length,
+      failRate: vs.length ? vs.filter(isFail).length / vs.length : 0,
+      median: median(vs.filter((v) => typeof v === "number")),
+      ...un ? { unscorable: un } : {}
+    }];
+  }));
+}
+function ticketUse(rows, maxTokens, top = 20) {
+  const g = /* @__PURE__ */ new Map();
+  for (const r of rows) if (r.ticket) g.set(r.ticket, [...g.get(r.ticket) ?? [], r]);
+  const all = [...g].map(([ticket, rs]) => {
+    const tokens = rs.reduce((t, r) => t + (r.tokens ?? 0), 0);
+    const reworks = Math.max(0, rs.filter((r) => r.skill === "build/build" || r.skill === "build/feedback").length - 1);
+    return { ticket, runs: rs.length, tokens, minutes: Math.round(rs.reduce((t, r) => t + (r.minutes ?? 0), 0) * 100) / 100, ...reworks ? { reworks } : {}, ...maxTokens && tokens > maxTokens ? { overBudget: true } : {} };
+  }).sort((a, b) => b.tokens - a.tokens || b.minutes - a.minutes);
+  return {
+    tickets: all.filter((t, i) => i < top || t.overBudget),
+    ticketTotals: { tickets: all.length, runs: all.reduce((t, x) => t + x.runs, 0), tokens: all.reduce((t, x) => t + x.tokens, 0), minutes: Math.round(all.reduce((t, x) => t + x.minutes, 0) * 100) / 100 }
+  };
+}
+async function readLedger(board, ticket, authors, graders = []) {
+  const trusted = authors.map((a) => a.toLowerCase());
+  if (!trusted.length) throw new Error("binding owners.bots is empty: no heartbeat author is trusted");
+  const owners = graders.filter(Boolean).map((a) => a.toLowerCase());
+  return (await board.comments(ticket)).filter((c) => {
+    const by = c.author?.toLowerCase();
+    if (parseHeartbeat(c.body)) return trusted.includes(by);
+    return owners.includes(by) && c.body.includes(GRADE_MARKER);
+  });
+}
+function learningState(comments, everyCycles, enabled = false) {
+  const beats = comments.map((c) => parseHeartbeat(c.body)).filter((hb) => hb && (hb.kind ?? "cycle") === "cycle");
+  const learnAt = comments.map((c) => parseHeartbeat(c.body)).filter(Boolean).findIndex((hb) => (hb.runs ?? []).some((r) => String(r.skill) === "learn/propose"));
+  const all = comments.map((c) => parseHeartbeat(c.body)).filter(Boolean);
+  const cyclesSince = learnAt < 0 ? beats.length : all.slice(0, learnAt).filter((hb) => (hb.kind ?? "cycle") === "cycle").length;
+  return { due: enabled && Number(everyCycles) > 0 && cyclesSince >= Number(everyCycles), cyclesSince };
+}
+function hardFacts(run, cr, required = []) {
+  const facts = [];
+  if (run.outcome === "failed" || run.outcome === "timeout" || run.outcome === "capped") facts.push([1, `outcome ${run.outcome}`]);
+  const red = (cr?.checks ?? []).filter((c) => c.state === "failure" && (!required.length || required.includes(c.name)));
+  if (red.length) facts.push([1, `red check on the head: ${red.map((c) => c.name).join(", ")}`]);
+  if (!facts.length) return null;
+  return { score: Math.min(...facts.map(([s]) => s)), facts: facts.map(([, f]) => f) };
+}
+function changeFailures(items, b, days, now) {
+  const from = now - days * 864e5;
+  const inWin = (t) => t !== void 0 && Date.parse(t) >= from && Date.parse(t) <= now;
+  const last = b.product.environments.at(-1);
+  const changes = items.filter((x) => x.status === "Done" && x.fields.shipped === `On ${last}` && inWin(x.updatedAt));
+  const failures = items.filter((x) => inWin(x.createdAt) && (x.fields.source === "deploy" || x.fields.priority === "P0" && x.fields.kind === "bug"));
+  return { changes, failures, rate: changes.length ? failures.length / changes.length : null };
+}
+function errorBudget(items, b, now) {
+  const slo = b.product?.slo;
+  if (!slo) return void 0;
+  const w = changeFailures(items, b, slo.window_days, now);
+  return {
+    max: slo.change_failure_rate_max,
+    windowDays: slo.window_days,
+    actual: w.rate === null ? null : Math.round(w.rate * 100) / 100,
+    exhausted: w.rate !== null ? w.rate > slo.change_failure_rate_max : w.failures.length > 0,
+    ...w.rate === null && w.failures.length ? { why: "change failures in the window and no change shipped to the last environment" } : {}
+  };
+}
+async function writeHeartbeat(o) {
+  const { b } = o;
+  const ticket = b.heartbeat.ticket;
+  const pack = readSkills(skillsDir());
+  const runs = (o.report?.runs ?? []).map((r) => {
+    const step = r.skill ? findStep(pack, r.skill) : void 0;
+    const tier = r.tier || step?.tier;
+    const filled = { ...r, skillHash: r.skillHash || step?.hash, tier, model: r.model || (tier ? b.models?.[tier] : void 0) };
+    return Object.fromEntries(Object.entries(filled).filter(([, v]) => v !== void 0 && v !== null && v !== ""));
+  });
+  const errors = [...o.next?.errors ?? [], ...o.report?.errors ?? []];
+  if (!o.factory) errors.push({ step: "heartbeat", msg: "vcs head gave no sha: factory left out" });
+  const learning = b.learning?.enabled ? o.comments.map((c) => parseHeartbeat(c.body)).find((hb2) => hb2?.learning)?.learning : void 0;
+  const did = o.report?.did ?? [];
+  const event = !!o.scope;
+  const hb = {
+    kind: event ? "event" : "cycle",
+    ...event ? { scope: o.scope } : {},
+    at: new Date(o.now ?? Date.now()).toISOString(),
+    ...o.factory ? { factory: o.factory } : {},
+    runs,
+    errors,
+    ...did.length ? { did } : {},
+    ...learning ? { learning } : {},
+    ...o.next?.budget === "exhausted" ? { budget: "exhausted" } : {}
+  };
+  const beat = await o.board.comment(ticket, `${HEARTBEAT_MARKER}
+${JSON.stringify(hb, null, 2)}
+`);
+  if (event) return { heartbeat: beat.id, ...hb };
+  const key = o.key ?? `${ticket}-sdlc`;
+  const done = await o.board.comment(ticket, `${stamp("done", key)}
+agentic-sdlc: cycle done: ${runs.length} run(s), ${errors.length} error(s)
+`);
+  return { heartbeat: beat.id, done: done.id, key, ...hb };
+}
+async function headSha(ctx) {
+  try {
+    const { createVcs: createVcs2 } = await Promise.resolve().then(() => (init_vcs(), vcs_exports));
+    return (await createVcs2({ ...ctx, options: ctx.binding.vcs?.options ?? {} }).head()).sha;
+  } catch {
+    return void 0;
+  }
+}
+var HEARTBEAT_MARKER, SCORE_SCORER, isFail, GRADE_MARKER, parseGrades, normaliseError, summarise, USAGE, OPTIONS2, cli2;
+var init_ledger = __esm({
+  "src/ledger.ts"() {
     "use strict";
     init_util();
-    init_binding();
-    init_gates();
-    init_ledger();
     init_ports();
+    init_comments();
     init_skills();
-    BENCH_STEP = "build/build";
-    benchStepFile = (factoryTree) => {
-      const dir = factoryTree ? join4(factoryTree, "skills") : skillsDir();
-      return findStep(readSkills(dir), BENCH_STEP)?.file ?? join4(dir, "build", "steps", "build.md");
-    };
-    CASES_FILE = ".agents/bench/cases.json";
-    SUITES_DIR = ".agents/bench/suites";
-    RESULTS_DIR = ".agents/bench/results";
-    suiteFile = (name) => {
-      if (!/^[\w.-]+$/.test(name)) throw new Error(`bad suite name ${name}`);
-      return `${SUITES_DIR}/${name}.json`;
-    };
-    PROOF_FILE = /(^|\/)(tests?|__tests__|spec|evals?|data[-_]?checks?|checks)\/|[._-](test|spec|eval|check)\.[^/]+$/i;
-    addedFiles = (diff) => [...diff.matchAll(/^--- \/dev\/null\r?\n\+\+\+ (?:b\/)?(.+?)\s*$/gm)].map((m) => m[1]);
-    VERIFY_CONFIG = /(^|\/)(package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|pnpm-workspace\.yaml|bun\.lockb?|tsconfig[^/]*\.json|[^/]+\.config\.[^/]+|\.[^/]+rc(\.[^/]+)?|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|poetry\.lock|conftest\.py|Makefile|go\.mod|go\.sum|Cargo\.toml|Cargo\.lock|Gemfile(\.lock)?|composer\.(json|lock)|pom\.xml|[^/]+\.gradle(\.kts)?)$|^\.agents\//;
-    rule = (b, key, dflt) => b.paths?.[key] ? new RegExp(String(b.paths[key])) : dflt;
-    fill = (tpl, vars, win) => tpl.replace(/\{(\w+)\}/g, (m, k) => vars[k] === void 0 ? m : quote(vars[k], win));
-    shell = (exec2, cmd, cwd) => process.platform === "win32" ? exec2("cmd", ["/d", "/v:off", "/c", "%AGENTIC_SDLC_CMD%"], { cwd, env: { ...process.env, AGENTIC_SDLC_CMD: cmd } }) : exec2("sh", ["-c", cmd], { cwd });
-    specAuthors = (b) => {
-      const o = ownersFor(b.owners, "board");
-      return [...o.bots, ...o.product, ...o.factory];
-    };
-    dropAll = async (trees) => {
-      for (const t of trees) try {
-        await t.drop();
-      } catch {
-      }
-    };
-    MAX_FILE_CHARS = 2e4;
+    HEARTBEAT_MARKER = stamp("heartbeat");
+    SCORE_SCORER = "done-conditions";
+    isFail = (v) => v === "fail" || typeof v === "number" && v <= 1;
+    GRADE_MARKER = "agentic-sdlc:grade";
+    parseGrades = (body) => [...body.matchAll(/agentic-sdlc:grade\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(([, id, scorer, v]) => {
+      const score = v === "pass" || v === "fail" || v === "unscorable" ? v : /^[0-4]$/.test(v) ? Number(v) : void 0;
+      return score === void 0 ? [] : [{ id, scorer, score, by: "human" }];
+    });
+    normaliseError = (msg) => msg.toLowerCase().replace(/(["'`]).*?\1/g, "<s>").replace(/\S*[\\/]\S*/g, "<path>").replace(/\b[0-9a-f]{7,40}\b/g, "<sha>").replace(/\d+(\.\d+)?/g, "<n>").replace(/\s+/g, " ").trim().slice(0, 120);
+    summarise = (rows, o = {}) => ({
+      total: stats(rows),
+      byStep: groupStats(rows, (r) => r.skill),
+      bySkill: groupStats(rows, (r) => skillOf(r.skill)),
+      byModel: groupStats(rows, (r) => r.model),
+      byScorer: byScorer(rows),
+      failureClusters: clusters(rows),
+      ...ticketUse(rows, o.maxTokensPerTicket)
+    });
     USAGE = [
-      "usage: bench build [--suite <name>] [--paths <glob>]\u2026 [--per-size <n>] [--limit n] [--merged-limit n] [--since <date>]",
-      "       bench propose --suite <name> [--n k] [--merged-limit n] [--since <date>]",
-      "       bench run [--suite <s>] [--model <id>] [--factory <rev>] [--cases <ids>] [--trials <n>] [--allow-over-budget] [--dry-run]",
-      "       bench report --suite <s> [results.json\u2026]",
-      "       bench compare <a.json> <b.json>"
+      "usage: ledger runs [--since <days>] [--skill <s>] | ledger summary [--since <days>]",
+      "       ledger heartbeat [--scope issues|prs|releases] [--file <report.json>] [--next <next.json>] [--key <claim key>]"
     ].join("\n");
-    readJson = (p) => JSON.parse(readFileSync4(p, "utf8"));
-    OPTIONS2 = {
-      limit: { type: "string" },
-      model: { type: "string" },
-      factory: { type: "string" },
-      cases: { type: "string" },
-      "dry-run": { type: "boolean" },
-      "merged-limit": { type: "string" },
-      since: { type: "string" },
-      suite: { type: "string" },
-      paths: { type: "string", multiple: true },
-      "per-size": { type: "string" },
-      n: { type: "string" },
-      trials: { type: "string" },
-      "allow-over-budget": { type: "boolean" }
-    };
+    OPTIONS2 = { since: { type: "string" }, skill: { type: "string" }, file: { type: "string" }, next: { type: "string" }, key: { type: "string" }, scope: { type: "string" } };
     cli2 = async (argv, ctx) => {
       const [verb, ...rest] = argv;
       let a;
@@ -8865,80 +8691,25 @@ var init_bench = __esm({
         console.error(flagError(e));
         return 2;
       }
-      const { binding, root } = ctx;
-      const with_ = (options, r = root) => ({ ...ctx, root: r, options: options ?? {} });
+      const sinceDays = a.values.since === void 0 ? void 0 : Number(a.values.since);
+      if (sinceDays !== void 0 && !(sinceDays >= 0)) return console.error(USAGE), 2;
       try {
-        if (verb === "compare") {
-          const [pa, pb] = a.positionals;
-          if (!pa || !pb) return console.error(USAGE), 2;
-          const r = compare(readJson(resolve2(root, pa)), readJson(resolve2(root, pb)), { minCases: binding?.learning?.bench_min_cases, trials: binding?.learning?.bench_trials });
-          console.log(JSON.stringify(r, null, 2));
-          return r.regressed ? 1 : 0;
-        }
-        const suite = a.values.suite;
-        const mergedLimit = a.values["merged-limit"] ? Number(a.values["merged-limit"]) : void 0;
-        if (mergedLimit !== void 0 && !(mergedLimit > 0) || a.values.since !== void 0 && Number.isNaN(Date.parse(a.values.since))) return console.error(USAGE), 2;
-        const suiteCases = (s) => readJson(join4(root, suiteFile(s))).cases;
-        const allCases = async (limit, o) => {
-          const { createBoard: createBoard2 } = await Promise.resolve().then(() => (init_board(), board_exports));
-          const { createForge: createForge2 } = await Promise.resolve().then(() => (init_forge(), forge_exports));
-          return buildCases(await createBoard2(with_(binding.board.options)), await createForge2(with_(binding.forge.options)), binding, limit, { ...o, mergedLimit, since: a.values.since });
-        };
-        if (verb === "report") {
-          if (!suite) return console.error(USAGE), 2;
-          const dir = join4(root, RESULTS_DIR);
-          const files = a.positionals.length ? a.positionals.map((p) => resolve2(root, p)) : existsSync3(dir) ? readdirSync2(dir).filter((f) => f.endsWith(".json")).map((f) => join4(dir, f)) : [];
-          const results = files.map((f) => readJson(f)).filter((r) => r.suite === suite);
-          console.log(JSON.stringify({ suite, results: results.length, rows: report(results) }, null, 2));
+        if (!["runs", "summary", "heartbeat"].includes(verb)) return console.error(USAGE), 2;
+        const b = ctx.binding;
+        const { createBoard: createBoard2 } = await Promise.resolve().then(() => (init_board(), board_exports));
+        const board = await createBoard2({ ...ctx, options: b.board.options });
+        const comments = await readLedger(board, b.heartbeat.ticket, ownersFor(b.owners, "board").bots, [...ownersFor(b.owners, "board").product, ...ownersFor(b.owners, "board").factory]);
+        if (verb === "heartbeat") {
+          if (a.values.scope !== void 0 && !["issues", "prs", "releases"].includes(a.values.scope)) return console.error(USAGE), 2;
+          const json = (f) => f ? JSON.parse(readFileSync4(resolve2(ctx.root, f), "utf8")) : void 0;
+          const out = await writeHeartbeat({ board, b, root: ctx.root, comments, factory: await headSha(ctx), report: json(a.values.file), next: json(a.values.next), key: a.values.key, scope: a.values.scope });
+          console.log(JSON.stringify(out, null, 2));
           return 0;
         }
-        if (verb === "propose") {
-          if (!suite) return console.error(USAGE), 2;
-          const n = a.values.n ? Number(a.values.n) : binding.learning.bench_size;
-          if (!(n > 0)) return console.error(USAGE), 2;
-          const sdir = join4(root, SUITES_DIR);
-          const used = new Set((existsSync3(sdir) ? readdirSync2(sdir).filter((f) => f.endsWith(".json")) : []).flatMap((f) => readJson(join4(sdir, f)).cases.map((c) => c.id)));
-          const fresh = (await allCases(Infinity, { perSize: Infinity })).filter((c) => !used.has(c.id));
-          console.log(JSON.stringify({ suite, cases: diverse(fresh, n) }, null, 2));
-          return 0;
-        }
-        if (verb === "build") {
-          const limit = a.values.limit ? Number(a.values.limit) : binding.learning.bench_size;
-          const perSize = a.values["per-size"] ? Number(a.values["per-size"]) : void 0;
-          if (!(limit > 0) || perSize !== void 0 && !(perSize > 0)) return console.error(USAGE), 2;
-          const cases = await allCases(limit, { paths: a.values.paths, perSize });
-          const rel = suite ? suiteFile(suite) : CASES_FILE;
-          const file = join4(root, rel);
-          mkdirSync(dirname2(file), { recursive: true });
-          writeFileSync(file, JSON.stringify(suite ? { name: suite, cases } : cases, null, 2) + "\n");
-          console.log(JSON.stringify({ file: rel, cases: cases.length }));
-          return 0;
-        }
-        if (verb === "run") {
-          const trials = a.values.trials ? Number(a.values.trials) : binding.learning?.bench_trials ?? 3;
-          if (!(Number.isInteger(trials) && trials > 0)) return console.error(USAGE), 2;
-          const model = a.values.model ?? binding.models.balanced;
-          const label = model;
-          const want = a.values.cases?.split(",").map((s) => s.trim());
-          const cases = (suite ? suiteCases(suite) : readJson(join4(root, CASES_FILE))).filter((c) => !want || want.includes(c.id));
-          const stem = `${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${label.replace(/[^\w.-]/g, "_")}`;
-          const { createVcs: createVcs2 } = await Promise.resolve().then(() => (init_vcs(), vcs_exports));
-          const r = await runBench(
-            cases,
-            { model, factory: a.values.factory, suite, root, binding, dryRun: a.values["dry-run"], scorerDir: join4(root, RESULTS_DIR, stem), trials, allowOverBudget: a.values["allow-over-budget"] },
-            { exec: ctx.exec, vcs: await createVcs2(with_(binding.vcs.options)) }
-          );
-          if ("cases" in r) {
-            const file = `${RESULTS_DIR}/${stem}.json`;
-            mkdirSync(join4(root, RESULTS_DIR), { recursive: true });
-            writeFileSync(join4(root, file), JSON.stringify(r, null, 2) + "\n");
-            const skipped = r.cases.filter((c) => c.skipped).length;
-            console.log(JSON.stringify({ file, passRate: r.passRate, minutes: r.minutes, ...skipped ? { skipped, incomplete: true } : {} }));
-          } else console.log(JSON.stringify(r, null, 2));
-          return 0;
-        }
-        console.error(USAGE);
-        return 2;
+        const rows = flattenRuns(comments, { sinceDays, skill: a.values.skill });
+        if (verb === "runs") return console.log(JSON.stringify(rows, null, 2)), 0;
+        console.log(JSON.stringify({ ...summarise(rows, { maxTokensPerTicket: b.cycle?.max_tokens_per_ticket }), learning: learningState(comments, b.learning?.every_cycles, b.learning?.enabled === true) }, null, 2));
+        return 0;
       } catch (e) {
         console.error(e.message);
         return 1;
@@ -8947,14 +8718,200 @@ var init_bench = __esm({
   }
 });
 
+// src/board/page.ts
+function nextVersion(scheme, tags, now) {
+  if (scheme === "semver") {
+    const v = tags.map((t) => /^(\d+)\.(\d+)\.(\d+)$/.exec(t)).filter((m) => !!m).map((m) => m.slice(1).map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).pop();
+    return v ? `${v[0]}.${v[1]}.${v[2] + 1}` : "0.1.0";
+  }
+  const ym = `${now.getUTCFullYear()}.${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const n = Math.max(0, ...tags.map((t) => new RegExp(`^${ym.replace(".", "\\.")}\\.(\\d+)$`).exec(t)).filter((m) => !!m).map((m) => Number(m[1])));
+  return `${ym}.${n + 1}`;
+}
+async function boardPage(d) {
+  const b = d.binding, bb = b.board, now = d.now ?? /* @__PURE__ */ new Date();
+  if (bb.adapter !== "github-issues") throw new Error(`board page: needs the github-issues board (this one is ${bb.adapter})`);
+  const [owner, repo] = String(bb.options?.repo ?? "").split("/");
+  if (!owner || !repo) throw new Error("board page: board.options.repo is not owner/name");
+  const envs = b.product?.environments ?? [], doneAt = bb.done_statuses ?? ["Done", "Cancelled"];
+  const since = new Date(now.getTime() - DAYS * 864e5).toISOString();
+  const lab = bb.labels ?? {};
+  const human = lab.human ?? "needs-you", approvedLabel = b.forge?.approval_label ?? "approved", reworkLabel = lab.rework ?? "rework";
+  const p0 = b.priorities?.[0] ?? "P0";
+  const ship = {};
+  for (const o of shippedOptions(envs)) ship[o] = o === "Not shipped" ? -1 : o === "In release" ? Math.max(0, envs.length - 2) : envs.indexOf(o.slice(3));
+  const last = envs.length - 1;
+  const all = await d.board.list({ state: "all" });
+  const prs = /* @__PURE__ */ new Map();
+  if (d.forge) {
+    try {
+      for (const c of await d.forge.list({ state: "open", checks: true })) {
+        let approved2 = false, held = false;
+        try {
+          const ev = await d.forge.labelEvents(c.n);
+          held = ev.filter((e) => e.label.toLowerCase() === human.toLowerCase()).at(-1)?.action === "labeled";
+        } catch {
+        }
+        try {
+          approved2 = approvedAt(await d.forge.comments(c.n), ownersFor(b.owners, "forge").product, c.headSha);
+        } catch {
+        }
+        prs.set(c.n, { ...c, approved: approved2, held });
+      }
+    } catch {
+    }
+  }
+  const prOf = (i) => [...prs.values()].find((c) => c.closes.includes(i.id));
+  const linked = new Set([...prs.values()].filter((c) => all.some((i) => c.closes.includes(i.id))).map((c) => c.n));
+  const place = (st, step, w) => ({ st, step, w });
+  const flow = (i, c) => {
+    const idx = ship[i.fields.shipped ?? "Not shipped"] ?? -1;
+    if (i.status === "Done") return idx === last && last >= 0 ? place("production", "", "") : i.fields.shipped === "In release" ? place("release", "product CD", "product") : place("staging", "product CD", "product");
+    if (c?.draft) return place("review", "review/review", "agent");
+    if (c) {
+      if (c.checks.some((k) => k.state === "failure")) return place("checks", "steward/pr", "agent");
+      if (c.checks.some((k) => k.state === "pending" || k.state === "missing")) return place("checks", "product CI", "product");
+      return c.approved || i.fields.lane === "Fast" ? place("merge", "merge/land", "agent") : place("merge", "approve PR", "you");
+    }
+    if (i.status === "Signals") return place("intake", "intake/triage", "agent");
+    if (i.status === "Ideas") return place("intake", "approve idea", "you");
+    if (i.status === "Backlog") return place("plan", i.fields.priority ? "plan/shape" : "plan/groom", "agent");
+    return place("build", "build/build", "agent");
+  };
+  const row = (i) => {
+    const c = prOf(i), f = flow(i, c);
+    const h = i.labels.includes(human) || !!(c && c.held);
+    return {
+      n: Number(i.id),
+      t: i.title,
+      s: i.status,
+      z: i.fields.size ?? "",
+      p: i.fields.priority ?? "",
+      l: i.fields.lane ?? "",
+      sh: i.fields.shipped ?? "",
+      h,
+      k: i.fields.kind === "bug" ? "bug" : "",
+      m: i.milestone ?? "",
+      c: i.statusChangedAt ?? "",
+      ...f,
+      ...h ? { w: "you" } : {},
+      ...c ? { pr: Number(c.n), hs: c.headSha } : {}
+    };
+  };
+  const items = all.filter((i) => !doneAt.includes(i.status)).map(row);
+  for (const c of prs.values()) if (!linked.has(c.n)) {
+    const f = c.draft ? place("review", "review/review", "agent") : flow({ status: "In review", fields: {}, labels: [] }, c);
+    items.push({ n: Number(c.n), t: c.title, s: "In review", z: "", p: "", l: "", sh: "", h: c.held, k: "", m: "", c: "", ...f, ...c.held ? { w: "you" } : {}, pr: Number(c.n), hs: c.headSha, isPr: true });
+  }
+  const done = all.filter((i) => i.status === "Done" && (i.statusChangedAt ?? "") >= since).map(row).sort((x, y) => y.c.localeCompare(x.c));
+  const ms = /* @__PURE__ */ new Map();
+  for (const i of all) {
+    if (!i.milestone || i.status === "Cancelled") continue;
+    const m = ms.get(i.milestone) ?? { t: i.milestone, open: 0, closed: 0 };
+    if (i.status === "Done") m.closed++;
+    else m.open++;
+    ms.set(i.milestone, m);
+  }
+  const later = bb.later_milestone;
+  const real = d.board.milestones ? (await d.board.milestones()).filter((m) => m.state === "open") : void 0;
+  const milestones = real ? real.sort((x, y) => Number(x.title === later) - Number(y.title === later) || (x.due ?? "9").localeCompare(y.due ?? "9") || x.title.localeCompare(y.title)).map((m) => ({ t: m.title, n: m.number, ...m.due ? { due: m.due } : {}, open: m.open, closed: m.closed })) : [...ms.values()].sort((x, y) => Number(x.t === later) - Number(y.t === later) || x.t.localeCompare(y.t));
+  const envRows = envs.map((name) => ({ name, last: null, good: null }));
+  let runs = [];
+  const hb = b.heartbeat?.ticket;
+  if (hb) {
+    try {
+      const o = ownersFor(b.owners, "board");
+      runs = flattenRuns(await readLedger(d.board, String(hb), o.bots, [...o.product, ...o.factory])).sort((x, y) => y.at.localeCompare(x.at)).slice(0, RUNS).map((r) => ({ at: r.at, step: r.skill, task: String(r.task ?? ""), model: r.model, out: r.outcome, t: r.ticket ?? "", cr: r.cr ?? "", err: (r.error ?? "").slice(0, 200) }));
+    } catch {
+    }
+  }
+  const release = await releaseOf(d, all, envs, ship, p0, now);
+  const cfg = {
+    owner,
+    repo,
+    server: d.connector ?? "GitHub",
+    stages: STAGES,
+    statuses: (bb.statuses ?? []).filter((s) => !doneAt.includes(s)),
+    priorities: b.priorities ?? [],
+    envs,
+    ship,
+    labels: { signal: lab.signal ?? "signal", human, approved: approvedLabel, rework: reworkLabel, release: lab.release ?? "release" },
+    p0,
+    trunk: b.vcs?.trunk ?? "master"
+  };
+  const title = `${repo} board`;
+  const json = JSON.stringify(cfg).replaceAll("<", "\\u003c");
+  if (!d.template.includes("/*CFG*/{}/*END*/")) throw new Error("board page: the template has no CFG marker");
+  const html2 = d.template.replace("/*CFG*/{}/*END*/", () => json).replace("__TITLE__", () => title.replace(/[<>&]/g, ""));
+  return {
+    html: html2,
+    title,
+    data: { at: now.toISOString(), repo: `${owner}/${repo}`, milestones, envs: envRows, items, done, runs, release },
+    capabilities: { mcp: { servers: [{ server: cfg.server, tools: ["list_issues", "issue_read", "issue_write", "add_issue_comment"] }] } }
+  };
+}
+async function releaseOf(d, all, envs, ship, p0, now) {
+  const blockers2 = [], b = d.binding, last = envs.length - 1;
+  const out = { sha: "", version: "", tickets: [], blockers: blockers2, env: envs[0] ?? "" };
+  if (!d.forge || envs.length < 2) {
+    blockers2.push(!d.forge ? "no forge: the page was built without a connection to the repo" : "a release needs two environments");
+    return out;
+  }
+  const idx = (i) => ship[i.fields.shipped ?? "Not shipped"] ?? -1;
+  const doneTickets = all.filter((i) => i.status === "Done");
+  const merged = (await d.forge.list({ state: "merged", limit: 100 })).filter((c) => c.mergeSha);
+  const mergedAt = (i) => merged.findIndex((c) => c.closes.includes(i.id));
+  let cand = -1, stuck = [];
+  for (let k = 0; k < merged.length; k++) {
+    stuck = doneTickets.filter((i) => mergedAt(i) >= k && idx(i) < 0);
+    if (!stuck.length) {
+      cand = k;
+      break;
+    }
+  }
+  if (cand < 0) blockers2.push(merged.length ? `every merged commit has a ticket not yet on ${envs[0]}: ${stuck.map((i) => `#${i.id}`).join(", ")}` : "no merged commit");
+  else {
+    out.sha = merged[cand].mergeSha;
+    out.tickets = doneTickets.filter((i) => mergedAt(i) >= cand && idx(i) >= 0 && idx(i) < last).map((i) => ({ n: Number(i.id), t: i.title }));
+    if (!out.tickets.length) blockers2.push("nothing new to release");
+  }
+  try {
+    const n = (await d.forge.deployments(envs[0], 1))[0];
+    if (!n) blockers2.push(`no deployment on ${envs[0]}`);
+    else if (n.state !== "success") blockers2.push(`the newest ${envs[0]} deployment is ${n.state}`);
+  } catch (e) {
+    blockers2.push(`${envs[0]} deployments unreadable: ${String(e.message).slice(0, 80)}`);
+  }
+  for (const i of all.filter((x) => !["Done", "Cancelled"].includes(x.status))) {
+    if (i.fields.priority === p0) blockers2.push(`open ${p0} #${i.id}`);
+    if (i.fields.source === "deploy") blockers2.push(`open deploy Signal #${i.id}`);
+  }
+  if (!d.vcs) blockers2.push("the version is unknown: the page was built without the git checkout");
+  else {
+    const prefix = b.vcs?.tag_prefix ?? "v";
+    out.version = nextVersion(b.vcs?.version_scheme ?? "calver", (await d.vcs.tags(prefix)).map((t) => t.name.slice(prefix.length)), now);
+  }
+  return out;
+}
+var DAYS, RUNS, STAGES;
+var init_page = __esm({
+  "src/board/page.ts"() {
+    "use strict";
+    init_ports();
+    init_binding();
+    init_ledger();
+    init_comments();
+    DAYS = 14;
+    RUNS = 60;
+    STAGES = ["intake", "plan", "build", "review", "checks", "merge", "staging", "release", "production"];
+  }
+});
+
 // src/dispatch.ts
 var dispatch_exports = {};
 __export(dispatch_exports, {
   FLAGS: () => FLAGS,
-  cli: () => cli3,
-  limitsText: () => limitsText,
-  modelFor: () => modelFor,
-  stepLimits: () => stepLimits
+  cli: () => cli3
 });
 function modelFor(b, id, skillTier) {
   const ex = b.executors?.[id] ?? b.executors?.[skillOf(id)] ?? b.executors?.default ?? {};
@@ -9110,18 +9067,14 @@ var gates_exports = {};
 __export(gates_exports, {
   approvalWho: () => approvalWho,
   cli: () => cli4,
-  cliCalls: () => cliCalls,
-  cliFlags: () => cliFlags,
-  cliVerbs: () => cliVerbs,
   depsOf: () => depsOf,
   diffPaths: () => diffPaths,
-  globToRegExp: () => globToRegExp,
   matchesAny: () => matchesAny,
   signal: () => signal,
   skillPackCheck: () => skillPackCheck
 });
-import { existsSync as existsSync4, readFileSync as readFileSync5, readdirSync as readdirSync3 } from "fs";
-import { dirname as dirname3, join as join5, relative as relative3, resolve as resolve3 } from "path";
+import { existsSync as existsSync3, readFileSync as readFileSync5, readdirSync as readdirSync2 } from "fs";
+import { dirname as dirname2, join as join4, relative as relative2, resolve as resolve3 } from "path";
 function globToRegExp(glob) {
   let re = "";
   for (let i = 0; i < glob.length; i++) {
@@ -9173,7 +9126,7 @@ async function signal(d, source, title, body = "", opts = {}) {
 }
 function cliVerbs() {
   const out = { board: new Set(Object.keys(VERBS2)), forge: new Set(Object.keys(VERBS3)), vcs: new Set(Object.keys(VERBS)) };
-  for (const g of ["gate", "ledger", "bench"]) out[g] = new Set(GROUPS[g][2].split(":")[0].split(/\s+/).filter((w) => /^[a-z][a-z-]*$/.test(w)));
+  for (const g of ["gate", "ledger"]) out[g] = new Set(GROUPS[g][2].split(":")[0].split(/\s+/).filter((w) => /^[a-z][a-z-]*$/.test(w)));
   return out;
 }
 function cliFlags(group, verb) {
@@ -9182,8 +9135,7 @@ function cliFlags(group, verb) {
     const v = table[verb];
     return /* @__PURE__ */ new Set([...v?.value ?? [], ...v?.bool ?? []]);
   }
-  if (group === "ledger") return new Set(Object.keys(OPTIONS3));
-  if (group === "bench") return new Set(Object.keys(OPTIONS2));
+  if (group === "ledger") return new Set(Object.keys(OPTIONS2));
   if (group === "dispatch") return new Set(FLAGS);
   if (group === "steward") return /* @__PURE__ */ new Set();
   if (group === "next") return /* @__PURE__ */ new Set(["scope", "head", "ticket", "idle-exit"]);
@@ -9191,7 +9143,7 @@ function cliFlags(group, verb) {
 }
 function cliCalls(text) {
   const out = [];
-  const re = /`(?:agentic-sdlc\s+)?(board|forge|vcs|gate|ledger|bench|dispatch)\s+([a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)?)([^`]*)`/g;
+  const re = /`(?:agentic-sdlc\s+)?(board|forge|vcs|gate|ledger|dispatch)\s+([a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)?)([^`]*)`/g;
   for (const m of text.matchAll(re)) out.push({ group: m[1], verb: m[2], rest: m[3], line: text.slice(0, m.index).split("\n").length });
   const bare = /`(?:agentic-sdlc\s+)?(steward|next)\b([^`]*)`/g;
   for (const m of text.matchAll(bare)) out.push({ group: m[1], verb: "", rest: m[2], line: text.slice(0, m.index).split("\n").length });
@@ -9203,13 +9155,13 @@ function skillPackCheck(dir, rel) {
   const verbs = cliVerbs();
   const ids = new Set(pack.steps.map((x) => x.id));
   for (const sk of pack.skills) for (const f of mdFiles(sk.dir)) {
-    const file = join5(sk.dir, f), name = `${sk.name}/${f}`;
+    const file = join4(sk.dir, f), name = `${sk.name}/${f}`;
     const text = readFileSync5(file, "utf8");
-    const at = (line) => `${relative3(rel, file).replaceAll("\\", "/")}:${line}`;
+    const at = (line) => `${relative2(rel, file).replaceAll("\\", "/")}:${line}`;
     for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
       const link = m[1].split("#")[0];
       if (!link || /^[a-z][a-z0-9+.-]*:/i.test(link)) continue;
-      if (!existsSync4(resolve3(dirname3(file), link))) errors.push(`${f === "SKILL.md" ? sk.name : name}: broken link ${m[1]}`);
+      if (!existsSync3(resolve3(dirname2(file), link))) errors.push(`${f === "SKILL.md" ? sk.name : name}: broken link ${m[1]}`);
     }
     for (const h of forbiddenHits(text)) errors.push(`${at(h.line)}: forbidden '${h.match}' (${h.reason})`);
     for (const c of cliCalls(text)) {
@@ -9265,20 +9217,19 @@ var matchesAny, redact, mdFiles, cli4;
 var init_gates = __esm({
   "src/gates.ts"() {
     "use strict";
-    init_bench();
+    init_exec();
     init_util();
     init_board();
     init_forge();
     init_vcs();
     init_cli();
     init_skills();
-    init_bench();
     init_ledger();
     init_dispatch();
     init_flow();
     matchesAny = (path, globs) => globs.some((g) => globToRegExp(g).test(path));
     redact = (s, max = 120) => String(s ?? "").replace(/[\x00-\x1f]/g, " ").replace(/\b[A-Za-z0-9_+/=-]{32,}\b/g, "[redacted]").slice(0, max);
-    mdFiles = (dir) => readdirSync3(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? mdFiles(join5(dir, e.name)).map((f) => `${e.name}/${f}`) : e.name.endsWith(".md") ? [e.name] : []);
+    mdFiles = (dir) => readdirSync2(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? mdFiles(join4(dir, e.name)).map((f) => `${e.name}/${f}`) : e.name.endsWith(".md") ? [e.name] : []);
     cli4 = (argv, base) => guard(async () => {
       const [gate, ...rest] = argv;
       const a = parseArgs(rest, []);
@@ -9322,7 +9273,7 @@ ${kept.join("\n").trim()}
 Verdict: ${verdict2}
 ` };
 }
-async function verdict(f, _ctx, n, pass, body) {
+async function verdict(f, n, pass, body) {
   const cr = await f.view(n);
   const { text, verdict: v } = buildReport(body, cr.headSha, pass);
   return { verdict: v, comment: await f.comment(n, text) };
@@ -9351,8 +9302,7 @@ async function ownerLabel(f, b, cr, name) {
   return { at: Date.parse(ev.at) };
 }
 async function approved(f, b, cr) {
-  const owners = ownersFor(b.owners, "forge").product.map((x) => x.toLowerCase());
-  return (await f.comments(cr.n)).some((c) => owners.includes(String(c.author ?? "").toLowerCase()) && isMarked(c.body, "approve", cr.headSha));
+  return approvedAt(await f.comments(cr.n), ownersFor(b.owners, "forge").product, cr.headSha);
 }
 async function land(f, b, n, waitMinutes, classOf, step = 3e4) {
   const budget = (waitMinutes ?? b.cycle?.land_wait_minutes ?? 5) * 6e4;
@@ -9464,8 +9414,8 @@ var init_flow = __esm({
     };
     verdictFor = (cr, comments, b) => {
       const trusted = trustedOf(b);
-      const report2 = comments.filter((c) => trusted.has(c.author?.toLowerCase()) && isMarked(c.body, "verdict", cr.headSha)).sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0];
-      return report2 ? verdictOf(report2.body) : void 0;
+      const report = comments.filter((c) => trusted.has(c.author?.toLowerCase()) && isMarked(c.body, "verdict", cr.headSha)).sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0];
+      return report ? verdictOf(report.body) : void 0;
     };
     trustedOf = (b) => {
       const o = ownersFor(b.owners, "forge");
@@ -9671,11 +9621,6 @@ function github(ctx) {
       const out = await gh(["api", "--paginate", `${api}/issues/${n}/comments`, "--jq", ".[] | {id: (.id | tostring), author: .user.login, createdAt: .created_at, body: .body, url: .html_url}"]);
       return out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
     },
-    async approvals(n) {
-      n = num(n);
-      const out = await gh(["api", "--paginate", `${api}/pulls/${n}/reviews`, "--jq", ".[] | {user: .user.login, state: (.state | ascii_downcase), sha: .commit_id, assoc: .author_association}"]);
-      return out.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l));
-    },
     async labelEvents(n) {
       n = num(n);
       const out = await gh(["api", "--paginate", `${api}/issues/${n}/events?per_page=100`, "--jq", '.[] | select(.event == "labeled" or .event == "unlabeled") | {label: .label.name, action: .event, actor: (.actor.login // ""), bot: (.actor.type == "Bot"), at: .created_at}']);
@@ -9687,10 +9632,6 @@ function github(ctx) {
       if (q.failed) a.push("--status", "failure");
       if (q.workflow) a.push("--workflow", q.workflow);
       return JSON.parse(await gh(a)).map(runOf);
-    },
-    async run(id) {
-      if (!/^\d+$/.test(String(id))) throw new Error(`forge: not a run id: ${id}`);
-      return runOf(JSON.parse(await gh(["run", "view", String(id), "--json", RUN_FIELDS])));
     },
     async whoami() {
       let login = "", loginFrom = "user";
@@ -9772,9 +9713,7 @@ var init_forge = __esm({
       verdict: { value: ["body-file"], bool: ["pass", "fail"] },
       land: { value: ["wait"], num: ["wait"] },
       queue: {},
-      approvals: {},
       runs: { value: ["ref", "workflow"], bool: ["failed"] },
-      run: {},
       whoami: {}
     };
     cli5 = (argv, ctx) => guard(async () => {
@@ -9815,7 +9754,7 @@ var init_forge = __esm({
         }
         case "verdict": {
           if (a.has("pass") === a.has("fail")) throw new UsageError("forge verdict: exactly one of --pass or --fail");
-          return verdict(f, { ...ctx, options: ctx.binding.forge.options }, n(), a.has("pass"), body());
+          return verdict(f, n(), a.has("pass"), body());
         }
         case "label": {
           const [op, name] = [a.pos[1], a.pos[2]];
@@ -9856,10 +9795,6 @@ var init_forge = __esm({
             marker
           });
         }
-        case "approvals":
-          return f.approvals(n());
-        case "run":
-          return f.run(n());
         case "whoami":
           if (!f.whoami) throw new Error("forge whoami: this forge adapter cannot say who it acts as");
           return f.whoami();
@@ -9872,682 +9807,19 @@ var init_forge = __esm({
   }
 });
 
-// src/ledger.ts
-var ledger_exports = {};
-__export(ledger_exports, {
-  GRADE_MARKER: () => GRADE_MARKER,
-  HEARTBEAT_MARKER: () => HEARTBEAT_MARKER,
-  OPTIONS: () => OPTIONS3,
-  SCORES_MARKER: () => SCORES_MARKER,
-  SCORE_SCORER: () => SCORE_SCORER,
-  byScorer: () => byScorer,
-  changeFailures: () => changeFailures,
-  cli: () => cli6,
-  clusters: () => clusters,
-  errorBudget: () => errorBudget,
-  flattenRuns: () => flattenRuns,
-  hardFacts: () => hardFacts,
-  hashSkill: () => hashSkill,
-  headSha: () => headSha,
-  isFail: () => isFail,
-  learningState: () => learningState,
-  measures: () => measures,
-  median: () => median,
-  normaliseError: () => normaliseError,
-  parseGrades: () => parseGrades,
-  parseHeartbeat: () => parseHeartbeat,
-  parseScores: () => parseScores,
-  pickRescores: () => pickRescores,
-  plan: () => plan,
-  readLedger: () => readLedger,
-  scorersFor: () => scorersFor,
-  scoresComment: () => scoresComment,
-  stats: () => stats,
-  summarise: () => summarise,
-  ticketUse: () => ticketUse,
-  writeHeartbeat: () => writeHeartbeat
-});
-import { existsSync as existsSync5, readdirSync as readdirSync4, readFileSync as readFileSync6 } from "fs";
-import { join as join6, resolve as resolve4 } from "path";
-import { parseArgs as parseArgs3 } from "util";
-function parseHeartbeat(body) {
-  const lines = body.trimStart().split(/\r?\n/);
-  while (lines.length && lines[0].startsWith("<!-- agentic-sdlc:")) lines.shift();
-  body = lines.join("\n");
-  if (!body.trimStart().startsWith(HEARTBEAT_MARKER)) return void 0;
-  const m = body.match(/```json\s*\r?\n([\s\S]*?)\r?\n```/);
-  try {
-    return JSON.parse(m ? m[1] : body.split(/\r?\n/).slice(1).join("\n"));
-  } catch {
-    return void 0;
-  }
-}
-function pickRescores(rescores) {
-  const won = /* @__PURE__ */ new Map();
-  for (const r of rescores) {
-    const k = `${r.id}\0${r.scorer ?? SCORE_SCORER}`;
-    const prev = won.get(k);
-    if (!prev || r.by === "human" && prev.by !== "human") won.set(k, r);
-  }
-  const out = /* @__PURE__ */ new Map();
-  for (const r of won.values()) out.set(r.id, (out.get(r.id) ?? /* @__PURE__ */ new Map()).set(r.scorer ?? SCORE_SCORER, r.score));
-  return out;
-}
-function applyRescores(r, m) {
-  if (!m) return r;
-  if (m.get(SCORE_SCORER) === "unscorable" && hardFacts(r)) {
-    m = new Map(m);
-    m.delete(SCORE_SCORER);
-  }
-  const s = m.get(SCORE_SCORER);
-  const { score: _old, ...rest } = r;
-  return { ...s === "unscorable" ? rest : r, scores: { ...r.scores, ...Object.fromEntries(m) }, ...typeof s === "number" ? { score: s } : {} };
-}
-function parseScores(body) {
-  if (!body.trimStart().startsWith(SCORES_MARKER)) return [];
-  const m = body.match(/```json\s*\r?\n([\s\S]*?)\r?\n```/);
-  let s;
-  try {
-    s = JSON.parse(m?.[1] ?? "");
-  } catch {
-    return [];
-  }
-  if (typeof s?.run !== "string" || !s.scores || typeof s.scores !== "object") return [];
-  return Object.entries(s.scores).map(([scorer, score]) => ({ id: s.run, scorer, score, by: "judge", ...scorer === SCORE_SCORER && s.cap ? { cap: s.cap } : {} }));
-}
-function flattenRuns(comments, q = {}) {
-  const want = q.skill;
-  const cutoff = q.sinceDays === void 0 ? -Infinity : (q.now ?? Date.now()) - q.sinceDays * 864e5;
-  const beats = comments.map((c) => ({ c, hb: parseHeartbeat(c.body) })).filter((x) => x.hb);
-  const rescore = pickRescores(comments.flatMap((c) => {
-    const hb = parseHeartbeat(c.body);
-    return hb ? hb.rescores ?? [] : isScores(c) ? parseScores(c.body) : parseGrades(c.body);
-  }));
-  return beats.flatMap(({ c, hb }) => (hb.runs ?? []).map((r) => ({ ...r, at: r.at ?? hb.at ?? c.createdAt }))).map((r) => applyRescores(r, rescore.get(r.id))).filter((r) => Date.parse(r.at) >= cutoff && (!want || r.skill === want || skillOf(r.skill) === want));
-}
-function median(xs) {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const mid = s.length >> 1;
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-}
-function stats(rows) {
-  return {
-    runs: rows.length,
-    medianScore: median(rows.flatMap((r) => typeof r.score === "number" ? [r.score] : [])),
-    failureRate: rows.length ? rows.filter((r) => r.outcome !== "done").length / rows.length : 0,
-    minutes: Math.round(rows.reduce((t, r) => t + (r.minutes ?? 0), 0) * 100) / 100
-  };
-}
-function groupStats(rows, key) {
-  const g = /* @__PURE__ */ new Map();
-  for (const r of rows) g.set(key(r), [...g.get(key(r)) ?? [], r]);
-  return Object.fromEntries([...g].map(([k, v]) => [k, stats(v)]));
-}
-function clusters(rows, top = 10) {
-  const g = /* @__PURE__ */ new Map();
-  const add = (r, key) => {
-    const k = `${r.skill}\0${JSON.stringify(key)}`;
-    const c = g.get(k) ?? { skill: r.skill, ...key, count: 0, tickets: [] };
-    c.count++;
-    if (r.ticket && !c.tickets.includes(r.ticket)) c.tickets.push(r.ticket);
-    g.set(k, c);
-  };
-  for (const r of rows) {
-    if (r.outcome !== "done" && r.error) add(r, { error: normaliseError(r.error) });
-    for (const [scorer, v] of Object.entries(r.scores ?? {})) if (isFail(v)) add(r, { scorer });
-  }
-  return [...g.values()].filter((c) => c.count >= 2).sort((a, b) => b.count - a.count).slice(0, top);
-}
-function byScorer(rows) {
-  const g = /* @__PURE__ */ new Map();
-  for (const r of rows) for (const [k, v] of Object.entries(r.scores ?? {})) g.set(k, [...g.get(k) ?? [], v]);
-  return Object.fromEntries([...g].map(([k, all]) => {
-    const vs = all.filter((v) => v !== "unscorable");
-    const un = all.length - vs.length;
-    return [k, {
-      runs: vs.length,
-      failRate: vs.length ? vs.filter(isFail).length / vs.length : 0,
-      median: median(vs.filter((v) => typeof v === "number")),
-      ...un ? { unscorable: un } : {}
-    }];
-  }));
-}
-function ticketUse(rows, maxTokens, top = 20) {
-  const g = /* @__PURE__ */ new Map();
-  for (const r of rows) if (r.ticket) g.set(r.ticket, [...g.get(r.ticket) ?? [], r]);
-  const all = [...g].map(([ticket, rs]) => {
-    const tokens = rs.reduce((t, r) => t + (r.tokens ?? 0), 0);
-    const reworks = Math.max(0, rs.filter((r) => r.skill === "build/build" || r.skill === "build/feedback").length - 1);
-    return { ticket, runs: rs.length, tokens, minutes: Math.round(rs.reduce((t, r) => t + (r.minutes ?? 0), 0) * 100) / 100, ...reworks ? { reworks } : {}, ...maxTokens && tokens > maxTokens ? { overBudget: true } : {} };
-  }).sort((a, b) => b.tokens - a.tokens || b.minutes - a.minutes);
-  return {
-    tickets: all.filter((t, i) => i < top || t.overBudget),
-    ticketTotals: { tickets: all.length, runs: all.reduce((t, x) => t + x.runs, 0), tokens: all.reduce((t, x) => t + x.tokens, 0), minutes: Math.round(all.reduce((t, x) => t + x.minutes, 0) * 100) / 100 }
-  };
-}
-async function readLedger(board, ticket, authors, graders = []) {
-  const trusted = authors.map((a) => a.toLowerCase());
-  if (!trusted.length) throw new Error("binding owners.bots is empty: no heartbeat author is trusted");
-  const owners = graders.filter(Boolean).map((a) => a.toLowerCase());
-  return (await board.comments(ticket)).filter((c) => {
-    const by = c.author?.toLowerCase();
-    if (parseHeartbeat(c.body) || isScores(c)) return trusted.includes(by);
-    return owners.includes(by) && c.body.includes(GRADE_MARKER);
-  });
-}
-function learningState(comments, everyCycles, enabled = false) {
-  const beats = comments.map((c) => parseHeartbeat(c.body)).filter((hb) => hb && (hb.kind ?? "cycle") === "cycle");
-  const learnAt = comments.map((c) => parseHeartbeat(c.body)).filter(Boolean).findIndex((hb) => (hb.runs ?? []).some((r) => String(r.skill) === "learn/propose"));
-  const all = comments.map((c) => parseHeartbeat(c.body)).filter(Boolean);
-  const cyclesSince = learnAt < 0 ? beats.length : all.slice(0, learnAt).filter((hb) => (hb.kind ?? "cycle") === "cycle").length;
-  return { due: enabled && Number(everyCycles) > 0 && cyclesSince >= Number(everyCycles), cyclesSince };
-}
-function scorersFor(id) {
-  const ids = [id, skillOf(id)];
-  const dir = scorersDir();
-  const out = [];
-  for (const f of existsSync5(dir) ? readdirSync4(dir).filter((n) => n.endsWith(".md")) : []) {
-    let fm;
-    try {
-      fm = (0, import_yaml3.parse)(/^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync6(join6(dir, f), "utf8"))?.[1] ?? "");
-    } catch {
-      continue;
-    }
-    if (!fm?.name || !["pass-fail", "0-4"].includes(fm.scale)) continue;
-    if (fm.applies_to === "*" || Array.isArray(fm.applies_to) && fm.applies_to.some((a) => ids.includes(String(a)))) out.push({ name: fm.name, scale: fm.scale, applies_to: fm.applies_to });
-  }
-  if (!out.some((s) => s.name === SCORE_SCORER)) out.unshift({ name: SCORE_SCORER, scale: "0-4", applies_to: "*" });
-  return out;
-}
-function hardFacts(run, cr, required = []) {
-  const facts = [];
-  if (run.outcome === "failed" || run.outcome === "timeout" || run.outcome === "capped") facts.push([1, `outcome ${run.outcome}`]);
-  const red = (cr?.checks ?? []).filter((c) => c.state === "failure" && (!required.length || required.includes(c.name)));
-  if (red.length) facts.push([1, `red check on the head: ${red.map((c) => c.name).join(", ")}`]);
-  if (!facts.length) return null;
-  return { score: Math.min(...facts.map(([s]) => s)), facts: facts.map(([, f]) => f) };
-}
-function stepFile(id) {
-  const step = findStep(readSkills(skillsDir()), id);
-  return step ? step.file.replaceAll("\\", "/") : id;
-}
-async function plan(run, o) {
-  let cr;
-  if (run.cr && o.forge) try {
-    cr = await o.forge.view(run.cr);
-  } catch {
-  }
-  const uri = o.binding.traces?.uri;
-  return {
-    run,
-    scorers: scorersFor(run.skill),
-    evidence: {
-      ...run.ticket ? { ticket: run.ticket } : {},
-      ...run.cr ? { cr: cr?.url ?? run.cr, diff: `agentic-sdlc forge diff ${run.cr}` } : {},
-      ...run.trace && uri ? { trace: uri.replaceAll("{run_id}", run.trace) } : {},
-      skill: `${stepFile(run.skill)} at skillHash ${run.skillHash}`
-    },
-    cap: hardFacts(run, cr, o.binding.forge?.required_checks ?? [])
-  };
-}
-function scoresComment(p, file, at = (/* @__PURE__ */ new Date()).toISOString()) {
-  const scores = file?.scores;
-  if (!scores || typeof scores !== "object" || Array.isArray(scores)) throw new Error('scores file must be { "scores": { "<scorer>": <value> } }');
-  const errors = [];
-  const reasonOf = file.reasons && typeof file.reasons === "object" ? file.reasons : {};
-  for (const [k, v] of Object.entries(scores)) {
-    const s = p.scorers.find((x) => x.name === k);
-    if (!s) errors.push(`scorer ${k} does not apply to ${p.run.skill} (applies: ${p.scorers.map((x) => x.name).join(", ")})`);
-    else if (v === "unscorable" && k === SCORE_SCORER && p.cap) errors.push(`scorer ${k}: unscorable is not allowed while a hard fact caps the run (${p.cap.facts.join("; ")}): grade it 0 to ${p.cap.score}`);
-    else if (v === "unscorable") {
-      if (!(typeof reasonOf[k] === "string" && reasonOf[k].trim())) errors.push(`scorer ${k}: unscorable needs a reason in reasons.${k}`);
-    } else if (s.scale === "pass-fail" ? v !== "pass" && v !== "fail" : !(Number.isInteger(v) && v >= 0 && v <= 4)) errors.push(`scorer ${k}: ${JSON.stringify(v)} is not on scale ${s.scale}`);
-  }
-  if (!(SCORE_SCORER in scores)) errors.push(`${SCORE_SCORER} is required`);
-  if (errors.length) throw new Error(errors.join("\n"));
-  const out = { ...scores };
-  let cap;
-  if (p.cap && typeof out[SCORE_SCORER] === "number" && out[SCORE_SCORER] > p.cap.score) {
-    out[SCORE_SCORER] = p.cap.score;
-    cap = p.cap.facts.join("; ");
-  }
-  const reasons = file.reasons;
-  return `${SCORES_MARKER}
-\`\`\`json
-${JSON.stringify({ run: p.run.id, at, scores: out, ...cap ? { cap } : {}, ...reasons ? { reasons } : {} })}
-\`\`\`
-`;
-}
-function changeFailures(items, b, days, now) {
-  const from = now - days * 864e5;
-  const inWin = (t) => t !== void 0 && Date.parse(t) >= from && Date.parse(t) <= now;
-  const last = b.product.environments.at(-1);
-  const changes = items.filter((x) => x.status === "Done" && x.fields.shipped === `On ${last}` && inWin(x.updatedAt));
-  const failures = items.filter((x) => inWin(x.createdAt) && (x.fields.source === "deploy" || x.fields.priority === "P0" && x.fields.kind === "bug"));
-  return { changes, failures, rate: changes.length ? failures.length / changes.length : null };
-}
-function errorBudget(items, b, now) {
-  const slo = b.product?.slo;
-  if (!slo) return void 0;
-  const w = changeFailures(items, b, slo.window_days, now);
-  return {
-    max: slo.change_failure_rate_max,
-    windowDays: slo.window_days,
-    actual: w.rate === null ? null : Math.round(w.rate * 100) / 100,
-    exhausted: w.rate !== null ? w.rate > slo.change_failure_rate_max : w.failures.length > 0,
-    ...w.rate === null && w.failures.length ? { why: "change failures in the window and no change shipped to the last environment" } : {}
-  };
-}
-async function writeHeartbeat(o) {
-  const { b } = o;
-  const ticket = b.heartbeat.ticket;
-  const pack = readSkills(skillsDir());
-  const runs = (o.report?.runs ?? []).map((r) => {
-    const step = r.skill ? findStep(pack, r.skill) : void 0;
-    const tier = r.tier || step?.tier;
-    const filled = { ...r, skillHash: r.skillHash || step?.hash, tier, model: r.model || (tier ? b.models?.[tier] : void 0) };
-    return Object.fromEntries(Object.entries(filled).filter(([, v]) => v !== void 0 && v !== null && v !== ""));
-  });
-  const errors = [...o.next?.errors ?? [], ...o.report?.errors ?? []];
-  if (!o.factory) errors.push({ step: "heartbeat", msg: "vcs head gave no sha: factory left out" });
-  const learning = b.learning?.enabled ? o.comments.map((c) => parseHeartbeat(c.body)).find((hb2) => hb2?.learning)?.learning : void 0;
-  const did = o.report?.did ?? [];
-  const event = !!o.scope;
-  const hb = {
-    kind: event ? "event" : "cycle",
-    ...event ? { scope: o.scope } : {},
-    at: new Date(o.now ?? Date.now()).toISOString(),
-    ...o.factory ? { factory: o.factory } : {},
-    runs,
-    errors,
-    ...did.length ? { did } : {},
-    ...learning ? { learning } : {},
-    ...o.next?.budget === "exhausted" ? { budget: "exhausted" } : {}
-  };
-  const beat = await o.board.comment(ticket, `${HEARTBEAT_MARKER}
-${JSON.stringify(hb, null, 2)}
-`);
-  if (event) return { heartbeat: beat.id, ...hb };
-  const key = o.key ?? `${ticket}-sdlc`;
-  const done = await o.board.comment(ticket, `${stamp("done", key)}
-agentic-sdlc: cycle done: ${runs.length} run(s), ${errors.length} error(s)
-`);
-  return { heartbeat: beat.id, done: done.id, key, ...hb };
-}
-async function measures(o) {
-  const b = o.binding;
-  const days = o.days ?? 30;
-  const now = o.now ?? Date.now();
-  const from = now - days * 864e5;
-  const inWin = (t) => t !== void 0 && Date.parse(t) >= from && Date.parse(t) <= now;
-  const hours = (a, z) => (Date.parse(z) - Date.parse(a)) / 36e5;
-  const round = (n) => n === null ? null : Math.round(n * 100) / 100;
-  const items = await o.board.list({ state: "all" });
-  const { changes, failures, rate } = changeFailures(items, b, days, now);
-  const doneIn = items.filter((x) => x.status === "Done" && x.statusChangedAt && inWin(x.statusChangedAt));
-  const leads = doneIn.map((x) => hours(x.createdAt, x.statusChangedAt)).filter((h) => h >= 0);
-  const restore = failures.filter((x) => x.status === "Done" && x.statusChangedAt).map((x) => hours(x.createdAt, x.statusChangedAt)).filter((h) => h >= 0);
-  const versions = new Set(changes.map((x) => x.fields.release_version).filter(Boolean));
-  const none = (why) => ({ value: null, why });
-  let reworkRate = none("no forge: review reports cannot be read");
-  if (o.forge && doneIn.length) {
-    try {
-      const bots = ownersFor(b.owners, "forge").bots.map((x) => x.toLowerCase());
-      const ids = new Set(doneIn.map((x) => x.id));
-      const crs = (await o.forge.list({ state: "merged" })).filter((c) => c.closes.some((id) => ids.has(id)));
-      let reworked = 0;
-      for (const c of crs) {
-        const cs = await o.forge.comments(c.n);
-        if (cs.some((x) => bots.includes(x.author?.toLowerCase()) && isMarked(x.body, "verdict") && x.body.includes("REMEDIATION REQUIRED"))) reworked++;
-      }
-      reworkRate = crs.length ? { value: round(reworked / crs.length), crs: crs.length, reworked } : none("no merged CR closed a ticket that reached Done in the window");
-    } catch (e) {
-      reworkRate = none(`the forge could not be read: ${e.message}`);
-    }
-  } else if (o.forge) reworkRate = none("no ticket reached Done in the window");
-  const budget = errorBudget(items, b, now);
-  return {
-    window: { days, from: new Date(from).toISOString(), to: new Date(now).toISOString() },
-    // Tickets at Done with Shipped on the last environment whose last board write is in the window, per week.
-    deployFrequency: { value: round(changes.length / (days / 7)), changes: changes.length, versions: versions.size },
-    // createdAt to the time the ticket entered Done (statusChangedAt), for tickets that reached Done in the window.
-    leadTimeHours: leads.length ? { value: round(median(leads)), tickets: leads.length } : none("no ticket reached Done in the window with a status change time"),
-    changeFailureRate: rate === null ? none("no change shipped to the last environment in the window") : { value: round(rate), failures: failures.length, changes: changes.length },
-    timeToRestoreHours: restore.length ? { value: round(median(restore)), failures: restore.length } : none("no change failure in the window reached Done"),
-    // Share of merged CRs closing a ticket that reached Done in the window with a trusted REMEDIATION REQUIRED verdict report.
-    reworkRate,
-    ...budget ? { errorBudget: budget } : {}
-  };
-}
-async function headSha(ctx) {
-  try {
-    const { createVcs: createVcs2 } = await Promise.resolve().then(() => (init_vcs(), vcs_exports));
-    return (await createVcs2({ ...ctx, options: ctx.binding.vcs?.options ?? {} }).head()).sha;
-  } catch {
-    return void 0;
-  }
-}
-var import_yaml3, HEARTBEAT_MARKER, SCORE_SCORER, isFail, SCORES_MARKER, GRADE_MARKER, parseGrades, normaliseError, summarise, isScores, USAGE2, OPTIONS3, cli6;
-var init_ledger = __esm({
-  "src/ledger.ts"() {
-    "use strict";
-    init_util();
-    import_yaml3 = __toESM(require_dist(), 1);
-    init_ports();
-    init_comments();
-    init_skills();
-    HEARTBEAT_MARKER = stamp("heartbeat");
-    SCORE_SCORER = "done-conditions";
-    isFail = (v) => v === "fail" || typeof v === "number" && v <= 1;
-    SCORES_MARKER = stamp("scores");
-    GRADE_MARKER = "agentic-sdlc:grade";
-    parseGrades = (body) => [...body.matchAll(/agentic-sdlc:grade\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(([, id, scorer, v]) => {
-      const score = v === "pass" || v === "fail" || v === "unscorable" ? v : /^[0-4]$/.test(v) ? Number(v) : void 0;
-      return score === void 0 ? [] : [{ id, scorer, score, by: "human" }];
-    });
-    normaliseError = (msg) => msg.toLowerCase().replace(/(["'`]).*?\1/g, "<s>").replace(/\S*[\\/]\S*/g, "<path>").replace(/\b[0-9a-f]{7,40}\b/g, "<sha>").replace(/\d+(\.\d+)?/g, "<n>").replace(/\s+/g, " ").trim().slice(0, 120);
-    summarise = (rows, o = {}) => ({
-      total: stats(rows),
-      byStep: groupStats(rows, (r) => r.skill),
-      bySkill: groupStats(rows, (r) => skillOf(r.skill)),
-      byModel: groupStats(rows, (r) => r.model),
-      byScorer: byScorer(rows),
-      failureClusters: clusters(rows),
-      ...ticketUse(rows, o.maxTokensPerTicket)
-    });
-    isScores = (c) => c.body.trimStart().startsWith(SCORES_MARKER);
-    USAGE2 = [
-      "usage: ledger runs [--since <days>] [--skill <s>] | ledger summary [--since <days>] | ledger measures [--days <n>] | ledger hash <skill-dir>",
-      "       ledger plan --run <id> | ledger record --run <id> --file <scores.json> | ledger stale --max-hours <h>",
-      "       ledger heartbeat [--scope issues|prs|releases] [--file <report.json>] [--next <next.json>] [--key <claim key>]"
-    ].join("\n");
-    OPTIONS3 = { since: { type: "string" }, skill: { type: "string" }, run: { type: "string" }, file: { type: "string" }, days: { type: "string" }, "max-hours": { type: "string" }, next: { type: "string" }, key: { type: "string" }, scope: { type: "string" } };
-    cli6 = async (argv, ctx) => {
-      const [verb, ...rest] = argv;
-      let a;
-      try {
-        a = parseArgs3({ args: rest, options: OPTIONS3, allowPositionals: true });
-      } catch (e) {
-        console.error(flagError(e));
-        return 2;
-      }
-      const days = a.values.days === void 0 ? 30 : Number(a.values.days);
-      if (verb === "measures" && !(days > 0)) return console.error(USAGE2), 2;
-      const sinceDays = a.values.since === void 0 ? void 0 : Number(a.values.since);
-      if (sinceDays !== void 0 && !(sinceDays >= 0)) return console.error(USAGE2), 2;
-      const maxHours = Number(a.values["max-hours"]);
-      if (verb === "stale" && !(maxHours > 0)) return console.error(USAGE2), 2;
-      if ((verb === "plan" || verb === "record") && !a.values.run) return console.error(USAGE2), 2;
-      if (verb === "record" && !a.values.file) return console.error(USAGE2), 2;
-      try {
-        if (verb === "hash") {
-          if (!a.positionals[0]) return console.error(USAGE2), 2;
-          console.log(JSON.stringify({ skill: a.positionals[0], hash: hashSkill(resolve4(ctx.root, a.positionals[0])) }));
-          return 0;
-        }
-        if (!["runs", "summary", "plan", "record", "stale", "measures", "heartbeat"].includes(verb)) return console.error(USAGE2), 2;
-        const b = ctx.binding;
-        const { createBoard: createBoard2 } = await Promise.resolve().then(() => (init_board(), board_exports));
-        const board = await createBoard2({ ...ctx, options: b.board.options });
-        if (verb === "measures") {
-          let forge2;
-          try {
-            const { createForge: createForge2 } = await Promise.resolve().then(() => (init_forge(), forge_exports));
-            forge2 = createForge2({ ...ctx, options: b.forge.options });
-          } catch {
-          }
-          console.log(JSON.stringify(await measures({ board, forge: forge2, binding: b, days }), null, 2));
-          return 0;
-        }
-        const comments = await readLedger(board, b.heartbeat.ticket, ownersFor(b.owners, "board").bots, [...ownersFor(b.owners, "board").product, ...ownersFor(b.owners, "board").factory]);
-        const forge = async () => {
-          try {
-            const { createForge: createForge2 } = await Promise.resolve().then(() => (init_forge(), forge_exports));
-            return createForge2({ ...ctx, options: b.forge.options });
-          } catch {
-            return void 0;
-          }
-        };
-        if (verb === "heartbeat") {
-          if (a.values.scope !== void 0 && !["issues", "prs", "releases"].includes(a.values.scope)) return console.error(USAGE2), 2;
-          const json = (f) => f ? JSON.parse(readFileSync6(resolve4(ctx.root, f), "utf8")) : void 0;
-          const out = await writeHeartbeat({ board, b, root: ctx.root, comments, factory: await headSha(ctx), report: json(a.values.file), next: json(a.values.next), key: a.values.key, scope: a.values.scope });
-          console.log(JSON.stringify(out, null, 2));
-          return 0;
-        }
-        if (verb === "stale") {
-          const newest = comments.find((c) => parseHeartbeat(c.body));
-          const ageHours = newest ? Math.round((Date.now() - Date.parse(newest.createdAt)) / 36e5 * 10) / 10 : null;
-          const stale = ageHours === null || ageHours > maxHours;
-          console.log(JSON.stringify({ stale, newest: newest?.createdAt ?? null, ageHours, maxHours }));
-          return stale ? 1 : 0;
-        }
-        if (verb === "plan" || verb === "record") {
-          const run = flattenRuns(comments).find((r) => r.id === a.values.run);
-          if (!run) throw new Error(`run ${a.values.run} is not in the ledger`);
-          const p = await plan(run, { root: ctx.root, binding: b, forge: await forge() });
-          if (verb === "plan") return console.log(JSON.stringify(p, null, 2)), 0;
-          const body = scoresComment(p, JSON.parse(readFileSync6(resolve4(ctx.root, a.values.file), "utf8")));
-          const c = await board.comment(b.heartbeat.ticket, body);
-          console.log(JSON.stringify({ run: run.id, comment: c.id, ...JSON.parse(body.split("\n")[2]) }));
-          return 0;
-        }
-        const rows = flattenRuns(comments, { sinceDays, skill: a.values.skill });
-        if (verb === "runs") return console.log(JSON.stringify(rows, null, 2)), 0;
-        console.log(JSON.stringify({ ...summarise(rows, { maxTokensPerTicket: b.cycle?.max_tokens_per_ticket }), learning: learningState(comments, b.learning?.every_cycles, b.learning?.enabled === true) }, null, 2));
-        return 0;
-      } catch (e) {
-        console.error(e.message);
-        return 1;
-      }
-    };
-  }
-});
-
-// src/board/page.ts
-function nextVersion(scheme, tags, now) {
-  if (scheme === "semver") {
-    const v = tags.map((t) => /^(\d+)\.(\d+)\.(\d+)$/.exec(t)).filter((m) => !!m).map((m) => m.slice(1).map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).pop();
-    return v ? `${v[0]}.${v[1]}.${v[2] + 1}` : "0.1.0";
-  }
-  const ym = `${now.getUTCFullYear()}.${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-  const n = Math.max(0, ...tags.map((t) => new RegExp(`^${ym.replace(".", "\\.")}\\.(\\d+)$`).exec(t)).filter((m) => !!m).map((m) => Number(m[1])));
-  return `${ym}.${n + 1}`;
-}
-async function boardPage(d) {
-  const b = d.binding, bb = b.board, now = d.now ?? /* @__PURE__ */ new Date();
-  if (bb.adapter !== "github-issues") throw new Error(`board page: needs the github-issues board (this one is ${bb.adapter})`);
-  const [owner, repo] = String(bb.options?.repo ?? "").split("/");
-  if (!owner || !repo) throw new Error("board page: board.options.repo is not owner/name");
-  const envs = b.product?.environments ?? [], doneAt = bb.done_statuses ?? ["Done", "Cancelled"];
-  const since = new Date(now.getTime() - DAYS * 864e5).toISOString();
-  const lab = bb.labels ?? {};
-  const human = lab.human ?? "needs-you", approvedLabel = b.forge?.approval_label ?? "approved", reworkLabel = lab.rework ?? "rework";
-  const p0 = b.priorities?.[0] ?? "P0";
-  const ship = {};
-  for (const o of shippedOptions(envs)) ship[o] = o === "Not shipped" ? -1 : o === "In release" ? Math.max(0, envs.length - 2) : envs.indexOf(o.slice(3));
-  const last = envs.length - 1;
-  const all = await d.board.list({ state: "all" });
-  const prs = /* @__PURE__ */ new Map();
-  if (d.forge) {
-    try {
-      for (const c of await d.forge.list({ state: "open", checks: true })) {
-        let approved2 = false, held = false;
-        try {
-          const ev = await d.forge.labelEvents(c.n);
-          const latest = (l) => ev.filter((e) => e.label.toLowerCase() === l.toLowerCase()).at(-1);
-          held = latest(human)?.action === "labeled";
-          const a = latest(approvedLabel), po = ownersFor(b.owners, "forge").product.map((x) => x.toLowerCase());
-          if (a?.action === "labeled" && !a.bot && po.includes(a.actor?.toLowerCase())) {
-            const pushed = c.pushedAt ?? (await d.forge.view(c.n)).pushedAt;
-            approved2 = !!pushed && Date.parse(a.at) > Date.parse(pushed);
-          }
-        } catch {
-        }
-        prs.set(c.n, { ...c, approved: approved2, held });
-      }
-    } catch {
-    }
-  }
-  const prOf = (i) => [...prs.values()].find((c) => c.closes.includes(i.id));
-  const linked = new Set([...prs.values()].filter((c) => all.some((i) => c.closes.includes(i.id))).map((c) => c.n));
-  const place = (st, step, w) => ({ st, step, w });
-  const flow = (i, c) => {
-    const idx = ship[i.fields.shipped ?? "Not shipped"] ?? -1;
-    if (i.status === "Done") return idx === last && last >= 0 ? place("production", "", "") : i.fields.shipped === "In release" ? place("release", "product CD", "product") : place("staging", "product CD", "product");
-    if (c?.draft) return place("review", "review/review", "agent");
-    if (c) {
-      if (c.checks.some((k) => k.state === "failure")) return place("checks", "steward/pr", "agent");
-      if (c.checks.some((k) => k.state === "pending" || k.state === "missing")) return place("checks", "product CI", "product");
-      return c.approved || i.fields.lane === "Fast" ? place("merge", "merge/land", "agent") : place("merge", "approve PR", "you");
-    }
-    if (i.status === "Signals") return place("intake", "intake/triage", "agent");
-    if (i.status === "Ideas") return place("intake", "approve idea", "you");
-    if (i.status === "Backlog") return place("plan", i.fields.priority ? "plan/shape" : "plan/groom", "agent");
-    return place("build", "build/build", "agent");
-  };
-  const row = (i) => {
-    const c = prOf(i), f = flow(i, c);
-    const h = i.labels.includes(human) || !!(c && c.held);
-    return {
-      n: Number(i.id),
-      t: i.title,
-      s: i.status,
-      z: i.fields.size ?? "",
-      p: i.fields.priority ?? "",
-      l: i.fields.lane ?? "",
-      sh: i.fields.shipped ?? "",
-      h,
-      k: i.fields.kind === "bug" ? "bug" : "",
-      m: i.milestone ?? "",
-      c: i.statusChangedAt ?? "",
-      ...f,
-      ...h ? { w: "you" } : {},
-      ...c ? { pr: Number(c.n) } : {}
-    };
-  };
-  const items = all.filter((i) => !doneAt.includes(i.status)).map(row);
-  for (const c of prs.values()) if (!linked.has(c.n)) {
-    const f = c.draft ? place("review", "review/review", "agent") : flow({ status: "In review", fields: {}, labels: [] }, c);
-    items.push({ n: Number(c.n), t: c.title, s: "In review", z: "", p: "", l: "", sh: "", h: c.held, k: "", m: "", c: "", ...f, ...c.held ? { w: "you" } : {}, pr: Number(c.n), isPr: true });
-  }
-  const done = all.filter((i) => i.status === "Done" && (i.statusChangedAt ?? "") >= since).map(row).sort((x, y) => y.c.localeCompare(x.c));
-  const ms = /* @__PURE__ */ new Map();
-  for (const i of all) {
-    if (!i.milestone || i.status === "Cancelled") continue;
-    const m = ms.get(i.milestone) ?? { t: i.milestone, open: 0, closed: 0 };
-    if (i.status === "Done") m.closed++;
-    else m.open++;
-    ms.set(i.milestone, m);
-  }
-  const later = bb.later_milestone;
-  const real = d.board.milestones ? (await d.board.milestones()).filter((m) => m.state === "open") : void 0;
-  const milestones = real ? real.sort((x, y) => Number(x.title === later) - Number(y.title === later) || (x.due ?? "9").localeCompare(y.due ?? "9") || x.title.localeCompare(y.title)).map((m) => ({ t: m.title, n: m.number, ...m.due ? { due: m.due } : {}, open: m.open, closed: m.closed })) : [...ms.values()].sort((x, y) => Number(x.t === later) - Number(y.t === later) || x.t.localeCompare(y.t));
-  const envRows = envs.map((name) => ({ name, last: null, good: null }));
-  let runs = [];
-  const hb = b.heartbeat?.ticket;
-  if (hb) {
-    try {
-      const o = ownersFor(b.owners, "board");
-      runs = flattenRuns(await readLedger(d.board, String(hb), o.bots, [...o.product, ...o.factory])).sort((x, y) => y.at.localeCompare(x.at)).slice(0, RUNS).map((r) => ({ at: r.at, step: r.skill, task: String(r.task ?? ""), model: r.model, out: r.outcome, t: r.ticket ?? "", cr: r.cr ?? "", err: (r.error ?? "").slice(0, 200) }));
-    } catch {
-    }
-  }
-  const release = await releaseOf(d, all, envs, ship, p0, now);
-  const cfg = {
-    owner,
-    repo,
-    server: d.connector ?? "GitHub",
-    stages: STAGES,
-    statuses: (bb.statuses ?? []).filter((s) => !doneAt.includes(s)),
-    priorities: b.priorities ?? [],
-    envs,
-    ship,
-    labels: { signal: lab.signal ?? "signal", human, approved: approvedLabel, rework: reworkLabel, release: lab.release ?? "release" },
-    p0,
-    trunk: b.vcs?.trunk ?? "master"
-  };
-  const title = `${repo} board`;
-  const json = JSON.stringify(cfg).replaceAll("<", "\\u003c");
-  if (!d.template.includes("/*CFG*/{}/*END*/")) throw new Error("board page: the template has no CFG marker");
-  const html2 = d.template.replace("/*CFG*/{}/*END*/", () => json).replace("__TITLE__", () => title.replace(/[<>&]/g, ""));
-  return {
-    html: html2,
-    title,
-    data: { at: now.toISOString(), repo: `${owner}/${repo}`, milestones, envs: envRows, items, done, runs, release },
-    capabilities: { mcp: { servers: [{ server: cfg.server, tools: ["list_issues", "issue_read", "issue_write", "add_issue_comment"] }] } }
-  };
-}
-async function releaseOf(d, all, envs, ship, p0, now) {
-  const blockers2 = [], b = d.binding, last = envs.length - 1;
-  const out = { sha: "", version: "", tickets: [], blockers: blockers2, env: envs[0] ?? "" };
-  if (!d.forge || envs.length < 2) {
-    blockers2.push(!d.forge ? "no forge: the page was built without a connection to the repo" : "a release needs two environments");
-    return out;
-  }
-  const idx = (i) => ship[i.fields.shipped ?? "Not shipped"] ?? -1;
-  const doneTickets = all.filter((i) => i.status === "Done");
-  const merged = (await d.forge.list({ state: "merged", limit: 100 })).filter((c) => c.mergeSha);
-  const mergedAt = (i) => merged.findIndex((c) => c.closes.includes(i.id));
-  let cand = -1, stuck = [];
-  for (let k = 0; k < merged.length; k++) {
-    stuck = doneTickets.filter((i) => mergedAt(i) >= k && idx(i) < 0);
-    if (!stuck.length) {
-      cand = k;
-      break;
-    }
-  }
-  if (cand < 0) blockers2.push(merged.length ? `every merged commit has a ticket not yet on ${envs[0]}: ${stuck.map((i) => `#${i.id}`).join(", ")}` : "no merged commit");
-  else {
-    out.sha = merged[cand].mergeSha;
-    out.tickets = doneTickets.filter((i) => mergedAt(i) >= cand && idx(i) >= 0 && idx(i) < last).map((i) => ({ n: Number(i.id), t: i.title }));
-    if (!out.tickets.length) blockers2.push("nothing new to release");
-  }
-  try {
-    const n = (await d.forge.deployments(envs[0], 1))[0];
-    if (!n) blockers2.push(`no deployment on ${envs[0]}`);
-    else if (n.state !== "success") blockers2.push(`the newest ${envs[0]} deployment is ${n.state}`);
-  } catch (e) {
-    blockers2.push(`${envs[0]} deployments unreadable: ${String(e.message).slice(0, 80)}`);
-  }
-  for (const i of all.filter((x) => !["Done", "Cancelled"].includes(x.status))) {
-    if (i.fields.priority === p0) blockers2.push(`open ${p0} #${i.id}`);
-    if (i.fields.source === "deploy") blockers2.push(`open deploy Signal #${i.id}`);
-  }
-  if (!d.vcs) blockers2.push("the version is unknown: the page was built without the git checkout");
-  else {
-    const prefix = b.vcs?.tag_prefix ?? "v";
-    out.version = nextVersion(b.vcs?.version_scheme ?? "calver", (await d.vcs.tags(prefix)).map((t) => t.name.slice(prefix.length)), now);
-  }
-  return out;
-}
-var DAYS, RUNS, STAGES;
-var init_page = __esm({
-  "src/board/page.ts"() {
-    "use strict";
-    init_ports();
-    init_binding();
-    init_ledger();
-    DAYS = 14;
-    RUNS = 60;
-    STAGES = ["intake", "plan", "build", "review", "checks", "merge", "staging", "release", "production"];
-  }
-});
-
 // src/board/index.ts
 var board_exports = {};
 __export(board_exports, {
   BOARD_ADAPTERS: () => BOARD_ADAPTERS,
   VERBS: () => VERBS2,
   bootstrap: () => bootstrap,
-  cli: () => cli7,
+  cli: () => cli6,
   createBoard: () => createBoard,
   hold: () => hold,
   holds: () => holds
 });
-import { mkdirSync as mkdirSync2, readFileSync as readFileSync7, writeFileSync as writeFileSync2 } from "fs";
-import { join as join7, resolve as resolve5 } from "path";
+import { mkdirSync, readFileSync as readFileSync6, writeFileSync } from "fs";
+import { join as join5, resolve as resolve4 } from "path";
 function createBoard(ctx) {
   const make = BOARD_ADAPTERS[ctx.binding.board.adapter];
   if (!make) throw new Error(`unknown board adapter '${ctx.binding.board.adapter}'`);
@@ -10629,7 +9901,7 @@ async function bootstrap(board, b) {
   const r = board.bootstrap ? await board.bootstrap(labels, known ? void 0 : HEARTBEAT) : { created: [] };
   return { labels: { created: r.created, existing: r.existing ?? [] }, migrated: r.migrated ?? [], heartbeat: known ? { id: known, created: false } : r.heartbeat ?? null };
 }
-var BOARD_ADAPTERS, Usage, asked, byTime, VERBS2, USAGE3, cli7;
+var BOARD_ADAPTERS, Usage, asked, byTime, VERBS2, USAGE2, cli6;
 var init_board = __esm({
   "src/board/index.ts"() {
     "use strict";
@@ -10663,12 +9935,9 @@ var init_board = __esm({
       close: { value: ["reason"] },
       child: {},
       bootstrap: {},
-      milestones: {},
-      "milestone-create": { value: ["due"] },
-      "milestone-delete": {},
       page: { value: ["out", "connector"] }
     };
-    USAGE3 = `usage: agentic-sdlc board <verb>
+    USAGE2 = `usage: agentic-sdlc board <verb>
   list [--status <s>]... [--label <l>] [--search <text>] [--state all]    get <id>
   create --title <t> --body-file <f> --status <s> [--label <l>]... [--parent <id>] [--milestone <m>]
   move <id> <status> [--only-from <s>]    set <id> <field> <value> | --clear
@@ -10678,14 +9947,13 @@ var init_board = __esm({
   comments <id> [--last <n>] [--kind <kind> [--ref <value>] | --marker <text>] [--author <a>]... [--trusted]
   hold <id> --kind <trigger> --body-file <f>    holds    release <id>
   close <id> --reason completed|not_planned    child <parent> <child>
-  milestones   milestone-create <title> [--due <YYYY-MM-DD>]   milestone-delete <title>   (github-issues)
   bootstrap   (the labels and the heartbeat ticket the binding needs; idempotent)
   page --out <dir> [--connector <name>]   (the owner's read-only board page and its data file, to publish on claude.ai)`;
-    cli7 = async (argv, base) => {
+    cli6 = async (argv, base) => {
       const [verb, ...rest] = argv;
       try {
         if (!verb || verb === "--help") {
-          console.log(USAGE3);
+          console.log(USAGE2);
           return verb ? 0 : 2;
         }
         if (!Object.hasOwn(VERBS2, verb)) throw new Usage(`unknown board verb '${verb}'`);
@@ -10795,27 +10063,17 @@ var init_board = __esm({
           case "bootstrap":
             out = await bootstrap(board, base.binding);
             break;
-          case "milestones":
-          case "milestone-create":
-          case "milestone-delete": {
-            const m = { milestones: board.milestones, "milestone-create": board.milestoneCreate, "milestone-delete": board.milestoneDelete }[verb];
-            if (!m) throw new Error(`board ${verb}: this board has no milestones`);
-            if (verb !== "milestones") need(1);
-            if (a.has("due") && !/^d{4}-d{2}-d{2}$/.test(a.get("due"))) throw new Usage("board milestone-create: --due is YYYY-MM-DD");
-            out = verb === "milestones" ? await board.milestones() : verb === "milestone-create" ? await board.milestoneCreate(id, a.get("due")) : await board.milestoneDelete(id);
-            break;
-          }
           case "page": {
             if (!a.has("out")) throw new Usage("board page: --out <dir>");
-            const dir = resolve5(base.root, req("out"));
+            const dir = resolve4(base.root, req("out"));
             const b = base.binding;
             const forge = createForge({ ...base, options: b.forge.options });
             const vcs = createVcs({ ...base, options: b.vcs.options ?? {} });
-            const p = await boardPage({ board, forge, vcs, binding: b, template: readFileSync7(join7(packageRoot(), "templates/board/index.html"), "utf8"), connector: a.get("connector") });
-            mkdirSync2(dir, { recursive: true });
-            writeFileSync2(join7(dir, "index.html"), p.html);
-            writeFileSync2(join7(dir, "board.json"), JSON.stringify(p.data));
-            out = { page: join7(dir, "index.html"), data: join7(dir, "board.json"), title: p.title, capabilities: p.capabilities };
+            const p = await boardPage({ board, forge, vcs, binding: b, template: readFileSync6(join5(packageRoot(), "templates/board/index.html"), "utf8"), connector: a.get("connector") });
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(join5(dir, "index.html"), p.html);
+            writeFileSync(join5(dir, "board.json"), JSON.stringify(p.data));
+            out = { page: join5(dir, "index.html"), data: join5(dir, "board.json"), title: p.title, capabilities: p.capabilities };
             break;
           }
           default:
@@ -10845,10 +10103,7 @@ var init_pristine = __esm({
 // src/install.ts
 var install_exports = {};
 __export(install_exports, {
-  OWNER_TODOS: () => OWNER_TODOS,
-  cli: () => cli8,
-  labelNames: () => labelNames,
-  missingBindingKeys: () => missingBindingKeys,
+  cli: () => cli7,
   missingKeys: () => missingKeys,
   packageRoot: () => packageRoot,
   pathWarnings: () => pathWarnings,
@@ -10859,10 +10114,10 @@ __export(install_exports, {
   validate: () => validate
 });
 import { execFileSync as execFileSync2 } from "child_process";
-import { existsSync as existsSync6, mkdirSync as mkdirSync3, readFileSync as readFileSync8, readdirSync as readdirSync5, rmSync as rmSync3, rmdirSync, writeFileSync as writeFileSync3 } from "fs";
-import { dirname as dirname4, join as join8 } from "path";
+import { existsSync as existsSync4, mkdirSync as mkdirSync2, readFileSync as readFileSync7, readdirSync as readdirSync3, rmSync, rmdirSync, writeFileSync as writeFileSync2 } from "fs";
+import { dirname as dirname3, join as join6 } from "path";
 function missingBindingKeys(template2, binding) {
-  const t = (0, import_yaml4.parse)(template2), b = (0, import_yaml4.parse)(binding);
+  const t = (0, import_yaml3.parse)(template2), b = (0, import_yaml3.parse)(binding);
   const isMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
   if (!isMap(t) || !isMap(b)) return [];
   const out = [];
@@ -10877,7 +10132,7 @@ function missingBindingKeys(template2, binding) {
 }
 function missingKeys(root) {
   try {
-    return missingBindingKeys(readFileSync8(join8(packageRoot(), "templates/binding.yml"), "utf8"), readFileSync8(join8(root, BINDING_PATH), "utf8"));
+    return missingBindingKeys(readFileSync7(join6(packageRoot(), "templates/binding.yml"), "utf8"), readFileSync7(join6(root, BINDING_PATH), "utf8"));
   } catch {
     return [];
   }
@@ -10899,12 +10154,12 @@ function originHead(root) {
 }
 function init(root, argv, log) {
   if (argv.length) throw new Error(`init takes no arguments (got '${argv[0]}'); it writes ${BINDING_PATH} and nothing else`);
-  const template2 = join8(packageRoot(), "templates/binding.yml");
-  if (!existsSync6(template2)) throw new Error(`package is missing templates/binding.yml (looked in ${packageRoot()})`);
-  const bindingFile = join8(root, BINDING_PATH);
-  if (existsSync6(bindingFile)) log.push(`kept ${BINDING_PATH}`);
+  const template2 = join6(packageRoot(), "templates/binding.yml");
+  if (!existsSync4(template2)) throw new Error(`package is missing templates/binding.yml (looked in ${packageRoot()})`);
+  const bindingFile = join6(root, BINDING_PATH);
+  if (existsSync4(bindingFile)) log.push(`kept ${BINDING_PATH}`);
   else {
-    const doc = (0, import_yaml4.parseDocument)(readFileSync8(template2, "utf8"));
+    const doc = (0, import_yaml3.parseDocument)(readFileSync7(template2, "utf8"));
     doc.setIn(["board", "adapter"], "github-issues");
     doc.setIn(["forge", "adapter"], "github");
     doc.setIn(["vcs", "adapter"], "git");
@@ -10920,49 +10175,49 @@ function init(root, argv, log) {
     for (const it of [...paths?.items ?? []]) {
       const k = String(it.key?.value ?? it.key), v = it.value?.toJSON?.() ?? it.value?.value;
       if (["lane_areas", "no_proof", "importance_doc"].includes(k)) continue;
-      const kept = [v].flat().filter((f) => typeof f === "string" && existsSync6(join8(root, f)));
+      const kept = [v].flat().filter((f) => typeof f === "string" && existsSync4(join6(root, f)));
       if (!kept.length) paths.delete(k);
       else if (Array.isArray(v) && kept.length < v.length) paths.set(k, kept);
     }
-    mkdirSync3(dirname4(bindingFile), { recursive: true });
-    writeFileSync3(bindingFile, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
+    mkdirSync2(dirname3(bindingFile), { recursive: true });
+    writeFileSync2(bindingFile, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
     log.push(`wrote ${BINDING_PATH}`);
   }
-  const missing = missingKeysLine(missingBindingKeys(readFileSync8(template2, "utf8"), readFileSync8(bindingFile, "utf8")));
+  const missing = missingKeysLine(missingBindingKeys(readFileSync7(template2, "utf8"), readFileSync7(bindingFile, "utf8")));
   if (missing) log.push(missing);
-  const open = unresolved((0, import_yaml4.parse)(readFileSync8(bindingFile, "utf8")));
+  const open = unresolved((0, import_yaml3.parse)(readFileSync7(bindingFile, "utf8")));
   if (open.length) log.push(`${open.length} binding value${open.length === 1 ? " is" : "s are"} unresolved (${open.map((u) => u.key).join(", ")}); the setup skill resolves them`);
   log.push("next: in Claude Code, install the plugin (/plugin marketplace add dmitriywind/agentic-sdlc, then /plugin install agentic-sdlc@agentic-sdlc) and run /agentic-sdlc:setup");
 }
 function pruneEmpty(root, rel) {
-  for (let d = dirname4(join8(root, rel)); d.length > root.length && existsSync6(d) && !readdirSync5(d).length; d = dirname4(d)) rmdirSync(d);
+  for (let d = dirname3(join6(root, rel)); d.length > root.length && existsSync4(d) && !readdirSync3(d).length; d = dirname3(d)) rmdirSync(d);
 }
 function uninstall(root) {
   const removed = [], kept = [], edited = [];
-  const lockFile = join8(root, INSTALL_LOCK);
-  const lock = existsSync6(lockFile) ? JSON.parse(readFileSync8(lockFile, "utf8")) : {};
+  const lockFile = join6(root, INSTALL_LOCK);
+  const lock = existsSync4(lockFile) ? JSON.parse(readFileSync7(lockFile, "utf8")) : {};
   for (const [rel, hash] of Object.entries(lock)) {
     if (rel === CLAUDE_IMPORT) continue;
-    const file = join8(root, rel);
-    if (!existsSync6(file)) continue;
-    if (lfSha(readFileSync8(file)) !== hash) {
+    const file = join6(root, rel);
+    if (!existsSync4(file)) continue;
+    if (lfSha(readFileSync7(file)) !== hash) {
       kept.push(rel);
       continue;
     }
-    rmSync3(file);
+    rmSync(file);
     removed.push(rel);
     pruneEmpty(root, rel);
   }
   const rewrite = (rel, next2) => {
-    const file = join8(root, rel);
-    if (!existsSync6(file)) return;
-    const cur = readFileSync8(file, "utf8"), out = next2(cur);
+    const file = join6(root, rel);
+    if (!existsSync4(file)) return;
+    const cur = readFileSync7(file, "utf8"), out = next2(cur);
     if (out === cur) return;
     if (out.trim()) {
-      writeFileSync3(file, out);
+      writeFileSync2(file, out);
       edited.push(rel);
     } else {
-      rmSync3(file);
+      rmSync(file);
       removed.push(rel);
       pruneEmpty(root, rel);
     }
@@ -10972,7 +10227,7 @@ function uninstall(root) {
     return s >= 0 && e > s ? (t.slice(0, s) + t.slice(e + END.length)).replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n") : t;
   });
   if (lock[CLAUDE_IMPORT]) rewrite("CLAUDE.md", (t) => t.replace(/^@AGENTS\.md[ \t]*\r?\n?/m, "").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").replace(/\n+$/, "\n"));
-  else if (existsSync6(join8(root, "CLAUDE.md")) && /^@AGENTS\.md[ \t]*$/m.test(readFileSync8(join8(root, "CLAUDE.md"), "utf8"))) kept.push("CLAUDE.md");
+  else if (existsSync4(join6(root, "CLAUDE.md")) && /^@AGENTS\.md[ \t]*$/m.test(readFileSync7(join6(root, "CLAUDE.md"), "utf8"))) kept.push("CLAUDE.md");
   rewrite(".claude/settings.json", (t) => {
     const doc = JSON.parse(t || "{}");
     for (const [event, entries] of Object.entries(doc.hooks ?? {})) {
@@ -11001,8 +10256,8 @@ function uninstall(root) {
     return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + "\n" : "";
   });
   rewrite(".agents/.gitignore", (t) => t.split(/\r?\n/).filter((l) => ![".cli/", "work/", "!bin/"].includes(l.trim())).join("\n").replace(/\s+$/, "\n"));
-  if (existsSync6(lockFile)) {
-    rmSync3(lockFile);
+  if (existsSync4(lockFile)) {
+    rmSync(lockFile);
     pruneEmpty(root, INSTALL_LOCK);
   }
   return { removed, kept, edited };
@@ -11019,7 +10274,7 @@ function validate(root, warnings = []) {
   const pack = readSkills(skillsDir());
   problems.push(...pack.errors.map((m) => `skill ${m}`));
   warnings.push(...pack.warnings.map((m) => `skill ${m}`));
-  const targets = scorerTargets(pack);
+  const targets = stepTargets(pack);
   for (const k of Object.keys(binding?.executors ?? {})) {
     if (k === "default" || targets.has(k)) continue;
     warnings.push(`executors.${k} names no step or skill, so no dispatch uses it`);
@@ -11054,13 +10309,13 @@ function labelNames(b) {
 }
 function pathWarnings(root, b) {
   const paths = b?.paths ?? {};
-  return Object.entries(paths).filter(([k, v]) => !["lane_areas", "no_proof"].includes(k) && typeof v === "string" && v && !existsSync6(join8(root, v))).map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
+  return Object.entries(paths).filter(([k, v]) => !["lane_areas", "no_proof"].includes(k) && typeof v === "string" && v && !existsSync4(join6(root, v))).map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
 }
-var import_yaml4, START, END, INSTALL_LOCK, CLAUDE_IMPORT, missingKeysLine, isFactoryHook, envNames, redact2, firstLines, probeFailure, OWNER_TODOS, cli8;
+var import_yaml3, START, END, INSTALL_LOCK, CLAUDE_IMPORT, missingKeysLine, isFactoryHook, envNames, redact2, firstLines, probeFailure, OWNER_TODOS, cli7;
 var init_install = __esm({
   "src/install.ts"() {
     "use strict";
-    import_yaml4 = __toESM(require_dist(), 1);
+    import_yaml3 = __toESM(require_dist(), 1);
     init_binding();
     init_board();
     init_forge();
@@ -11100,7 +10355,7 @@ var init_install = __esm({
       "deploy production when a release/* branch is pushed",
       "have monitoring open issues labeled signal"
     ];
-    cli8 = async (argv, ctx) => {
+    cli7 = async (argv, ctx) => {
       const [verb, ...rest] = argv;
       const out = (s) => console.log(s);
       try {
@@ -11192,7 +10447,7 @@ var init_install = __esm({
 // src/steward.ts
 var steward_exports = {};
 __export(steward_exports, {
-  cli: () => cli9,
+  cli: () => cli8,
   steward: () => steward,
   stewardWork: () => stewardWork
 });
@@ -11265,14 +10520,14 @@ url: ${newest.url}`, { env })).id;
   if (errors.length) out.errors = errors;
   return out;
 }
-var cli9;
+var cli8;
 var init_steward = __esm({
   "src/steward.ts"() {
     "use strict";
     init_binding();
     init_util();
     init_gates();
-    cli9 = (argv, base) => guard(async () => {
+    cli8 = (argv, base) => guard(async () => {
       const a = parseArgs(argv, []);
       if (!a.pos[0]) throw new UsageError("steward <env> is required");
       return steward(depsOf(base), a.pos[0]);
@@ -11283,17 +10538,15 @@ var init_steward = __esm({
 // src/next.ts
 var next_exports = {};
 __export(next_exports, {
-  cli: () => cli10,
-  holdsFor: () => holdsFor,
+  cli: () => cli9,
   next: () => next,
-  readRoutes: () => readRoutes,
   template: () => template
 });
-import { readFileSync as readFileSync9 } from "fs";
-import { join as join9 } from "path";
-import { parseArgs as parseArgs4 } from "util";
+import { readFileSync as readFileSync8 } from "fs";
+import { join as join7 } from "path";
+import { parseArgs as parseArgs3 } from "util";
 function readRoutes() {
-  return (0, import_yaml5.parse)(readFileSync9(join9(skillsDir(), "sdlc", "routes.yml"), "utf8"));
+  return (0, import_yaml4.parse)(readFileSync8(join7(skillsDir(), "sdlc", "routes.yml"), "utf8"));
 }
 function template(s, b, id = "") {
   if (s === void 0 || s === null) return void 0;
@@ -11410,7 +10663,7 @@ async function next(d) {
   const all = comments ? flattenRuns(comments) : [];
   const learning = comments ? learningState(comments, b.learning?.every_cycles, b.learning?.enabled === true) : { due: false };
   const spend = new Map(ticketUse(all, b.cycle?.max_tokens_per_ticket).tickets.filter((t) => t.overBudget).map((t) => [t.ticket, t]));
-  const exhausted = b.product?.slo ? (await read("ledger measures", async () => errorBudget(await board.list({ state: "all" }), b, now)))?.exhausted === true : false;
+  const exhausted = b.product?.slo ? (await read("error budget", async () => errorBudget(await board.list({ state: "all" }), b, now)))?.exhausted === true : false;
   const s = { b, items, statusOf, crsOf, bots: new Set(ownersFor(b.owners, "forge").bots.map((x) => x.toLowerCase())) };
   const trusted = new Set(Object.values(ownersFor(b.owners, "forge")).flat().map((x) => x.toLowerCase()));
   const groups = /* @__PURE__ */ new Map();
@@ -11503,11 +10756,11 @@ async function next(d) {
   const release = scope ? [] : [...released];
   return { idle: !work.length && !later.length && !release.length && !errors.length, holds: release, work, later, errors, ...exhausted ? { budget: "exhausted" } : {} };
 }
-var import_yaml5, valueAt, blockers, closed, byPerson, describe, USAGE4, cli10;
+var import_yaml4, valueAt, blockers, closed, byPerson, describe, USAGE3, cli9;
 var init_next = __esm({
   "src/next.ts"() {
     "use strict";
-    import_yaml5 = __toESM(require_dist(), 1);
+    import_yaml4 = __toESM(require_dist(), 1);
     init_ports();
     init_comments();
     init_util();
@@ -11520,25 +10773,25 @@ var init_next = __esm({
     closed = (s, id) => (s.b.board.done_statuses ?? []).includes(s.statusOf.get(id) ?? "");
     byPerson = (s, cr) => !s.bots.has(String(cr.author).toLowerCase());
     describe = (t, r) => [t.status, ...Object.entries(r).filter(([k]) => !["status", "step", "group"].includes(k)).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : v}`)].join("; ");
-    USAGE4 = "usage: agentic-sdlc next [--scope issues|prs|releases] [--head <branch>] [--ticket <id>] [--idle-exit]";
-    cli10 = async (argv, ctx) => {
+    USAGE3 = "usage: agentic-sdlc next [--scope issues|prs|releases] [--head <branch>] [--ticket <id>] [--idle-exit]";
+    cli9 = async (argv, ctx) => {
       let a;
       try {
-        a = parseArgs4({ args: argv, options: { ticket: { type: "string" }, "idle-exit": { type: "boolean" }, scope: { type: "string" }, head: { type: "string" } } });
+        a = parseArgs3({ args: argv, options: { ticket: { type: "string" }, "idle-exit": { type: "boolean" }, scope: { type: "string" }, head: { type: "string" } } });
       } catch (e) {
         console.error(`${flagError(e)}
-${USAGE4}`);
+${USAGE3}`);
         return 2;
       }
       const scope = a.values.scope ?? (a.values.head ? "prs" : void 0);
       if (scope && !["issues", "prs", "releases"].includes(scope)) {
         console.error(`--scope is issues, prs or releases
-${USAGE4}`);
+${USAGE3}`);
         return 2;
       }
       if (scope && a.values["idle-exit"]) {
         console.error(`--idle-exit belongs to the whole cycle: it takes no --scope
-${USAGE4}`);
+${USAGE3}`);
         return 2;
       }
       try {
@@ -11586,12 +10839,12 @@ ${USAGE4}`);
 // src/status.ts
 var status_exports = {};
 __export(status_exports, {
-  cli: () => cli11,
+  cli: () => cli10,
   liveStatus: () => liveStatus,
   personSteps: () => personSteps
 });
-import { existsSync as existsSync7, readFileSync as readFileSync10 } from "fs";
-import { join as join10 } from "path";
+import { existsSync as existsSync5, readFileSync as readFileSync9 } from "fs";
+import { join as join8 } from "path";
 function personSteps(b, trunkLines) {
   const repo = String(b.forge?.options?.repo ?? b.board?.options?.repo ?? "<owner>/<repo>");
   const out = [
@@ -11606,6 +10859,7 @@ function personSteps(b, trunkLines) {
       where: `https://github.com/${repo}/settings/rules > New ruleset: require the product's CI checks on ${b.vcs?.trunk ?? "the trunk"}`,
       verified: trunkLines.some((l) => l.startsWith("ok   trunk protection")) ? true : trunkLines.some((l) => /^(warn: trunk protection|fail trunk protection)/.test(l)) ? false : null
     },
+    { step: "Merge the binding PR", where: `https://github.com/${repo}/pulls: the pull request that carries .agents/binding.yml (/agentic-sdlc:setup opens it); the tasks need it on ${b.vcs?.trunk ?? "the trunk"}`, verified: null },
     b.board?.page ? { step: "Open the board page", where: b.board.page, verified: true } : { step: "For the board page: add the custom connector GitHub on claude.ai, then install its GitHub app on the repo owner", where: "https://claude.ai/customize/connectors (name GitHub, URL https://api.githubcopilot.com/mcp/); https://github.com/apps/claude-github-mcp-connector/installations/new", verified: null }
   ];
   return out;
@@ -11617,8 +10871,7 @@ async function approvals(crs, b, classOf, forge) {
     if (cr.draft) continue;
     const { class: klass, who } = await classOf(cr);
     if (!who.length) continue;
-    const ev = forge ? (await forge.labelEvents(cr.n)).filter((e) => e.label.toLowerCase() === label.toLowerCase()).at(-1) : void 0;
-    if (ev?.action === "labeled" && !!cr.pushedAt && Date.parse(ev.at) > Date.parse(cr.pushedAt)) continue;
+    if (forge && await approved(forge, b, cr)) continue;
     out.push({ kind: "approval", cr: cr.n, url: cr.url, ...cr.closes[0] ? { ticket: cr.closes[0] } : {}, class: klass, who, label });
   }
   return out;
@@ -11656,23 +10909,24 @@ async function liveStatus(d) {
   }
   return { waiting, cycle, heartbeat, broken };
 }
-var import_yaml6, cli11;
+var import_yaml5, cli10;
 var init_status = __esm({
   "src/status.ts"() {
     "use strict";
-    import_yaml6 = __toESM(require_dist(), 1);
+    import_yaml5 = __toESM(require_dist(), 1);
     init_binding();
     init_board();
     init_next();
+    init_flow();
     init_ledger();
     init_ports();
-    cli11 = async (argv, ctx) => {
+    cli10 = async (argv, ctx) => {
       if (argv.length > 1) {
         console.error("usage: agentic-sdlc status");
         return 2;
       }
       const print = (o) => console.log(JSON.stringify(o, null, 2));
-      if (!existsSync7(join10(ctx.root, BINDING_PATH))) {
+      if (!existsSync5(join8(ctx.root, BINDING_PATH))) {
         print({ installed: false, install: "agentic-sdlc init" });
         return 0;
       }
@@ -11681,7 +10935,7 @@ var init_status = __esm({
       const problems = validate2(ctx.root, warnings);
       let b;
       try {
-        b = (0, import_yaml6.parse)(readFileSync10(join10(ctx.root, BINDING_PATH), "utf8"));
+        b = (0, import_yaml5.parse)(readFileSync9(join8(ctx.root, BINDING_PATH), "utf8"));
       } catch (e) {
         print({ installed: true, ok: false, problems: [e.message] });
         return 1;
@@ -11722,14 +10976,12 @@ var init_status = __esm({
 // src/mcp.ts
 var mcp_exports = {};
 __export(mcp_exports, {
-  MODERN_VERSIONS: () => MODERN_VERSIONS,
-  PROTOCOL_VERSIONS: () => PROTOCOL_VERSIONS,
-  cli: () => cli12,
+  cli: () => cli11,
   handle: () => handle
 });
-import { mkdtempSync as mkdtempSync3, readFileSync as readFileSync11, rmSync as rmSync4, writeFileSync as writeFileSync4 } from "fs";
-import { tmpdir as tmpdir3 } from "os";
-import { join as join11 } from "path";
+import { mkdtempSync, readFileSync as readFileSync10, rmSync as rmSync2, writeFileSync as writeFileSync3 } from "fs";
+import { tmpdir } from "os";
+import { join as join9 } from "path";
 import { createInterface } from "readline";
 function badArgument(s, args) {
   if (args === null || typeof args !== "object" || Array.isArray(args)) return "arguments must be an object";
@@ -11785,13 +11037,13 @@ async function callTool(name, args, ctx) {
   }
   let dir;
   if (s.body) {
-    dir = mkdtempSync3(join11(tmpdir3(), "agentic-sdlc-mcp-"));
-    writeFileSync4(join11(dir, "body.md"), String(args.body));
-    argv.push("--body-file", join11(dir, "body.md"));
+    dir = mkdtempSync(join9(tmpdir(), "agentic-sdlc-mcp-"));
+    writeFileSync3(join9(dir, "body.md"), String(args.body));
+    argv.push("--body-file", join9(dir, "body.md"));
   }
   try {
-    const { cli: cli13 } = await MODULES[s.group]();
-    const r = await capture(() => cli13(argv, ctx));
+    const { cli: cli12 } = await MODULES[s.group]();
+    const r = await capture(() => cli12(argv, ctx));
     if (r.code === 0) {
       let structured;
       try {
@@ -11803,7 +11055,7 @@ async function callTool(name, args, ctx) {
     }
     return fail((r.err || r.out).trim() || `exit ${r.code}`);
   } finally {
-    if (dir) rmSync4(dir, { recursive: true, force: true });
+    if (dir) rmSync2(dir, { recursive: true, force: true });
   }
 }
 async function handle(msg, ctx) {
@@ -11857,7 +11109,7 @@ async function handle(msg, ctx) {
       return err(-32601, `method not found: ${msg.method}`);
   }
 }
-var MODULES, S, TOOLS, served, PROTOCOL_VERSIONS, MODERN_VERSIONS, META, SERVER_INFO, READ, DESTRUCTIVE, IDEMPOTENT, LOCAL, annotations, schema, wire, queue2, realWrite, version, isModern, cli12;
+var MODULES, S, TOOLS, served, PROTOCOL_VERSIONS, MODERN_VERSIONS, META, SERVER_INFO, READ, DESTRUCTIVE, IDEMPOTENT, LOCAL, annotations, schema, wire, queue2, realWrite, version, isModern, cli11;
 var init_mcp = __esm({
   "src/mcp.ts"() {
     "use strict";
@@ -11897,30 +11149,20 @@ var init_mcp = __esm({
       forge_label: S("forge", "label", ["n", "op", "label"], {}, "Add or remove a label on a change request (op: add|remove). Refuses to add forge.approval_label: only the owner approves."),
       forge_release: S("forge", "release", ["version"], { target: "string" }, "Create a GitHub Release: the tag (vcs.tag_prefix + version) is made on the target branch. Returns tag, url, id.", ["target"]),
       forge_deployments: S("forge", "deployments", [], { env: "string", limit: "integer" }, "GitHub deployments of an environment, newest first, each with its latest status: id, sha, ref, state, createdAt, url.", ["env"]),
-      forge_approvals: S("forge", "approvals", ["n"], {}, "Reviews of a change request: user, state, sha."),
       forge_comment: S("forge", "comment", ["n"], { kind: "string", ref: "string" }, "Comment on a change request; kind stamps the marker first line (ref is its value).", [], true),
       forge_comments: S("forge", "comments", ["n"], { last: "integer", marker: "string", kind: "string", ref: "string", author: "strings", trusted: "boolean" }, "Read change request comments, newest first; kind (with ref) filters by marker; trusted keeps the binding bots and owners."),
       forge_verdict: S("forge", "verdict", ["n"], { pass: "boolean", fail: "boolean" }, "Post the review report for the head (body) with its one Verdict line; forge_land reads it. Exactly one of pass or fail.", [], true),
       forge_land: S("forge", "land", ["n"], { wait: "integer" }, "Squash-merge when the head is ready, every required check is green, a trusted verdict passes and the lane's approval is fresh; waits (minutes, default cycle.land_wait_minutes or 5) only for running checks: merged, waiting or blocked."),
       forge_queue: S("forge", "queue", [], {}, "Every open change request with its one next action: review, rework, land, sync, wait or escalate."),
       forge_runs: S("forge", "runs", [], { ref: "string", failed: "boolean" }, "List CI runs."),
-      forge_run: S("forge", "run", ["id"], {}, "One CI run by id."),
       vcs_start: S("vcs", "start", ["name"], {}, "Start a working tree."),
       vcs_head: S("vcs", "head", [], {}, "Current ref and sha."),
-      vcs_changed: S("vcs", "changed", [], { since: "string" }, "Changed paths."),
-      vcs_base: S("vcs", "base", [], {}, "Base sha."),
       vcs_push: S("vcs", "push", [], {}, "Push the current work."),
       vcs_cut: S("vcs", "cut", ["rev", "release"], {}, "Cut a release ref."),
-      vcs_tags: S("vcs", "tags", [], { prefix: "string" }, "List tags."),
-      vcs_drop: S("vcs", "drop", ["name"], {}, "Remove a tree made by vcs_start."),
       dispatch: S("dispatch", "", ["skill"], { ticket: "string", cr: "string", run: "string" }, "Start a step (skill or skill/step) on a ticket or a change request (neither for learn/propose and steward/*). Prints the run's key and done line."),
       steward: S("steward", "", ["env"], {}, "Set Shipped to On <env> on the Done tickets merged at or before the newest successful deployment of the environment; a failed newest deployment files a Signal."),
       ledger_runs: S("ledger", "runs", [], { since: "integer", skill: "string" }, "Runs read from heartbeats."),
-      ledger_summary: S("ledger", "summary", [], { since: "integer" }, "Aggregated run measures and the learning trigger."),
-      ledger_plan: S("ledger", "plan", [], { run: "string" }, "Scorers, evidence and the hard-fact cap for one run.", ["run"]),
-      ledger_record: S("ledger", "record", [], { run: "string", file: "string" }, "Record a scores file for one run.", ["run", "file"]),
-      ledger_hash: S("ledger", "hash", ["skill_dir"], {}, "Hash of a skill folder, for the heartbeat skillHash."),
-      ledger_stale: S("ledger", "stale", [], { max_hours: "integer" }, "Fails when the newest heartbeat is older than max_hours.", ["max_hours"])
+      ledger_summary: S("ledger", "summary", [], { since: "integer" }, "Aggregated run measures and the learning trigger.")
     };
     served = () => Object.keys(TOOLS);
     PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -11936,22 +11178,14 @@ var init_mcp = __esm({
       "forge_view",
       "forge_diff",
       "forge_list",
-      "forge_approvals",
       "forge_comments",
       "forge_runs",
-      "forge_run",
       "forge_deployments",
       "vcs_head",
-      "vcs_changed",
-      "vcs_base",
-      "vcs_tags",
       "ledger_runs",
-      "ledger_summary",
-      "ledger_plan",
-      "ledger_hash",
-      "ledger_stale"
+      "ledger_summary"
     ]);
-    DESTRUCTIVE = /* @__PURE__ */ new Set(["board_close", "forge_close", "vcs_drop"]);
+    DESTRUCTIVE = /* @__PURE__ */ new Set(["board_close", "forge_close"]);
     IDEMPOTENT = /* @__PURE__ */ new Set([
       "board_release",
       "forge_land",
@@ -11966,11 +11200,9 @@ var init_mcp = __esm({
       "forge_sync",
       "forge_label",
       "steward",
-      "vcs_push",
-      "vcs_drop",
-      "ledger_record"
+      "vcs_push"
     ]);
-    LOCAL = /* @__PURE__ */ new Set(["vcs_start", "vcs_head", "vcs_changed", "vcs_base", "vcs_tags", "vcs_drop", "ledger_hash"]);
+    LOCAL = /* @__PURE__ */ new Set(["vcs_start", "vcs_head"]);
     annotations = (name) => {
       const readOnlyHint = READ.has(name);
       return {
@@ -11990,12 +11222,12 @@ var init_mcp = __esm({
     wire = (k) => "--" + k.replace(/_/g, "-");
     queue2 = Promise.resolve();
     realWrite = process.stdout.write.bind(process.stdout);
-    version = () => JSON.parse(readFileSync11(new URL("../package.json", import.meta.url), "utf8")).version;
+    version = () => JSON.parse(readFileSync10(new URL("../package.json", import.meta.url), "utf8")).version;
     isModern = (msg) => {
       const m = msg.params?._meta;
       return m !== null && typeof m === "object" && (`${META}protocolVersion` in m || `${META}clientCapabilities` in m);
     };
-    cli12 = async (argv, ctx) => {
+    cli11 = async (argv, ctx) => {
       if (argv.includes("--help") || argv.includes("-h")) {
         console.log("usage: agentic-sdlc mcp\n  JSON-RPC over stdio, one message per line.");
         return 0;
@@ -12022,7 +11254,7 @@ var init_mcp = __esm({
 });
 
 // src/cli.ts
-import { readFileSync as readFileSync12 } from "fs";
+import { readFileSync as readFileSync11 } from "fs";
 async function main(argv, env = process.env) {
   let root = process.cwd();
   const args = [...argv];
@@ -12055,7 +11287,7 @@ ${help()}`);
     return 2;
   }
   const entry = GROUPS[group];
-  const usage = `usage: agentic-sdlc ${group} ${group === "init" ? INIT_FLAGS : entry[1] && group !== "next" ? "<verb> ..." : ""}
+  const usage = `usage: agentic-sdlc ${group} ${entry[1] && group !== "next" ? "<verb> ..." : ""}
   ${entry[2]}`;
   const isHelp = (a) => a === "--help" || a === "-h";
   if (isHelp(rest[0]) || entry[1] && isHelp(rest[1])) {
@@ -12072,14 +11304,14 @@ ${help()}`);
     Object.defineProperty(ctx, "binding", { enumerable: true, get: () => b ??= loadBinding(root) });
   }
   try {
-    const { cli: cli13 } = await entry[0]();
-    return await cli13(entry[1] ? rest : [group, ...rest], ctx);
+    const { cli: cli12 } = await entry[0]();
+    return await cli12(entry[1] ? rest : [group, ...rest], ctx);
   } catch (e) {
     console.error(e.message);
     return 1;
   }
 }
-var GROUPS, INIT_FLAGS, version2, help;
+var GROUPS, version2, help;
 var init_cli = __esm({
   "src/cli.ts"() {
     "use strict";
@@ -12091,21 +11323,19 @@ var init_cli = __esm({
       validate: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "[--json]: check the binding and skills; --json also lists the unresolved binding values"],
       doctor: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "validate, then probe board, forge and vcs"],
       status: [() => Promise.resolve().then(() => (init_status(), status_exports)), false, "what waits on you (holds, approvals), what the next cycle does, what is broken, the steps only you can take"],
-      board: [() => Promise.resolve().then(() => (init_board(), board_exports)), true, "list get create move set label assign milestone comment comments hold holds release close child bootstrap page milestones milestone-create milestone-delete"],
-      forge: [() => Promise.resolve().then(() => (init_forge(), forge_exports)), true, "open view diff list ready draft sync close label release deployments approvals comment comments verdict land queue runs run whoami"],
-      vcs: [() => Promise.resolve().then(() => (init_vcs(), vcs_exports)), true, "start head changed base push cut tag tags drop checkout-tests"],
+      board: [() => Promise.resolve().then(() => (init_board(), board_exports)), true, "list get create move set label assign milestone comment comments hold holds release close child bootstrap page"],
+      forge: [() => Promise.resolve().then(() => (init_forge(), forge_exports)), true, "open view diff list ready draft sync close label release deployments comment comments verdict land queue runs whoami"],
+      vcs: [() => Promise.resolve().then(() => (init_vcs(), vcs_exports)), true, "start head push cut"],
       dispatch: [() => Promise.resolve().then(() => (init_dispatch(), dispatch_exports)), true, "dispatch <skill>[/<step>] --ticket <id> | --cr <n> (none for learn/propose and steward/*) [--run <id>]: start the step"],
       gate: [() => Promise.resolve().then(() => (init_gates(), gates_exports)), true, "evidence signal"],
       steward: [() => Promise.resolve().then(() => (init_steward(), steward_exports)), true, "<env>: set Shipped to On <env> on the Done tickets merged at or before the newest successful GitHub deployment; a failed newest one files a Signal"],
       next: [() => Promise.resolve().then(() => (init_next(), next_exports)), true, "[--scope issues|prs|releases] [--head <branch>] [--ticket <id>] [--idle-exit]: the work due, in order, from the board, holds, forge queue and ledger (a scope is one event task's share)"],
-      ledger: [() => Promise.resolve().then(() => (init_ledger(), ledger_exports)), true, "runs summary plan record stale hash measures heartbeat: the run ledger from heartbeats"],
-      bench: [() => Promise.resolve().then(() => (init_bench(), bench_exports)), true, "build propose run report compare"],
+      ledger: [() => Promise.resolve().then(() => (init_ledger(), ledger_exports)), true, "runs summary heartbeat: the run ledger from heartbeats"],
       mcp: [() => Promise.resolve().then(() => (init_mcp(), mcp_exports)), true, "serve the port verbs as MCP tools over stdio"]
     };
-    INIT_FLAGS = "";
     version2 = () => {
       try {
-        return JSON.parse(readFileSync12(new URL("../package.json", import.meta.url), "utf8")).version;
+        return JSON.parse(readFileSync11(new URL("../package.json", import.meta.url), "utf8")).version;
       } catch {
         return "unknown";
       }

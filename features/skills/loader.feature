@@ -1,7 +1,7 @@
 # Source: src/skills.ts "readSkills"; src/gates.ts "skillPackCheck"
 @skill:loader
 Feature: The skill loader and the pack check catch a broken pack
-  One loader reads the pack for validate, dispatch, the pack check, the ledger and bench. A step is the unit that runs;
+  One loader reads the pack for validate, dispatch, the pack check and the ledger. A step is the unit that runs;
   its id is `<skill>/<step>`, or the skill name alone for a one-step skill. Problems come back as errors and warnings,
   and the steps that are sound still load. These scenarios use small fixture packs.
 

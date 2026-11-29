@@ -139,7 +139,7 @@ Feature: Push guard
         | npm test                                   | blocked |
         | agentic-sdlc forge view 3 && npm test      | blocked |
         | x=agentic-sdlc; $x forge view 3            | blocked |
-        | ../.agents/bin/agentic-sdlc forge view 3   | blocked |
+        | ./node_modules/.bin/agentic-sdlc forge view 3 | blocked |
         | agentic-sdlc forge label 3 add approved    | blocked |
 
   Rule: Other agents and ordinary commands are not restricted

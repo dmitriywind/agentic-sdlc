@@ -16,6 +16,13 @@ Feature: Validate checks the installed skills and the binding
       Then a line of the output matches "^problem: skill none: .*metadata\.tier or metadata\.steps"
       And the exit code is 1
 
+  Rule: A product holds only its binding
+
+    Scenario: A stray .agents/skills folder is not read
+      Given the project has the file ".agents/skills/stray/SKILL.md" holding "---\nname: stray\ndescription: d\n---\n"
+      When I run the install command "validate"
+      Then no line of the output matches "stray"
+
   Rule: Warnings alone do not fail
 
     Scenario: Validate prints warn: lines and exits 0 when only warnings exist

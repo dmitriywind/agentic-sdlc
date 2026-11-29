@@ -7,6 +7,7 @@ import type { World } from '../support/world.ts';
 import { bootstrap, createBoard } from '../../src/board/index.ts';
 import { boardPage, type BoardPage } from '../../src/board/page.ts';
 import { HEARTBEAT_MARKER } from '../../src/ledger.ts';
+import { stamp } from '../../src/comments.ts';
 import type { AdapterContext, Board, Forge, Item, LogicalField, Vcs } from '../../src/ports.ts';
 
 const run = (w: World, line: string) => {
@@ -90,10 +91,8 @@ const issuesExec = (w: World) => (cmd: string, args: string[], o?: { input?: str
   if (path === 'labels') { if (method === 'POST') labels.push(input.name); return method === 'GET' ? pageOf(names(labels)) : '{}'; }
   if (path === 'milestones') {
     const ms: Any[] = (s.milestones ??= []);
-    if (method === 'POST') { const m = { number: 50 + ms.length, state: 'open', open_issues: 0, closed_issues: 0, title: input.title, due_on: input.due_on }; ms.push(m); return JSON.stringify(m); }
     return pageOf(new URLSearchParams(qs).get('state') === 'open' ? ms.filter((m) => (m.state ?? 'open') === 'open') : ms);
   }
-  if (/^milestones\/\d+$/.test(path) && method === 'DELETE') { s.milestones = (s.milestones ?? []).filter((m: Any) => m.number !== Number(path.split('/')[1])); return ''; }
   if (/^issues\/\d+$/.test(path)) {
     if (method === 'PATCH') Object.assign(it, input, input.labels ? { labels: names(input.labels) } : {});
     return JSON.stringify(it);
@@ -175,9 +174,6 @@ When('the factory creates a ticket at {string} with the labels {string}, the mil
   attempt(w, (b) => b.create({ title: 'n', body: 'b', status, labels: csv(labels), milestone, parent })));
 
 When('the factory lists the milestones', (w) => attempt(w, (b) => b.milestones!()));
-When('the factory creates the milestone {string}', (w, title: string) => attempt(w, (b) => b.milestoneCreate!(title)));
-When('the factory creates the milestone {string} due {string}', (w, title: string, due: string) => attempt(w, (b) => b.milestoneCreate!(title, due)));
-When('the factory deletes the milestone {string}', (w, title: string) => attempt(w, (b) => b.milestoneDelete!(title)));
 
 // ---- Then: what the verb returned, what it called ----
 const items = (w: World) => w.state.result as Item[];
@@ -198,9 +194,6 @@ Then('the returned ticket has the fields {string}', (w, fields: string) => asser
 const milestoneOf = (w: World, title: string) => (w.state.result as Any[]).find((m) => m.title === title);
 Then('the listed milestone {string} is number {int}, due {string}, with {int} open and {int} closed issues, state {string}', (w, title: string, number: number, due: string, open: number, closed: number, state: string) =>
   assert.deepEqual(milestoneOf(w, title), { title, number, ...(due ? { due } : {}), open, closed, state }));
-Then('the returned milestone is {string}, number {int}', (w, title: string, number: number) => assert.deepEqual([w.state.result.title, w.state.result.number], [title, number]));
-Then('the repo has the milestones exactly {string}', (w, titles: string) => assert.equal((w.state.milestones ?? []).map((m: Any) => m.title).join(', '), titles));
-Then('the repo milestone {string} is due {string}', (w, title: string, due: string) => assert.equal(w.state.milestones.find((m: Any) => m.title === title).due_on, due));
 Then('the issue {int} has no milestone', (w, n: number) => assert.equal(issueOf(w, n).milestone, null));
 
 // github-issues: the REST calls and the repo they left
@@ -285,12 +278,12 @@ Given('these pull requests are open:', (w, t: DataTable) => {
   w.state.openPrs = t.hashes().map((r) => crOf(r, 'open'));
   w.state.prEvents = Object.fromEntries(t.hashes().map((r) => [r.number, csv(r.labels ?? '').map((label) => ({ label, action: 'labeled' }))]));
 });
-const pushedAndLabeled = (w: World, n: number, pushed: string, label: string, actor: string, at: string, bot: boolean) => {
-  w.state.openPrs.find((c: { n: string }) => c.n === String(n)).pushedAt = pushed;
-  (w.state.prEvents[String(n)] ??= []).push({ label, action: 'labeled', actor, bot, at });
-};
-Given('the pull request {int} was pushed at {string} and labeled {string} by {string} at {string}', (w, n: number, pushed: string, label: string, actor: string, at: string) => pushedAndLabeled(w, n, pushed, label, actor, at, false));
-Given('the pull request {int} was pushed at {string} and labeled {string} by the bot {string} at {string}', (w, n: number, pushed: string, label: string, actor: string, at: string) => pushedAndLabeled(w, n, pushed, label, actor, at, true));
+Given('the pull request {int} has an approve comment by {string} for the head {string}', (w, n: number, who: string, sha: string) => {
+  ((w.state.prComments ??= {})[String(n)] ??= []).push({ id: '1', author: who, createdAt: '2026-11-28T11:00:00Z', body: stamp('approve', sha) });
+});
+Given('the pull request {int} was labeled {string} by {string}', (w, n: number, label: string, actor: string) => {
+  (w.state.prEvents[String(n)] ??= []).push({ label, action: 'labeled', actor, bot: false, at: '2026-11-28T11:00:00Z' });
+});
 Given('these pull requests are merged, newest first:', (w, t: DataTable) => { w.state.mergedPrs = t.hashes().map((r) => crOf(r, 'merged')); });
 Given('the newest {word} deployment is {string}', (w, env: string, state: string) => { (w.state.deploys ??= {})[env] = [{ id: '1', sha: 'x', ref: 'main', state, createdAt: '', url: '' }]; });
 Given('the repo has the tags {string}', (w, tags: string) => { w.state.tags = csv(tags); });
@@ -306,7 +299,7 @@ When('the factory builds the board page on {string}', async (w, now: string) => 
   b.board.options = w.state.options; // the options the fake adapter got
   const template = readFileSync(new URL('../../templates/board/index.html', import.meta.url), 'utf8');
   const s = w.state;
-  const forge = { list: async (q: Any) => (q.state === 'merged' ? s.mergedPrs ?? [] : s.openPrs ?? []), labelEvents: async (n: string) => s.prEvents?.[n] ?? [], view: async (n: string) => s.openPrs.find((c: { n: string }) => c.n === n), deployments: async (env: string) => s.deploys?.[env] ?? [] } as unknown as Forge;
+  const forge = { list: async (q: Any) => (q.state === 'merged' ? s.mergedPrs ?? [] : s.openPrs ?? []), labelEvents: async (n: string) => s.prEvents?.[n] ?? [], comments: async (n: string) => s.prComments?.[n] ?? [], deployments: async (env: string) => s.deploys?.[env] ?? [] } as unknown as Forge;
   const vcs = { tags: async () => (s.tags ?? []).map((name: string) => ({ name, sha: '' })) } as unknown as Vcs;
   s.result = undefined; s.error = undefined;
   try { s.result = await boardPage({ board, forge, vcs, binding: b, template, now: new Date(now) }); } catch (e) { s.error = e; }
@@ -333,6 +326,10 @@ Then('the page asks for the connector {string} with the tools {string}', (w, ser
 Then('the board data places the cards {string}', (w, list: string) => {
   const d = pageOf(w).data;
   assert.equal(d.items.concat(d.done).map((i: Any) => `${i.n}=${i.st}:${i.step || "-"}:${i.w || "-"}`).sort().join(', '), list.split(', ').sort().join(', '));
+});
+Then('the board data gives the card {string} the head {string}', (w, n: string, sha: string) => {
+  const d = pageOf(w).data;
+  assert.equal(d.items.concat(d.done).find((i: Any) => String(i.n) === n)?.hs, sha);
 });
 Then('the board data says the release candidate is {string} as version {string} with the tickets {string}', (w, sha: string, v: string, tickets: string) => {
   const r = pageOf(w).data.release;

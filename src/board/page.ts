@@ -6,16 +6,17 @@ import type { Binding, Board, CR, Forge, Item, Vcs } from '../ports.ts';
 import { ownersFor } from '../ports.ts';
 import { shippedOptions } from '../binding.ts';
 import { flattenRuns, readLedger } from '../ledger.ts';
+import { approvedAt } from '../comments.ts';
 
 const DAYS = 14, RUNS = 60;
-export const STAGES = ['intake', 'plan', 'build', 'review', 'checks', 'merge', 'staging', 'release', 'production'] as const;
+const STAGES = ['intake', 'plan', 'build', 'review', 'checks', 'merge', 'staging', 'release', 'production'] as const;
 type Stage = (typeof STAGES)[number];
 type Who = 'agent' | 'you' | 'product' | '';
 
 export interface BoardPage { html: string; data: unknown; title: string; capabilities: unknown }
 
 /** CalVer `YYYY.MM.N` (N counts the month's releases, never reused) or semver (patch bump of the newest). */
-export function nextVersion(scheme: string, tags: string[], now: Date): string {
+function nextVersion(scheme: string, tags: string[], now: Date): string {
   if (scheme === 'semver') {
     const v = tags.map((t) => /^(\d+)\.(\d+)\.(\d+)$/.exec(t)).filter((m): m is RegExpExecArray => !!m).map((m) => m.slice(1).map(Number))
       .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).pop();
@@ -44,7 +45,7 @@ export async function boardPage(d: { board: Board; forge?: Forge; vcs?: Vcs; bin
 
   const all = await d.board.list({ state: 'all' });
 
-  // Pull requests, each with its checks and its label history (approved, needs-you). ponytail: one labelEvents call per open PR.
+  // Pull requests, each with its checks, its hold (the needs-you label) and its approval (an owner comment for the head). ponytail: two calls per open PR.
   const prs = new Map<string, CR & { approved: boolean; held: boolean }>();
   if (d.forge) {
     try {
@@ -52,15 +53,12 @@ export async function boardPage(d: { board: Board; forge?: Forge; vcs?: Vcs; bin
         let approved = false, held = false;
         try {
           const ev = await d.forge.labelEvents(c.n);
-          const latest = (l: string) => ev.filter((e) => e.label.toLowerCase() === l.toLowerCase()).at(-1);
-          held = latest(human)?.action === 'labeled';
-          // The same rule as forge land: the label's latest event is a product owner's (not a bot's) `labeled` after the head's push.
-          const a = latest(approvedLabel), po = ownersFor(b.owners, 'forge').product.map((x) => x.toLowerCase());
-          if (a?.action === 'labeled' && !a.bot && po.includes(a.actor?.toLowerCase())) {
-            const pushed = c.pushedAt ?? (await d.forge.view(c.n)).pushedAt;
-            approved = !!pushed && Date.parse(a.at) > Date.parse(pushed);
-          }
-        } catch { /* no label history: neither */ }
+          held = ev.filter((e) => e.label.toLowerCase() === human.toLowerCase()).at(-1)?.action === 'labeled';
+        } catch { /* no label history: not held */ }
+        try {
+          // The same rule as forge land: a product owner's `approve` comment names the current head. The label alone is not an approval.
+          approved = approvedAt(await d.forge.comments(c.n), ownersFor(b.owners, 'forge').product, c.headSha);
+        } catch { /* no comments: not approved */ }
         prs.set(c.n, { ...c, approved, held });
       }
     } catch { /* no pull requests on the page */ }
@@ -89,14 +87,14 @@ export async function boardPage(d: { board: Board; forge?: Forge; vcs?: Vcs; bin
     const h = i.labels.includes(human) || !!(c && (c as { held: boolean }).held);
     return {
       n: Number(i.id), t: i.title, s: i.status, z: i.fields.size ?? '', p: i.fields.priority ?? '', l: i.fields.lane ?? '', sh: i.fields.shipped ?? '',
-      h, k: i.fields.kind === 'bug' ? 'bug' : '', m: i.milestone ?? '', c: i.statusChangedAt ?? '', ...f, ...(h ? { w: 'you' } : {}), ...(c ? { pr: Number(c.n) } : {}),
+      h, k: i.fields.kind === 'bug' ? 'bug' : '', m: i.milestone ?? '', c: i.statusChangedAt ?? '', ...f, ...(h ? { w: 'you' } : {}), ...(c ? { pr: Number(c.n), hs: c.headSha } : {}),
     };
   };
   const items = all.filter((i) => !doneAt.includes(i.status)).map(row);
   // A PR that closes no ticket is a card of its own, numbered by the PR.
   for (const c of prs.values()) if (!linked.has(c.n)) {
     const f = c.draft ? place('review', 'review/review', 'agent') : flow({ status: 'In review', fields: {}, labels: [] } as unknown as Item, c);
-    items.push({ n: Number(c.n), t: c.title, s: 'In review', z: '', p: '', l: '', sh: '', h: c.held, k: '', m: '', c: '', ...f, ...(c.held ? { w: 'you' as Who } : {}), pr: Number(c.n), isPr: true } as (typeof items)[number]);
+    items.push({ n: Number(c.n), t: c.title, s: 'In review', z: '', p: '', l: '', sh: '', h: c.held, k: '', m: '', c: '', ...f, ...(c.held ? { w: 'you' as Who } : {}), pr: Number(c.n), hs: c.headSha, isPr: true } as (typeof items)[number]);
   }
   const done = all.filter((i) => i.status === 'Done' && (i.statusChangedAt ?? '') >= since).map(row).sort((x, y) => y.c.localeCompare(x.c));
 

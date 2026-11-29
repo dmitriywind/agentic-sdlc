@@ -2,14 +2,13 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { AdapterContext, Binding, Board, Forge, PortCli, Vcs } from './ports.ts';
-import { fill, shell } from './bench.ts';
+import { fill, shell } from './exec.ts';
 import { UsageError, guard, parseArgs } from './forge/util.ts';
 import { createBoard, VERBS as BOARD_VERBS } from './board/index.ts';
 import { createForge, VERBS as FORGE_VERBS } from './forge/index.ts';
 import { createVcs, VERBS as VCS_VERBS } from './vcs/index.ts';
 import { GROUPS } from './cli.ts';
 import { forbiddenHits, readSkills } from './skills.ts';
-import { OPTIONS as BENCH_OPTIONS } from './bench.ts';
 import { OPTIONS as LEDGER_OPTIONS } from './ledger.ts';
 import { FLAGS as DISPATCH_FLAGS } from './dispatch.ts';
 
@@ -27,7 +26,7 @@ export interface Deps {
 
 
 /** Glob to RegExp: `**` any depth, `*` within a segment, `?` one char. */
-export function globToRegExp(glob: string): RegExp {
+function globToRegExp(glob: string): RegExp {
   let re = '';
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
@@ -96,18 +95,17 @@ const mdFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? mdFiles(join(dir, e.name)).map((f) => `${e.name}/${f}`) : e.name.endsWith('.md') ? [e.name] : []));
 
 /** The verbs of each group that has them, from the CLI's own tables. A group with no verb (init, dispatch ...) is absent. */
-export function cliVerbs(): Record<string, Set<string>> {
+function cliVerbs(): Record<string, Set<string>> {
   const out: Record<string, Set<string>> = { board: new Set(Object.keys(BOARD_VERBS)), forge: new Set(Object.keys(FORGE_VERBS)), vcs: new Set(Object.keys(VCS_VERBS)) };
-  for (const g of ['gate', 'ledger', 'bench']) out[g] = new Set(GROUPS[g][2].split(':')[0].split(/\s+/).filter((w) => /^[a-z][a-z-]*$/.test(w)));
+  for (const g of ['gate', 'ledger']) out[g] = new Set(GROUPS[g][2].split(':')[0].split(/\s+/).filter((w) => /^[a-z][a-z-]*$/.test(w)));
   return out;
 }
 
 /** The flags a verb of a CLI group takes, when the group's tables say; undefined for a group the check does not know. */
-export function cliFlags(group: string, verb: string): Set<string> | undefined {
+function cliFlags(group: string, verb: string): Set<string> | undefined {
   const table = { board: BOARD_VERBS, forge: FORGE_VERBS, vcs: VCS_VERBS }[group];
   if (table) { const v = table[verb]; return new Set([...(v?.value ?? []), ...(v?.bool ?? [])]); }
   if (group === 'ledger') return new Set(Object.keys(LEDGER_OPTIONS));
-  if (group === 'bench') return new Set(Object.keys(BENCH_OPTIONS));
   if (group === 'dispatch') return new Set(DISPATCH_FLAGS);
   if (group === 'steward') return new Set();
   if (group === 'next') return new Set(['scope', 'head', 'ticket', 'idle-exit']);
@@ -118,9 +116,9 @@ export function cliFlags(group: string, verb: string): Set<string> | undefined {
  * Every call of the CLI a skill file names in a code span: `agentic-sdlc board move <id> ...` or the short `board move <id> ...`
  * (a span may wrap over lines). `verb` is the verb, or the step id for `dispatch`; `rest` the words after it; `line` the 1-based line.
  */
-export function cliCalls(text: string): { group: string; verb: string; rest: string; line: number }[] {
+function cliCalls(text: string): { group: string; verb: string; rest: string; line: number }[] {
   const out: { group: string; verb: string; rest: string; line: number }[] = [];
-  const re = /`(?:agentic-sdlc\s+)?(board|forge|vcs|gate|ledger|bench|dispatch)\s+([a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)?)([^`]*)`/g;
+  const re = /`(?:agentic-sdlc\s+)?(board|forge|vcs|gate|ledger|dispatch)\s+([a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)?)([^`]*)`/g;
   for (const m of text.matchAll(re)) out.push({ group: m[1], verb: m[2], rest: m[3], line: text.slice(0, m.index).split('\n').length });
   // `steward <env>` and `next` have no verb: the words after the group are its flags.
   const bare = /`(?:agentic-sdlc\s+)?(steward|next)\b([^`]*)`/g;

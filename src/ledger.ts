@@ -1,14 +1,12 @@
 // The run ledger: runs read back from heartbeats (references/architecture.md 6.1). Mechanism only.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { flagError } from './forge/util.ts';
-import { parse } from 'yaml';
-import type { Binding, Board, Comment, CR, Forge, Item, PortCli } from './ports.ts';
+import type { Binding, Board, Comment, CR, Item, PortCli } from './ports.ts';
 import { ownersFor } from './ports.ts';
-import { isMarked, stamp } from './comments.ts';
-import { findStep, hashSkill, readSkills, scorersDir, skillOf, skillsDir } from './skills.ts';
-export { hashSkill };
+import { stamp } from './comments.ts';
+import { findStep, readSkills, skillOf, skillsDir } from './skills.ts';
 
 export const HEARTBEAT_MARKER = stamp('heartbeat');
 
@@ -27,23 +25,22 @@ export interface LedgerRun {
   minutes?: number;
   outcome: string; // done | sent_back | failed | escalated | timeout | capped (ended on a turn, token or minute cap)
   score?: number; // 0-4: the done-conditions scorer from the scorer
-  scores?: Record<string, ScoreValue>; // v6: one per scorer in .agents/scorers/
-  trace?: string; // v6: run id for traces.uri
+  scores?: Record<string, ScoreValue>; // one per scorer
   error?: string;
 }
 
 /** `unscorable`: the judge had too little evidence to grade (needs a reason); stored and counted, never part of a rate, median or cluster. */
-export type ScoreValue = number | 'pass' | 'fail' | 'unscorable';
+type ScoreValue = number | 'pass' | 'fail' | 'unscorable';
 /** v6 rescore; a v5 rescore has no scorer (done-conditions) and no by (judge). */
-export interface Rescore { id: string; scorer?: string; score: ScoreValue; cap?: string; by?: 'judge' | 'human' }
-export const SCORE_SCORER = 'done-conditions';
+interface Rescore { id: string; scorer?: string; score: ScoreValue; cap?: string; by?: 'judge' | 'human' }
+const SCORE_SCORER = 'done-conditions';
 /** A scorer value that counts as a failure: `fail`, or 0-1 on the 0-4 scale (a condition not met). */
-export const isFail = (v: ScoreValue): boolean => v === 'fail' || (typeof v === 'number' && v <= 1);
+const isFail = (v: ScoreValue): boolean => v === 'fail' || (typeof v === 'number' && v <= 1);
 
-export interface Stats { runs: number; medianScore: number | null; failureRate: number; minutes: number }
+interface Stats { runs: number; medianScore: number | null; failureRate: number; minutes: number }
 /** A repeated failure: by normalised `error`, or by `scorer` fail. */
-export interface Cluster { skill: string; error?: string; scorer?: string; count: number; tickets: string[] }
-export interface ScorerStats { runs: number; failRate: number; median: number | null; unscorable?: number }
+interface Cluster { skill: string; error?: string; scorer?: string; count: number; tickets: string[] }
+interface ScorerStats { runs: number; failRate: number; median: number | null; unscorable?: number }
 
 export function parseHeartbeat(body: string): any | undefined {
   const lines = body.trimStart().split(/\r?\n/);
@@ -56,7 +53,7 @@ export function parseHeartbeat(body: string): any | undefined {
 }
 
 /** Per run and scorer: a human grade beats any judge value regardless of time; else the newest wins. Beats newest first. */
-export function pickRescores(rescores: Rescore[]): Map<string, Map<string, ScoreValue>> {
+function pickRescores(rescores: Rescore[]): Map<string, Map<string, ScoreValue>> {
   const won = new Map<string, Rescore>();
   for (const r of rescores) {
     const k = `${r.id}\0${r.scorer ?? SCORE_SCORER}`;
@@ -77,22 +74,10 @@ function applyRescores(r: LedgerRun, m: Map<string, ScoreValue> | undefined): Le
   return { ...(s === 'unscorable' ? rest : r), scores: { ...r.scores, ...Object.fromEntries(m) }, ...(typeof s === 'number' ? { score: s } : {}) };
 }
 
-export const SCORES_MARKER = stamp('scores');
-export const GRADE_MARKER = 'agentic-sdlc:grade';
-
-/** A `<!-- scores -->` comment (ledger record): one run's judge values as rescores. */
-export function parseScores(body: string): Rescore[] {
-  if (!body.trimStart().startsWith(SCORES_MARKER)) return [];
-  const m = body.match(/```json\s*\r?\n([\s\S]*?)\r?\n```/);
-  let s: any;
-  try { s = JSON.parse(m?.[1] ?? ''); } catch { return []; }
-  if (typeof s?.run !== 'string' || !s.scores || typeof s.scores !== 'object') return [];
-  return Object.entries<ScoreValue>(s.scores).map(([scorer, score]) =>
-    ({ id: s.run, scorer, score, by: 'judge' as const, ...(scorer === SCORE_SCORER && s.cap ? { cap: s.cap } : {}) }));
-}
+const GRADE_MARKER = 'agentic-sdlc:grade';
 
 /** Owner grades: lines `agentic-sdlc:grade <run-id> <scorer> <value>`. */
-export const parseGrades = (body: string): Rescore[] =>
+const parseGrades = (body: string): Rescore[] =>
   [...body.matchAll(/agentic-sdlc:grade\s+(\S+)\s+(\S+)\s+(\S+)/g)].flatMap(([, id, scorer, v]) => {
     const score: ScoreValue | undefined = v === 'pass' || v === 'fail' || v === 'unscorable' ? v : /^[0-4]$/.test(v) ? Number(v) : undefined;
     return score === undefined ? [] : [{ id, scorer, score, by: 'human' as const }];
@@ -109,7 +94,7 @@ export function flattenRuns(comments: Comment[], q: { sinceDays?: number; skill?
   const beats = comments.map((c) => ({ c, hb: parseHeartbeat(c.body) })).filter((x) => x.hb);
   const rescore = pickRescores(comments.flatMap((c) => {
     const hb = parseHeartbeat(c.body);
-    return hb ? hb.rescores ?? [] : isScores(c) ? parseScores(c.body) : parseGrades(c.body);
+    return hb ? hb.rescores ?? [] : parseGrades(c.body);
   }));
   return beats
     .flatMap(({ c, hb }) => (hb.runs ?? []).map((r: LedgerRun) => ({ ...r, at: r.at ?? hb.at ?? c.createdAt })))
@@ -118,7 +103,7 @@ export function flattenRuns(comments: Comment[], q: { sinceDays?: number; skill?
 }
 
 /** Strips the parts of an error that differ between runs of the same mistake. */
-export const normaliseError = (msg: string): string =>
+const normaliseError = (msg: string): string =>
   msg
     .toLowerCase()
     .replace(/(["'`]).*?\1/g, '<s>')
@@ -129,14 +114,14 @@ export const normaliseError = (msg: string): string =>
     .trim()
     .slice(0, 120);
 
-export function median(xs: number[]): number | null {
+function median(xs: number[]): number | null {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
   const mid = s.length >> 1;
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
-export function stats(rows: LedgerRun[]): Stats {
+function stats(rows: LedgerRun[]): Stats {
   return {
     runs: rows.length,
     medianScore: median(rows.flatMap((r) => (typeof r.score === 'number' ? [r.score] : []))),
@@ -152,7 +137,7 @@ function groupStats(rows: LedgerRun[], key: (r: LedgerRun) => string): Record<st
 }
 
 /** Failures that share a skill and a normalised error, or a skill and a failed scorer; seen at least twice, most frequent first. */
-export function clusters(rows: LedgerRun[], top = 10): Cluster[] {
+function clusters(rows: LedgerRun[], top = 10): Cluster[] {
   const g = new Map<string, Cluster>();
   const add = (r: LedgerRun, key: { error: string } | { scorer: string }) => {
     const k = `${r.skill}\0${JSON.stringify(key)}`;
@@ -169,7 +154,7 @@ export function clusters(rows: LedgerRun[], top = 10): Cluster[] {
 }
 
 /** Per scorer: runs it scored, share failed, median of 0-4 values (null for pass-fail). */
-export function byScorer(rows: LedgerRun[]): Record<string, ScorerStats> {
+function byScorer(rows: LedgerRun[]): Record<string, ScorerStats> {
   const g = new Map<string, ScoreValue[]>();
   for (const r of rows) for (const [k, v] of Object.entries(r.scores ?? {})) g.set(k, [...(g.get(k) ?? []), v]);
   return Object.fromEntries([...g].map(([k, all]) => {
@@ -185,7 +170,7 @@ export function byScorer(rows: LedgerRun[]): Record<string, ScorerStats> {
 }
 
 /** One ticket's spend: its runs' reported tokens and minutes; reworks = build runs after the first. */
-export interface TicketUse { ticket: string; runs: number; tokens: number; minutes: number; reworks?: number; overBudget?: true }
+interface TicketUse { ticket: string; runs: number; tokens: number; minutes: number; reworks?: number; overBudget?: true }
 
 /**
  * Per-ticket rollup of the run rows, most tokens first: the top `top` tickets, plus every ticket over
@@ -205,7 +190,7 @@ export function ticketUse(rows: LedgerRun[], maxTokens?: number, top = 20) {
   };
 }
 
-export const summarise = (rows: LedgerRun[], o: { maxTokensPerTicket?: number } = {}) => ({
+const summarise = (rows: LedgerRun[], o: { maxTokensPerTicket?: number } = {}) => ({
   total: stats(rows),
   byStep: groupStats(rows, (r) => r.skill),
   bySkill: groupStats(rows, (r) => skillOf(r.skill)),
@@ -215,10 +200,8 @@ export const summarise = (rows: LedgerRun[], o: { maxTokensPerTicket?: number } 
   ...ticketUse(rows, o.maxTokensPerTicket),
 });
 
-const isScores = (c: Comment) => c.body.trimStart().startsWith(SCORES_MARKER);
-
 /**
- * The heartbeat ticket's ledger comments, newest first: heartbeats and scores by `authors`
+ * The heartbeat ticket's ledger comments, newest first: heartbeats by `authors`
  * (owners.bots), grades by `graders` (the owners). Anyone can comment on a public board.
  */
 export async function readLedger(board: Board, ticket: string, authors: string[], graders: string[] = []): Promise<Comment[]> {
@@ -227,7 +210,7 @@ export async function readLedger(board: Board, ticket: string, authors: string[]
   const owners = graders.filter(Boolean).map((a) => a.toLowerCase());
   return (await board.comments(ticket)).filter((c) => {
     const by = c.author?.toLowerCase();
-    if (parseHeartbeat(c.body) || isScores(c)) return trusted.includes(by);
+    if (parseHeartbeat(c.body)) return trusted.includes(by);
     return owners.includes(by) && c.body.includes(GRADE_MARKER);
   });
 }
@@ -247,25 +230,8 @@ export function learningState(comments: Comment[], everyCycles: number, enabled 
   return { due: enabled && Number(everyCycles) > 0 && cyclesSince >= Number(everyCycles), cyclesSince };
 }
 
-export interface Scorer { name: string; scale: 'pass-fail' | '0-4'; applies_to: '*' | string[] }
-
-/** `.agents/scorers/*.md` that apply to a step (by its id, its skill's name, or `*`); done-conditions always (0-4) even without its file. */
-export function scorersFor(id: string): Scorer[] {
-  const ids = [id, skillOf(id)];
-  const dir = scorersDir();
-  const out: Scorer[] = [];
-  for (const f of existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith('.md')) : []) {
-    let fm: any;
-    try { fm = parse(/^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(join(dir, f), 'utf8'))?.[1] ?? ''); } catch { continue; }
-    if (!fm?.name || !['pass-fail', '0-4'].includes(fm.scale)) continue;
-    if (fm.applies_to === '*' || (Array.isArray(fm.applies_to) && fm.applies_to.some((a: unknown) => ids.includes(String(a))))) out.push({ name: fm.name, scale: fm.scale, applies_to: fm.applies_to });
-  }
-  if (!out.some((s) => s.name === SCORE_SCORER)) out.unshift({ name: SCORE_SCORER, scale: '0-4', applies_to: '*' });
-  return out;
-}
-
 /** Hard facts code can read, each capping done-conditions (skills/learn Hard facts); the lowest wins. */
-export function hardFacts(run: LedgerRun, cr?: CR, required: string[] = []): { score: number; facts: string[] } | null {
+function hardFacts(run: LedgerRun, cr?: CR, required: string[] = []): { score: number; facts: string[] } | null {
   const facts: [number, string][] = [];
   if (run.outcome === 'failed' || run.outcome === 'timeout' || run.outcome === 'capped') facts.push([1, `outcome ${run.outcome}`]);
   const red = (cr?.checks ?? []).filter((c) => c.state === 'failure' && (!required.length || required.includes(c.name)));
@@ -275,61 +241,13 @@ export function hardFacts(run: LedgerRun, cr?: CR, required: string[] = []): { s
   return { score: Math.min(...facts.map(([s]) => s)), facts: facts.map(([, f]) => f) };
 }
 
-/** The file a step id names in the CLI's own pack; the id when the pack cannot say. */
-function stepFile(id: string): string {
-  const step = findStep(readSkills(skillsDir()), id);
-  return step ? step.file.replaceAll('\\', '/') : id;
-}
-
-/** What a scoring run needs for one run: the scorers that apply, evidence refs, and the cap. */
-export async function plan(run: LedgerRun, o: { root: string; binding: Binding; forge?: Forge }) {
-  let cr: CR | undefined;
-  if (run.cr && o.forge) try { cr = await o.forge.view(run.cr); } catch { /* the cap then misses check facts */ }
-  const uri = o.binding.traces?.uri;
-  return {
-    run,
-    scorers: scorersFor(run.skill),
-    evidence: {
-      ...(run.ticket ? { ticket: run.ticket } : {}),
-      ...(run.cr ? { cr: cr?.url ?? run.cr, diff: `agentic-sdlc forge diff ${run.cr}` } : {}),
-      ...(run.trace && uri ? { trace: uri.replaceAll('{run_id}', run.trace) } : {}),
-      skill: `${stepFile(run.skill)} at skillHash ${run.skillHash}`,
-    },
-    cap: hardFacts(run, cr, o.binding.forge?.required_checks ?? []),
-  };
-}
-
-/** Validates a judge's scores against the plan, applies the cap, returns the `<!-- scores -->` comment body. */
-export function scoresComment(p: Pick<Awaited<ReturnType<typeof plan>>, 'run' | 'scorers' | 'cap'>, file: unknown, at = new Date().toISOString()): string {
-  const scores = (file as any)?.scores;
-  if (!scores || typeof scores !== 'object' || Array.isArray(scores)) throw new Error('scores file must be { "scores": { "<scorer>": <value> } }');
-  const errors: string[] = [];
-  const reasonOf: Record<string, unknown> = (file as any).reasons && typeof (file as any).reasons === 'object' ? (file as any).reasons : {};
-  for (const [k, v] of Object.entries<unknown>(scores)) {
-    const s = p.scorers.find((x) => x.name === k);
-    if (!s) errors.push(`scorer ${k} does not apply to ${p.run.skill} (applies: ${p.scorers.map((x) => x.name).join(', ')})`);
-    else if (v === 'unscorable' && k === SCORE_SCORER && p.cap) errors.push(`scorer ${k}: unscorable is not allowed while a hard fact caps the run (${p.cap.facts.join('; ')}): grade it 0 to ${p.cap.score}`);
-    else if (v === 'unscorable') { if (!(typeof reasonOf[k] === 'string' && reasonOf[k].trim())) errors.push(`scorer ${k}: unscorable needs a reason in reasons.${k}`); }
-    else if (s.scale === 'pass-fail' ? v !== 'pass' && v !== 'fail' : !(Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 4)) errors.push(`scorer ${k}: ${JSON.stringify(v)} is not on scale ${s.scale}`);
-  }
-  if (!(SCORE_SCORER in scores)) errors.push(`${SCORE_SCORER} is required`);
-  if (errors.length) throw new Error(errors.join('\n'));
-  const out: Record<string, ScoreValue> = { ...scores };
-  let cap: string | undefined;
-  if (p.cap && typeof out[SCORE_SCORER] === 'number' && out[SCORE_SCORER] > p.cap.score) { out[SCORE_SCORER] = p.cap.score; cap = p.cap.facts.join('; '); }
-  const reasons = (file as any).reasons;
-  return `${SCORES_MARKER}\n\`\`\`json\n${JSON.stringify({ run: p.run.id, at, scores: out, ...(cap ? { cap } : {}), ...(reasons ? { reasons } : {}) })}\n\`\`\`\n`;
-}
-
-export interface Measure<T = number> { value: T | null; why?: string }
-
 /**
  * Change failures in the last `days` against changes shipped (references/architecture.md 6.8).
  * A change is a ticket at Done with Shipped on the last environment, dated by its last board write.
  * A failure is a P0 bug (field `kind` bug) opened in the window, or a ticket whose field `source` is `deploy` (a failed deploy);
  * a rollback opens no ticket of its own, so it counts only through the Signal that explains it.
  */
-export function changeFailures(items: Item[], b: Binding, days: number, now: number) {
+function changeFailures(items: Item[], b: Binding, days: number, now: number) {
   const from = now - days * 864e5;
   const inWin = (t?: string) => t !== undefined && Date.parse(t) >= from && Date.parse(t) <= now;
   const last = b.product.environments.at(-1);
@@ -349,7 +267,7 @@ export function errorBudget(items: Item[], b: Binding, now: number) {
 }
 
 /** One cycle's report as the navigator gives it: what its runs reported, its failed steps, one line per result. */
-export interface CycleReport { runs?: Partial<LedgerRun>[]; errors?: { step: string; id?: string; msg: string }[]; did?: string[] }
+interface CycleReport { runs?: Partial<LedgerRun>[]; errors?: { step: string; id?: string; msg: string }[]; did?: string[] }
 
 /**
  * `ledger heartbeat`: the cycle's `kind: cycle` heartbeat, then its done line (section 11.2); with a scope, a `kind: event` record alone. A run row gets what the pack
@@ -388,61 +306,13 @@ export async function writeHeartbeat(o: {
   return { heartbeat: beat.id, done: done.id, key, ...hb };
 }
 
-/** DORA-style measures from the board and the forge, never from run memory. A measure the data cannot give is `null` with a `why`. */
-export async function measures(o: { board: Board; forge?: Forge; binding: Binding; days?: number; now?: number }) {
-  const b = o.binding;
-  const days = o.days ?? 30;
-  const now = o.now ?? Date.now();
-  const from = now - days * 864e5;
-  const inWin = (t?: string) => t !== undefined && Date.parse(t) >= from && Date.parse(t) <= now;
-  const hours = (a: string, z: string) => (Date.parse(z) - Date.parse(a)) / 36e5;
-  const round = (n: number | null) => (n === null ? null : Math.round(n * 100) / 100);
-  const items = await o.board.list({ state: 'all' });
-  const { changes, failures, rate } = changeFailures(items, b, days, now);
-  const doneIn = items.filter((x) => x.status === 'Done' && x.statusChangedAt && inWin(x.statusChangedAt));
-  const leads = doneIn.map((x) => hours(x.createdAt, x.statusChangedAt!)).filter((h) => h >= 0);
-  const restore = failures.filter((x) => x.status === 'Done' && x.statusChangedAt).map((x) => hours(x.createdAt, x.statusChangedAt!)).filter((h) => h >= 0);
-  const versions = new Set(changes.map((x) => x.fields.release_version).filter(Boolean));
-  const none = (why: string): Measure => ({ value: null, why });
-
-  let reworkRate: Measure & { crs?: number; reworked?: number } = none('no forge: review reports cannot be read');
-  if (o.forge && doneIn.length) {
-    try {
-      const bots = ownersFor(b.owners, 'forge').bots.map((x) => x.toLowerCase());
-      const ids = new Set(doneIn.map((x) => x.id));
-      const crs = (await o.forge.list({ state: 'merged' })).filter((c) => c.closes.some((id) => ids.has(id)));
-      let reworked = 0;
-      for (const c of crs) {
-        const cs = await o.forge.comments(c.n);
-        if (cs.some((x) => bots.includes(x.author?.toLowerCase()) && isMarked(x.body, 'verdict') && x.body.includes('REMEDIATION REQUIRED'))) reworked++;
-      }
-      reworkRate = crs.length ? { value: round(reworked / crs.length), crs: crs.length, reworked } : none('no merged CR closed a ticket that reached Done in the window');
-    } catch (e) { reworkRate = none(`the forge could not be read: ${(e as Error).message}`); }
-  } else if (o.forge) reworkRate = none('no ticket reached Done in the window');
-
-  const budget = errorBudget(items, b, now);
-  return {
-    window: { days, from: new Date(from).toISOString(), to: new Date(now).toISOString() },
-    // Tickets at Done with Shipped on the last environment whose last board write is in the window, per week.
-    deployFrequency: { value: round(changes.length / (days / 7)), changes: changes.length, versions: versions.size },
-    // createdAt to the time the ticket entered Done (statusChangedAt), for tickets that reached Done in the window.
-    leadTimeHours: leads.length ? { value: round(median(leads)), tickets: leads.length } : none('no ticket reached Done in the window with a status change time'),
-    changeFailureRate: rate === null ? none('no change shipped to the last environment in the window') : { value: round(rate), failures: failures.length, changes: changes.length },
-    timeToRestoreHours: restore.length ? { value: round(median(restore)), failures: restore.length } : none('no change failure in the window reached Done'),
-    // Share of merged CRs closing a ticket that reached Done in the window with a trusted REMEDIATION REQUIRED verdict report.
-    reworkRate,
-    ...(budget ? { errorBudget: budget } : {}),
-  };
-}
-
 const USAGE = [
-  'usage: ledger runs [--since <days>] [--skill <s>] | ledger summary [--since <days>] | ledger measures [--days <n>] | ledger hash <skill-dir>',
-  '       ledger plan --run <id> | ledger record --run <id> --file <scores.json> | ledger stale --max-hours <h>',
+  'usage: ledger runs [--since <days>] [--skill <s>] | ledger summary [--since <days>]',
   '       ledger heartbeat [--scope issues|prs|releases] [--file <report.json>] [--next <next.json>] [--key <claim key>]',
 ].join('\n');
 
 /** The flags `ledger` takes (a verb reads the ones it needs). */
-export const OPTIONS = { since: { type: 'string' }, skill: { type: 'string' }, run: { type: 'string' }, file: { type: 'string' }, days: { type: 'string' }, 'max-hours': { type: 'string' }, next: { type: 'string' }, key: { type: 'string' }, scope: { type: 'string' } } as const;
+export const OPTIONS = { since: { type: 'string' }, skill: { type: 'string' }, file: { type: 'string' }, next: { type: 'string' }, key: { type: 'string' }, scope: { type: 'string' } } as const;
 
 /** The sha of `vcs head`, or undefined when the VCS cannot say. */
 export async function headSha(ctx: Parameters<PortCli>[1]): Promise<string | undefined> {
@@ -458,57 +328,19 @@ export const cli: PortCli = async (argv, ctx) => {
     console.error(flagError(e as Error));
     return 2;
   }
-  const days = a.values.days === undefined ? 30 : Number(a.values.days);
-  if (verb === 'measures' && !(days > 0)) return (console.error(USAGE), 2);
   const sinceDays = a.values.since === undefined ? undefined : Number(a.values.since);
   if (sinceDays !== undefined && !(sinceDays >= 0)) return (console.error(USAGE), 2);
-  const maxHours = Number(a.values['max-hours']);
-  if (verb === 'stale' && !(maxHours > 0)) return (console.error(USAGE), 2);
-  if ((verb === 'plan' || verb === 'record') && !a.values.run) return (console.error(USAGE), 2);
-  if (verb === 'record' && !a.values.file) return (console.error(USAGE), 2);
   try {
-    if (verb === 'hash') {
-      if (!a.positionals[0]) return (console.error(USAGE), 2);
-      console.log(JSON.stringify({ skill: a.positionals[0], hash: hashSkill(resolve(ctx.root, a.positionals[0])) }));
-      return 0;
-    }
-    if (!['runs', 'summary', 'plan', 'record', 'stale', 'measures', 'heartbeat'].includes(verb)) return (console.error(USAGE), 2);
+    if (!['runs', 'summary', 'heartbeat'].includes(verb)) return (console.error(USAGE), 2);
     const b = ctx.binding;
     const { createBoard } = await import('./board/index.ts');
     const board: Board = await createBoard({ ...ctx, options: b.board.options });
-    if (verb === 'measures') {
-      let forge: Forge | undefined;
-      try { const { createForge } = await import('./forge/index.ts'); forge = createForge({ ...ctx, options: b.forge.options }); } catch { /* rework rate is then null */ }
-      console.log(JSON.stringify(await measures({ board, forge, binding: b, days }), null, 2));
-      return 0;
-    }
     const comments = await readLedger(board, b.heartbeat.ticket, ownersFor(b.owners, 'board').bots, [...ownersFor(b.owners, 'board').product, ...ownersFor(b.owners, 'board').factory]);
-    const forge = async (): Promise<Forge | undefined> => {
-      try { const { createForge } = await import('./forge/index.ts'); return createForge({ ...ctx, options: b.forge.options }); }
-      catch { return undefined; }
-    };
     if (verb === 'heartbeat') {
       if (a.values.scope !== undefined && !['issues', 'prs', 'releases'].includes(a.values.scope)) return (console.error(USAGE), 2);
       const json = (f?: string) => (f ? JSON.parse(readFileSync(resolve(ctx.root, f), 'utf8')) : undefined);
       const out = await writeHeartbeat({ board, b, root: ctx.root, comments, factory: await headSha(ctx), report: json(a.values.file), next: json(a.values.next), key: a.values.key, scope: a.values.scope });
       console.log(JSON.stringify(out, null, 2));
-      return 0;
-    }
-    if (verb === 'stale') {
-      const newest = comments.find((c) => parseHeartbeat(c.body));
-      const ageHours = newest ? Math.round(((Date.now() - Date.parse(newest.createdAt)) / 36e5) * 10) / 10 : null;
-      const stale = ageHours === null || ageHours > maxHours;
-      console.log(JSON.stringify({ stale, newest: newest?.createdAt ?? null, ageHours, maxHours }));
-      return stale ? 1 : 0;
-    }
-    if (verb === 'plan' || verb === 'record') {
-      const run = flattenRuns(comments).find((r) => r.id === a.values.run);
-      if (!run) throw new Error(`run ${a.values.run} is not in the ledger`);
-      const p = await plan(run, { root: ctx.root, binding: b, forge: await forge() });
-      if (verb === 'plan') return (console.log(JSON.stringify(p, null, 2)), 0);
-      const body = scoresComment(p, JSON.parse(readFileSync(resolve(ctx.root, a.values.file!), 'utf8')));
-      const c = await board.comment(b.heartbeat.ticket, body);
-      console.log(JSON.stringify({ run: run.id, comment: c.id, ...JSON.parse(body.split('\n')[2]) }));
       return 0;
     }
     const rows = flattenRuns(comments, { sinceDays, skill: a.values.skill });

@@ -19,6 +19,16 @@ Feature: Dispatch takes step ids and finds the step's overrides
         | id   |
         | plan |
 
+  Rule: A product holds only its binding
+
+    Scenario: A stray .agents/skills folder is not read
+      Given the project has the file ".agents/skills/build/SKILL.md" holding "---\nname: build\n---\nstray"
+      And the project has the file ".agents/skills/stray/SKILL.md" holding "---\nname: stray\nmetadata:\n  tier: fast\n---\n"
+      When dispatch runs "build/build --ticket 1"
+      Then the exit code is 0
+      When dispatch runs "stray --ticket 1"
+      Then the exit code is 2
+
   Rule: The overrides are looked up by step, then by skill, then by default
 
     Background:
