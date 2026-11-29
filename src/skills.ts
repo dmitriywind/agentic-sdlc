@@ -2,10 +2,26 @@
 // A STEP is the unit that runs. Its id is `<skill>/<step>`, or the skill name alone for a one-step skill.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
 export const TIER_NAMES = ['fast', 'balanced', 'deep'];
+
+/** The folder holding package.json, walking up from this file. AGENTIC_SDLC_PACKAGE overrides it (tests). */
+export function packageRoot(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.AGENTIC_SDLC_PACKAGE) return resolve(env.AGENTIC_SDLC_PACKAGE);
+  let d = dirname(fileURLToPath(import.meta.url));
+  while (!existsSync(join(d, 'package.json'))) {
+    const up = dirname(d);
+    if (up === d) throw new Error('cannot find the agentic-sdlc package root');
+    d = up;
+  }
+  return d;
+}
+/** The skills and the scorers the CLI reads: its own package's, never a copy in the product. */
+export const skillsDir = (env: NodeJS.ProcessEnv = process.env) => join(packageRoot(env), 'skills');
+export const scorersDir = (env: NodeJS.ProcessEnv = process.env) => join(packageRoot(env), 'scorers');
 
 /** The skill a step id belongs to. */
 export const skillOf = (id: string): string => id.split('/')[0];

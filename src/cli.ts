@@ -5,7 +5,8 @@ import type { AdapterContext, PortCli } from './ports.ts';
 
 // [module, needs binding, verbs]. install.ts serves init|validate|doctor and takes the group as its verb.
 export const GROUPS: Record<string, [() => Promise<{ cli: PortCli }>, boolean, string]> = {
-  init: [() => import('./install.ts'), false, 'copy skills, write the binding and CI gates'],
+  init: [() => import('./install.ts'), false, 'write .agents/binding.yml (nothing else is installed); then run /agentic-sdlc:setup'],
+  uninstall: [() => import('./install.ts'), false, 'remove what an earlier init installed (files still unedited), keep the binding; prints { removed, kept, edited }'],
   validate: [() => import('./install.ts'), false, '[--json]: check the binding and skills; --json also lists the unresolved binding values'],
   doctor: [() => import('./install.ts'), false, 'validate, then probe board, forge and vcs'],
   status: [() => import('./status.ts'), false, 'what waits on you (holds, approvals), what the next cycle does, what is broken, the steps only you can take'],
@@ -20,7 +21,7 @@ export const GROUPS: Record<string, [() => Promise<{ cli: PortCli }>, boolean, s
   mcp: [() => import('./mcp.ts'), true, 'serve the port verbs as MCP tools over stdio; --allow status'],
 };
 
-const INIT_FLAGS = '[--no-plugin] [--upgrade] [--force]';
+const INIT_FLAGS = '';
 
 /** The package version: package.json sits one folder above src/ and dist/. */
 const version = () => {
