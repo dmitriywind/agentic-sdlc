@@ -1,57 +1,34 @@
-# 1. What it is
-<!-- group: Understand -->
+# What it is
+<!-- group: Start -->
 
-agentic-sdlc delivers a product for you with Claude Code agents. Your GitHub issues are the board.
-It runs from outside your repo: nothing from agentic-sdlc is installed in the product but one file,
-`.agents/binding.yml`. Four Claude cloud **tasks** wake on GitHub events and on an hourly schedule. Each
-asks the CLI what is due and starts that step, from a raw signal to a merged and released change. Your own
-CI and trunk ruleset decide what may merge. You act when a rule says a person must decide, and you can do
-that from a phone.
+agentic-sdlc delivers your product with Claude Code agents. Your GitHub issues are the board. Four Claude cloud **tasks** wake on GitHub events and once an hour. Each asks the `agentic-sdlc` CLI what is due, then starts that step on a model sized for it. A ticket goes from a raw signal to a merged, released change. Nothing is installed in your repo except one file, `.agents/binding.yml`. Your own CI and trunk ruleset decide what may merge.
 
-The skills (the process), your settings (the **binding**), the `agentic-sdlc` CLI and the four tasks
-together are the **factory**. The whole flow is drawn in [the ticket flow](../ticket-flow.html).
+<!-- viz: flow -->
 
-```mermaid
-flowchart LR
-  you(["You"]):::you -->|"ideas, signals"| sig["Signals"]:::board
-  sig --> bl["Backlog"]:::board --> rd["Ready"]:::board
-  rd --> b["Build"]:::agent --> r["Review"]:::agent
-  r --> m["Merge"]:::ci --> l["Staging"]:::board --> p["Release"]:::board
-  you -.->|"approved, rework labels"| m
-  you -.->|"Release button"| p
-```
+## What you do
 
-## What it guarantees
+- Open an issue with the `signal` label, or let monitoring open one.
+- Approve an idea or a pull request on the board page.
+- Send a change back with a comment (label `rework`).
+- Answer a hold: a ticket labeled `needs-you` waits for your reply.
+- Press the Release button when you want to ship.
 
-| Guarantee | How |
-|---|---|
-| No change merges without its checks | Your trunk ruleset requires the product's own CI checks, so a merge over REST fails while one is red. `forge land` checks the same list. |
-| The reviewed code is the tested code | Your CI runs the tests. The review reads the result and the diff and never runs the change's code. |
-| You are asked, not bypassed | A rule makes a step stop and ask you: a product ruling, security, money, something that cannot be undone, or a lane that needs your approval. |
-| Every run leaves a record | Every run ends with a done line on its ticket, and the hourly run writes a heartbeat: what ran, on which model, what failed. |
-| A release is your go-ahead | Only the Release button on the board page opens a release, and only when its rule holds. |
+## What the agent does
 
-## Is it for you
+- Triages signals, grooms the backlog and writes a spec for each ticket.
+- Builds the change tests first, verifies it and opens a draft pull request.
+- Reviews the diff in a fresh context and marks the pull request ready.
+- Merges when the rules hold.
+- Marks tickets shipped as deployments succeed, cuts releases and files a signal when a deployment fails.
+- Asks you when a rule says a person must decide.
 
-<div class="callout ok">
+## What your product's own GitHub setup does
 
-**A good fit:** one developer with a product on GitHub, tests that run in CI, work you can write as
-issues, and a Claude subscription.
+- Runs CI and requires its checks on the trunk with a ruleset.
+- Deploys to your environments (staging, then production).
+- Runs end-to-end or smoke checks after the staging deploy.
+- Monitors production and opens issues labeled `signal`.
 
-</div>
+> The agent never approves its own work. The `approved` label and the approval comment belong to you, and a guard hook refuses both from an agent.
 
-<div class="callout warn">
-
-**Not a fit:** a forge other than GitHub, work with no automated checks, or a need for a second
-person to approve every change. It is early: the README states the status.
-
-</div>
-
-You need: a GitHub repository with CI that records deployments, Claude Code on your Claude subscription (no
-API key), and a computer once, to run setup. After that the tasks run in the Claude cloud and you work from
-the GitHub and Claude apps.
-
-The behaviour of the parts is in [the features](../../features/) and the contract is
-[`references/architecture.md`](../../references/architecture.md).
-
-Next: [2. A ticket's journey](2-a-ticket.md).
+Next: [set it up](2-set-it-up.md). Proof: [the router](../../features/cycle/next.feature).
