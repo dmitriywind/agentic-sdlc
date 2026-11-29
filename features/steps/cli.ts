@@ -65,17 +65,12 @@ Given('the built CLI dist/bin.js and an empty project', () => {
 });
 When('the built CLI runs {string}', (w, line: string) => { w.state.distOut = runBuilt(w, splitArgs(line)); });
 // A verb that exits 1 still prints its report (validate --json on a binding with unresolved values).
-When('the project uses the local test board', (w) => {
-  const f = join(w.root, '.agents/binding.yml');
-  writeFileSync(f, readFileSync(f, 'utf8').replace(/^( *adapter: )github-issues/m, '$1local'));
-});
 When('the built CLI runs {string}, which may fail', (w, line: string) => { try { w.state.distOut = runBuilt(w, splitArgs(line)); } catch (e) { w.state.distOut = String((e as { stdout?: string }).stdout ?? ''); } });
 Then('the built CLI output says {string}', (w, text: string) => { assert.match(w.state.distOut, new RegExp(text)); });
-When('an MCP client calls the tool {string} with the title {string}, the body {string} and the status {string}', (w, name: string, title: string, body: string, status: string) => {
-  const req = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { title, body, status } } };
+When('an MCP client lists the tools', (w) => {
+  const req = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
   w.state.mcp = JSON.parse(runBuilt(w, ['mcp'], JSON.stringify(req) + '\n').trim());
 });
-Then('the MCP call succeeds and the ticket is created at status {string}', (w, status: string) => {
-  assert.equal(w.state.mcp.result?.isError, undefined, JSON.stringify(w.state.mcp));
-  assert.match(w.state.mcp.result.content[0].text, new RegExp(`"status": "${status}"`));
+Then('the MCP tools include {string}', (w, name: string) => {
+  assert.ok(w.state.mcp.result.tools.some((t: { name: string }) => t.name === name), JSON.stringify(w.state.mcp).slice(0, 400));
 });

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { next } from '../../src/next.ts';
 import { liveStatus } from '../../src/status.ts';
-import { createLocalBoard } from '../../src/board/local.ts';
+import { createLocalBoard } from '../support/fakes.ts';
 import { stamp } from '../../src/comments.ts';
 import { parseHeartbeat } from '../../src/ledger.ts';
 import type { AdapterContext, CR, Forge } from '../../src/ports.ts';

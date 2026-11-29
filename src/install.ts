@@ -16,6 +16,8 @@ export { packageRoot };
 const START = '<!-- agentic-sdlc:start -->';
 const END = '<!-- agentic-sdlc:end -->';
 const INSTALL_LOCK = '.agents/install.lock.json';
+/** The install lock key recording that init added the `@AGENTS.md` line to CLAUDE.md (any value). */
+const CLAUDE_IMPORT = 'CLAUDE.md#@AGENTS.md';
 
 /** Binding keys (top level and second level) that the template sets and this binding does not. */
 export function missingBindingKeys(template: string, binding: string): string[] {
@@ -109,6 +111,7 @@ export function uninstall(root: string) {
   const lockFile = join(root, INSTALL_LOCK);
   const lock: Record<string, string> = existsSync(lockFile) ? JSON.parse(readFileSync(lockFile, 'utf8')) : {};
   for (const [rel, hash] of Object.entries(lock)) {
+    if (rel === CLAUDE_IMPORT) continue; // a marker, not a file
     const file = join(root, rel);
     if (!existsSync(file)) continue;
     if (lfSha(readFileSync(file)) !== hash) { kept.push(rel); continue; }
@@ -128,7 +131,9 @@ export function uninstall(root: string) {
     const s = t.indexOf(START), e = t.indexOf(END);
     return s >= 0 && e > s ? (t.slice(0, s) + t.slice(e + END.length)).replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\n+$/, '\n') : t;
   });
-  rewrite('CLAUDE.md', (t) => t.replace(/^@AGENTS\.md[ \t]*\r?\n?/m, '').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\n+$/, '\n'));
+  // The `@AGENTS.md` line goes only when the lock says init added it; one the adopter wrote stays and is reported under `kept`.
+  if (lock[CLAUDE_IMPORT]) rewrite('CLAUDE.md', (t) => t.replace(/^@AGENTS\.md[ \t]*\r?\n?/m, '').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\n+$/, '\n'));
+  else if (existsSync(join(root, 'CLAUDE.md')) && /^@AGENTS\.md[ \t]*$/m.test(readFileSync(join(root, 'CLAUDE.md'), 'utf8'))) kept.push('CLAUDE.md');
   rewrite('.claude/settings.json', (t) => {
     const doc = JSON.parse(t || '{}');
     for (const [event, entries] of Object.entries<any[]>(doc.hooks ?? {})) { // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -138,6 +143,13 @@ export function uninstall(root: string) {
     if (doc.hooks && !Object.keys(doc.hooks).length) delete doc.hooks;
     return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + '\n' : '';
   });
+  // The launcher's MCP entry an older init registered, and the lines it added to .agents/.gitignore.
+  rewrite('.mcp.json', (t) => {
+    const doc = JSON.parse(t || '{}');
+    if (doc.mcpServers) { delete doc.mcpServers['agentic-sdlc']; if (!Object.keys(doc.mcpServers).length) delete doc.mcpServers; }
+    return Object.keys(doc).length ? JSON.stringify(doc, null, 2) + '\n' : '';
+  });
+  rewrite('.agents/.gitignore', (t) => t.split(/\r?\n/).filter((l) => !['.cli/', 'work/', '!bin/'].includes(l.trim())).join('\n').replace(/\s+$/, '\n'));
   // The launcher's MCP entry an older init registered, and the lines it added to .agents/.gitignore.
   rewrite('.mcp.json', (t) => {
     const doc = JSON.parse(t || '{}');

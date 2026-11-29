@@ -33,22 +33,46 @@ Feature: Board bootstrap creates what the board needs, once
     Then the bootstrap created the labels "signal, needs-you, approved, release"
     And the bootstrap found the labels "idea, rework"
 
-  Scenario: Old 0.2 labels move into the state line once, on open and closed issues
+  Scenario: Old 0.2 labels the binding knows move into the state line once, on open and closed issues
     Given the github-issues board adapter
     And the binding sets "heartbeat.ticket" to "unresolved: the heartbeat ticket id"
+    And the binding sets "board.statuses" to the list "Ready, Done"
+    And the binding sets "sizes" to the list "S, M"
+    And the binding sets "priorities" to the list "High, Low"
+    And the binding sets "board.signal_streams" to the list "deploy"
+    And the binding sets "product.environments" to the list "staging, production"
+    And the repo has the labels "status:Ready, status:Done"
     And the repo has these issues:
-      | number | labels                                                               | state  | state reason | state line   |
-      | 5      | status:Ready, size:M, priority:High, lane:Fast, signal:deploy, bug, env:staging, needs-you | | | |
-      | 6      | status:Done, shipped:On staging, release_version:2026.11.1, feature  | closed | completed    | status=Done  |
-      | 7      | size:S, rework                                                       |        |              | status=Ready |
-      | 8      | needs-you                                                            |        |              |              |
+      | number | labels                                                                                     | state  | state reason | state line   |
+      | 5      | status:Ready, size:M, priority:High, lane:Fast, signal:deploy, bug, env:staging, needs-you |        |              |              |
+      | 6      | status:Done, shipped:On staging, release_version:2026.11.1, feature                        | closed | completed    | status=Done  |
+      | 7      | size:S, rework                                                                             |        |              | status=Ready |
+      | 8      | needs-you                                                                                  |        |              |              |
+      | 9      | status:Done                                                                                | closed | completed    |              |
+      | 10     | priority:Urgent, size:L, lane:Sideways, bug                                                |        |              |              |
     When the factory bootstraps the board
-    Then the bootstrap migrated the issues "5, 6, 7"
-    And the issue 5 has the labels "needs-you, signal"
+    Then the bootstrap migrated the issues "5, 6, 7, 9, 10"
+    And the issue 5 has the labels "bug, needs-you, signal"
     And the issue 5 has the state "status=Ready, size=M, priority=High, lane=Fast, source=deploy, kind=bug, env=staging"
-    And the issue 6 has the labels ""
-    And the issue 6 has the state "status=Done, shipped=On staging, release_version=2026.11.1, kind=feature"
+    And the issue 6 has the labels "release_version:2026.11.1, feature"
+    And the issue 6 has the state "status=Done, shipped=On staging, kind=feature"
     And the issue 7 has the labels "rework"
     And the issue 7 has the state "status=Ready, size=S"
+    And the issue 9 has the labels ""
+    And the issue 9 has no state line
+    And the issue 10 has the labels "priority:Urgent, size:L, lane:Sideways, bug"
+    And the issue 10 has the state "kind=bug"
     When the factory bootstraps the board
     Then the bootstrap migrated the issues ""
+
+  Scenario: A repo with no status label shows no 0.2 trace, so no issue is touched
+    Given the github-issues board adapter
+    And the binding sets "heartbeat.ticket" to "unresolved: the heartbeat ticket id"
+    And the binding sets "sizes" to the list "S, M"
+    And the repo has these issues:
+      | number | labels  |
+      | 5      | size:M, bug |
+    When the factory bootstraps the board
+    Then the bootstrap migrated the issues ""
+    And the issue 5 has the labels "size:M, bug"
+    And the issue 5 has no state line

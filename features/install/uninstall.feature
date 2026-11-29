@@ -26,15 +26,23 @@ Feature: Uninstall removes what an earlier init installed and keeps the binding
   Scenario: The AGENTS.md block and the CLAUDE.md import go, the adopter's text stays
     Given the project has the file "AGENTS.md" holding "# Mine\n\n<!-- agentic-sdlc:start -->\npointer\n<!-- agentic-sdlc:end -->\n"
     And the project has the file "CLAUDE.md" holding "# Claude\n\n@AGENTS.md\n"
+    And the install lock says init added the import to CLAUDE.md
     When I run the install command "uninstall"
     Then the installed file "AGENTS.md" holds "# Mine\n"
     And the installed file "CLAUDE.md" holds "# Claude\n"
     And the uninstall report lists "AGENTS.md" under "edited"
     And the uninstall report lists "CLAUDE.md" under "edited"
 
+  Scenario: An @AGENTS.md line the adopter wrote stays and is reported as kept
+    Given the project has the file "CLAUDE.md" holding "# Claude\n\n@AGENTS.md\n"
+    When I run the install command "uninstall"
+    Then the installed file "CLAUDE.md" holds "# Claude\n\n@AGENTS.md\n"
+    And the uninstall report lists "CLAUDE.md" under "kept"
+
   Scenario: A file only init wrote is removed with its content
     Given the project has the file "AGENTS.md" holding "<!-- agentic-sdlc:start -->\npointer\n<!-- agentic-sdlc:end -->\n"
     And the project has the file "CLAUDE.md" holding "@AGENTS.md\n"
+    And the install lock says init added the import to CLAUDE.md
     When I run the install command "uninstall"
     Then the installed file "AGENTS.md" is absent
     And the installed file "CLAUDE.md" is absent

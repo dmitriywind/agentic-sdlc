@@ -13,7 +13,7 @@ export function loadBinding(root: string): Binding {
 }
 
 export const ADAPTERS = {
-  board: ['github-issues', 'local'], // local: the test fixture (src/board/local.ts), not offered to users
+  board: ['github-issues'],
   forge: ['github'],
   vcs: ['git'],
 };
@@ -21,7 +21,6 @@ export const ADAPTERS = {
 const OPTIONS: Record<string, Record<string, [string[], string[]]>> = {
   board: {
     'github-issues': [['repo'], []],
-    local: [[], []],
   },
   forge: {
     github: [[], ['repo', 'token_env']],
@@ -98,7 +97,7 @@ export function validateBinding(b: Binding): string[] {
   }
   const pr = x.product;
   if (pr) {
-    if (!Array.isArray(pr.environments) || !pr.environments.length) p.push('product.environments must be a non-empty list');
+    if (!Array.isArray(pr.environments) || pr.environments.length < 2) p.push('product.environments must list at least two environments (a staging-like first, production last); add a staging environment: the release rule needs every Done ticket On <first> before a release');
     const ev = (pr.evidence ?? []).filter((k: string) => !EVIDENCE.includes(k));
     if (ev.length) p.push(`product.evidence has unknown kinds: ${ev.join(', ')} (known: ${EVIDENCE.join(', ')})`);
     if (pr.slo !== undefined) {
@@ -172,7 +171,7 @@ export function bindingWarnings(b: Binding): string[] {
     for (const l of r.bots) if (r.product.some((q) => q.toLowerCase() === l.toLowerCase())) w.push(`owners.bots lists '${l}' (${side}), which is also a product owner: solo identity: an approval label cannot be told from the agent's; the guard hook is the only check`);
   }
   const hb = String(x?.heartbeat?.ticket ?? '');
-  if (['github-issues', 'local'].includes(x?.board?.adapter) && hb && !/^\d+$/.test(hb) && hintOf(hb) === undefined) w.push(`heartbeat.ticket '${hb}' is not an issue number; the ${x.board.adapter} board addresses tickets by number`);
+  if (x?.board?.adapter === 'github-issues' && hb && !/^\d+$/.test(hb) && hintOf(hb) === undefined) w.push(`heartbeat.ticket '${hb}' is not an issue number; the ${x.board.adapter} board addresses tickets by number`);
   for (const [k, v] of REMOVED) if (v(x) !== undefined) w.push(`${k} was removed; delete it`);
   if ((x?.product?.evidence ?? []).length && !x?.commands?.evidence_check) w.push('product.evidence is set but commands.evidence_check is unset: no release can show its evidence');
   const size = x?.learning?.bench_size, min = x?.learning?.bench_min_cases ?? 20;

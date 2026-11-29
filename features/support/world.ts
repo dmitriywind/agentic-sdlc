@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setSleep } from '../../src/exec.ts';
 import type { AdapterContext } from '../../src/ports.ts';
 import { GateFakes, baseBinding } from './fakes.ts';
@@ -92,7 +92,9 @@ export class World {
   cliLine(line: string): Outcome { return this.cli(...splitArgs(line)); }
   /** Runs a node script with an optional stdin. */
   spawn(argv: string[], input?: string, cwd?: string): Outcome {
-    const r = spawnSync(process.execPath, ['--no-warnings', ...argv], { input, cwd, encoding: 'utf8', env: { ...process.env, ...this.env } });
+    // The CLI process gets the fake local board registered (features/support/fakes.ts); the product ships only github-issues.
+    const pre = argv[0] === BIN ? ['--import', pathToFileURL(join(repoRoot, 'features', 'support', 'fakes.ts')).href] : [];
+    const r = spawnSync(process.execPath, ['--no-warnings', ...pre, ...argv], { input, cwd, encoding: 'utf8', env: { ...process.env, ...this.env } });
     return new Outcome(r.status ?? -1, r.stdout ?? '', r.stderr ?? '');
   }
 

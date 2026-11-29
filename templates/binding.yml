@@ -31,13 +31,13 @@ vcs:
   version_scheme: calver # calver | semver
 
 product: # optional: slo { change_failure_rate_max, window_days }
-  environments: [staging, production] # ordered; the last is where users get value
+  environments: [staging, production] # at least two, ordered: a staging-like first and production last (where users get value); the release rule needs every Done ticket On <first> before a release
   evidence: [] # sbom | provenance | signature
   proofs: [test, eval, visual, data-check, computer-use, manual]
 
 # optional: executors.<skill>[/<step>] (and default): { model?, max_turns?, max_tokens?, max_minutes? }, the step's overrides
 # optional: traces { uri }, agent_command (bench run)
-models: { fast: haiku, balanced: sonnet, deep: opus } # tier -> model, the one home: init writes .claude/agents/sdlc-<tier>.md from it
+models: { fast: haiku, balanced: sonnet, deep: opus } # tier -> model; an executors.<step>.model overrides it per step
 
 commands: # optional: preview, evidence_check
   install: "unresolved: install dependencies in a fresh checkout"

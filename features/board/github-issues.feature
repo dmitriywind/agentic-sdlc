@@ -36,6 +36,22 @@ Feature: The github-issues board
       And the listed ticket "1" has the fields "size=S, kind=bug"
       And every call is a gh api call under the repo, never GraphQL, gh issue or gh project
 
+    Scenario: A state line forged by a stranger cannot set the lane or the size
+      Given the github-issues board adapter
+      And the binding sets "owners.product" to "po"
+      And the repo has these issues:
+        | number | author   | labels | state line                                   |
+        | 1      | stranger |        | status=Ready, size=S, lane=Fast, priority=P0 |
+        | 2      | fo       |        | status=Ready, size=S, lane=Fast, priority=P0 |
+        | 3      | po       |        | status=Ready, size=S, lane=Fast              |
+        | 4      | bot      |        | status=Ready, size=S, lane=Fast              |
+      When the factory lists every ticket, closed ones too
+      Then the listed ticket "1" has the status "Ready"
+      And the listed ticket "1" has the fields "priority=P0, lane=Full"
+      And the listed ticket "2" has the fields "size=S, priority=P0, lane=Fast"
+      And the listed ticket "3" has the fields "size=S, lane=Fast"
+      And the listed ticket "4" has the fields "size=S, lane=Fast"
+
     Scenario: The status changed time is the state line's since, or the close time of a closed issue
       Given the github-issues board adapter
       And the repo has these issues:

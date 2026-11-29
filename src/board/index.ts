@@ -4,7 +4,6 @@ import { UNRESOLVED, validateBinding } from '../binding.ts';
 import { isFactoryComment, isMarked, matches, parseKind, parseWritableKind, selectComments, stamp, stampBody } from '../comments.ts';
 import { UsageError, bodyFile, parseStrict, type VerbSpec } from '../forge/util.ts';
 import { createGithubIssuesBoard, HEARTBEAT } from './github-issues.ts';
-import { createLocalBoard } from './local.ts';
 import { boardPage } from './page.ts';
 import { createForge } from '../forge/index.ts';
 import { createVcs } from '../vcs/index.ts';
@@ -12,8 +11,11 @@ import { packageRoot } from '../install.ts';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
+/** The board adapters by name. The product ships github-issues; a test adds its fake board here (features/support/fakes.ts). */
+export const BOARD_ADAPTERS: Record<string, (ctx: AdapterContext) => Board> = { 'github-issues': createGithubIssuesBoard };
+
 export function createBoard(ctx: AdapterContext): Board {
-  const make = { 'github-issues': createGithubIssuesBoard, local: createLocalBoard }[ctx.binding.board.adapter];
+  const make = BOARD_ADAPTERS[ctx.binding.board.adapter];
   if (!make) throw new Error(`unknown board adapter '${ctx.binding.board.adapter}'`);
   // The same required-option check `validate` runs: a missing key fails here, not as `gh ... undefined`.
   const missing = validateBinding({ ...ctx.binding, board: { ...ctx.binding.board, options: ctx.options } } as Binding)
