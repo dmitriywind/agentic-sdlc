@@ -13,7 +13,7 @@ rules below; a step points here and never restates them.
 - **A CR with no ticket**: one a dependency bot opens. **A CR a person opened**: its author is
   outside `owners.bots`.
 - **Step**: the unit that runs, named `<skill>/<step>`. **Run**: one start of a step on one
-  subject. An **inline** step runs in the router's own session, with no subagent.
+  subject.
 - **Spec**: the newest trusted `spec` comment on the ticket. A ticket body is never the spec.
 - **Proof**: the kind a criterion names (`product.proofs`); a test is one kind.
 - **Verdict**: the pass or fail `forge verdict` posts for one head. **Note**: a `note` comment on a
@@ -97,8 +97,8 @@ Every wait in the process, with the binding key that bounds it. No step uses ano
   approval a held CR waited for is given.
 - **Land.** Only `forge land <n>` merges. On `merged`, done. On `waiting`, stop; the cycle brings it
   back. On `blocked` with `needsHuman`, hold the ticket (the `escalate` skill, trigger Sign-off):
-  the ask says to apply the approval label on the CR after its latest push. Never apply that label
-  yourself: it is the owner's approval. On `blocked` without it, name each `blocking` check in the
+  the ask says to approve the CR on the board page (an approval binds to the head's commit). Never
+  apply the label yourself: it is the owner's approval. On `blocked` without it, name each `blocking` check in the
   done line and stop.
 - **Escalate.** Unsure of authority, or a trigger of the `escalate` skill holds: follow that skill in
   this run. When it holds the ticket, stop.

@@ -25,7 +25,8 @@ body has four parts: what, why, constraints, open questions; a missing part is w
      priority <p>`), and the earliest open milestone unless the signal says otherwise.
    - Cancelled (duplicate, already fixed with the change named, or noise): the evidence stays;
      `board close <id> --reason not_planned`.
-   - Ideas (plausible but unbacked, or a snooze): place it and stop.
+   - Snooze (plausible but unbacked, or not now): accept to Backlog as above and set its milestone to
+     `board.later_milestone`. A signal never moves to Ideas.
    A request asking "why can't I do X" means X is wanted. Done when the board shows the new Status.
 
 ## Rules
@@ -43,4 +44,4 @@ body has four parts: what, why, constraints, open questions; a missing part is w
 
 ## Next
 
-On Backlog: `plan/groom` on the same ticket, in this session. Otherwise none.
+On Backlog: `plan/groom` on the same ticket. Otherwise none.

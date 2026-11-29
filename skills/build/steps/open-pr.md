@@ -1,7 +1,6 @@
 # Open or update the CR
 
-Follow the [contract](../../sdlc/references/contract.md). Inline: the router runs it in its own
-session, after `build/verify`.
+Follow the [contract](../../sdlc/references/contract.md). A dispatched step, after `build/verify`.
 
 1. **Push.** `vcs push`. Done when the push succeeded.
 2. **CR.**
