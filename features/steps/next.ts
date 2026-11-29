@@ -59,10 +59,18 @@ Given('the CR {string} has the required check {string} red', (w, n: string, chec
 Given('the CR {string} carries the label {string}', (w, n: string, label: string) => { (w.state.crs.find((c: CR) => c.n === n).labels ??= []).push(label); });
 Given('the CR {string} is from the branch {string}', (w, n: string, branch: string) => { w.state.crs.find((c: CR) => c.n === n).source = branch; });
 
+Given('the CR {string} lives in the repo {string}', (w, n: string, repo: string) => { w.state.crs.find((c: CR) => c.n === n).headRepo = repo; });
+Given('the CR {string} was opened by {string}', (w, n: string, author: string) => { w.state.crs.find((c: CR) => c.n === n).author = author; });
+Given('the CR {string} closed unmerged and closes {string}', (w, n: string, ticket: string) => {
+  (w.state.crs ??= []).push({ n, url: '', title: '', source: `${ticket}/old${n}`, target: 'main', headSha: 'h0', baseSha: 'b', draft: false, state: 'closed', behind: false, closes: [ticket], checks: [], body: '', author: 'bot' } as CR);
+});
+Given('the newest deployment of {string} is {string}', (w, env: string, state: string) => { (w.state.deployments ??= {})[env] = [{ id: '7', sha: 's1', ref: 'main', state, createdAt: '', url: '' }]; });
 const ask = async (w: World, scope?: 'issues' | 'prs' | 'releases', head?: string) => {
   const ctx = w.adapterContext() as AdapterContext;
   const crs: CR[] = w.state.crs ?? [];
-  const forge = { list: async () => crs, comments: async () => [], labelEvents: async () => [] } as unknown as Forge;
+  // An open list holds the open CRs; `all` adds the closed ones. A deployment is running unless the scenario says otherwise.
+  const running = [{ id: '1', sha: 's0', ref: 'main', state: 'in_progress', createdAt: '', url: '' }];
+  const forge = { list: async (q: { state?: string } = {}) => crs.filter((c) => q.state === 'all' || c.state === 'open'), comments: async () => [], labelEvents: async () => [], deployments: async (env: string) => w.state.deployments?.[env] ?? running } as unknown as Forge;
   w.state.next = await next({ b: ctx.binding, root: w.root, board: createLocalBoard(ctx), forge, classOf: async () => ({ class: 'product-fast', who: [] }), scope, head_branch: head });
 };
 When('the cycle asks what is next', (w) => ask(w));
@@ -75,6 +83,10 @@ Then('the cycle is idle', (w) => assert.equal(w.state.next.idle, true, JSON.stri
 Then('there is no work', (w) => assert.deepEqual([...w.state.next.work, ...w.state.next.later], []));
 Then('the work is:', (w, t: DataTable) => assert.deepEqual(rows(w.state.next.work), want(t), JSON.stringify(w.state.next)));
 Then('the later work is:', (w, t: DataTable) => assert.deepEqual(rows(w.state.next.later), want(t)));
+Then('the work of the ticket {string} is {string} with the trigger {string}', (w, ticket: string, step: string, trigger: string) => {
+  const hit = w.state.next.work.find((x: { ticket?: string }) => x.ticket === ticket);
+  assert.deepEqual([hit?.step, hit?.trigger ?? ""], [step, trigger], JSON.stringify(w.state.next));
+});
 Then('the holds to release are {string}', (w, ids: string) => assert.deepEqual(w.state.next.holds, ids.split(',').map((x) => x.trim()).filter(Boolean)));
 
 const hbComments = (w: World) => (load(w).comments['1'] ?? []) as { body: string }[];

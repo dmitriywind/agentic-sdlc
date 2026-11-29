@@ -79,6 +79,8 @@ export interface CR {
   author: string;
   /** When the head reached the forge (ISO time): the first CI suite on headSha. Absent before CI starts. */
   pushedAt?: string;
+  /** The repository the head branch lives in (`owner/name`); a fork's CR differs from the binding's repo. */
+  headRepo?: string;
   /** The CR's label names (the owner's `rework` label is read from here). */
   labels?: string[];
 }
@@ -141,7 +143,7 @@ export interface VerdictResult { verdict: 'PASS' | 'REMEDIATION REQUIRED'; comme
 export interface LandResult {
   state: 'merged' | 'waiting' | 'blocked';
   blocking: { check: string; state: string }[];
-  needsHuman?: { class: string; who: string[] };
+  needsHuman?: { class: string; who: string[]; note?: string };
 }
 
 export type QueueAction = 'review' | 'rework' | 'red' | 'land' | 'sync' | 'wait' | 'escalate';

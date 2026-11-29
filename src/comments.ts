@@ -6,7 +6,7 @@ import { UsageError } from './forge/util.ts';
  * A marker is always the first line of a comment; readers match it with `matches`, writers stamp it with `stamp`.
  * Formats are the ones existing boards already hold (references/architecture.md section 11.1).
  */
-export const KINDS = ['spec', 'verdict', 'note', 'verify', 'manual-check', 'ask', 'heartbeat', 'scores', 'dispatch', 'done'] as const;
+export const KINDS = ['spec', 'verdict', 'note', 'verify', 'manual-check', 'ask', 'heartbeat', 'scores', 'dispatch', 'done', 'approve'] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** What the registry needs from the binding: the spec comment's first line (`spec_marker`). */
@@ -33,6 +33,7 @@ const REGISTRY: Record<Kind, Def> = {
   scores: html('scores', 'none'),
   dispatch: html('agentic-sdlc:dispatch', 'required'), // ref: the run key
   done: html('agentic-sdlc:done', 'required'), // ref: the run key
+  approve: html('approve', 'required'), // ref: the CR head sha the owner approved; posted by the board page as the owner
 };
 
 export const isKind = (k: string): k is Kind => (KINDS as readonly string[]).includes(k);
@@ -44,7 +45,7 @@ export function parseKind(k: string): Kind {
 }
 
 /** Kinds only one verb writes; `comment --kind` refuses them, so no step can post a verdict, a dispatch or a score by hand. */
-const VERB_ONLY: Partial<Record<Kind, string>> = { verdict: 'forge verdict', dispatch: 'dispatch', scores: 'ledger record' };
+const VERB_ONLY: Partial<Record<Kind, string>> = { verdict: 'forge verdict', dispatch: 'dispatch', scores: 'ledger record', approve: 'the owner on the board page' };
 
 /** A kind from `comment --kind`: as `parseKind`, and not a kind only a verb writes. */
 export function parseWritableKind(k: string): Kind {
@@ -83,10 +84,17 @@ export function matches(kind: Kind, ref?: string, ctx: MarkerCtx = {}): string {
 
 const firstLine = (body: string) => body.split('\n')[0];
 /** Does this comment body open with a marker of this kind (and ref)? */
-export const isMarked = (body: string, kind: Kind, ref?: string, ctx: MarkerCtx = {}) => firstLine(body).includes(matches(kind, ref, ctx));
+export const isMarked = (body: string, kind: Kind, ref?: string, ctx: MarkerCtx = {}) => firstLine(body).startsWith(matches(kind, ref, ctx));
 
 /** Does this comment open with any factory marker (the registry's kinds)? A person's comment never does. */
 export const isFactoryComment = (body: string, ctx: MarkerCtx = {}) => KINDS.some((k) => isMarked(body, k, undefined, ctx));
+
+/** A plain comment (no `--kind`) whose first line opens with a factory marker is refused: only the kind's own path may write one. */
+export function refusePlainMarker(body: string, ctx: MarkerCtx = {}): string {
+  const k = KINDS.find((x) => isMarked(body.trimStart(), x, undefined, ctx));
+  if (k) throw new UsageError(`a plain comment cannot open with the '${k}' marker: post it with --kind ${k}${VERB_ONLY[k] ? ` (only ${VERB_ONLY[k]} writes it)` : ''}, or change the first line`);
+  return body;
+}
 
 /** The body with its marker first. A body that already opens with the exact marker is not stamped twice. */
 export function stampBody(body: string, kind: Kind, ref?: string, ctx: MarkerCtx = {}): string {

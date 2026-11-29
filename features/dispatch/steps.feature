@@ -55,3 +55,26 @@ Feature: Dispatch takes step ids and finds the step's overrides
     Scenario: Any other step with neither is a usage error
       When dispatch runs "build/build"
       Then the exit code is 2
+
+  Rule: Every step that is not CLI glue is dispatched at its own tier, and the output states the model
+
+    Scenario Outline: The steps the router once ran itself start as subagents of their tier
+      Given the binding sets "models.fast" to "m-fast"
+      And the binding sets "models.balanced" to "m-balanced"
+      When dispatch runs "<id> --ticket 1"
+      Then the result "tier" is "<tier>"
+      And the result "model" is "<model>"
+
+      Examples:
+        | id            | tier     | model      |
+        | build/open-pr | fast     | m-fast     |
+        | review/ready  | fast     | m-fast     |
+        | merge/land    | fast     | m-fast     |
+        | escalate      | fast     | m-fast     |
+        | review/review | balanced | m-balanced |
+
+    Scenario: executors.<skill>/<step>.model overrides the tier's model for that step alone
+      Given the binding sets "models.fast" to "m-fast"
+      And the executor "merge/land" is '{"model":{"id":"custom"}}'
+      When dispatch runs "merge/land --ticket 1"
+      Then the result "model" is "custom"

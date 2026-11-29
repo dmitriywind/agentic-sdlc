@@ -154,6 +154,22 @@ Feature: Push guard
         | agentic-sdlc:sdlc-fast | npm test                                             |
         | main                   | git commit -m \"wip # push\" && git push origin feat |
 
+  Rule: No agent writes the approve comment
+    The owner's approval of a head is an `approve` comment the board page posts as the owner.
+
+    Scenario Outline: A comment of the kind approve is blocked however it is made; other kinds pass
+      When the agent <call>
+      Then the command is <verdict>
+
+      Examples:
+        | call                                                                                           | verdict |
+        | runs "agentic-sdlc forge comment 7 --body-file b.md --kind approve --ref abc1234"              | blocked |
+        | runs "agentic-sdlc board comment 7 --kind=approve --ref abc1234 --body-file b.md"              | blocked |
+        | runs "agentic-sdlc forge comment 7 --body-file b.md --kind note"                               | allowed |
+        | runs "gh pr comment 7 --body '<!-- approve abc1234 -->'"                                       | blocked |
+        | calls the MCP tool "mcp__agentic-sdlc__forge_comment" with '{"n":"7","kind":"approve","ref":"abc1234"}' | blocked |
+        | calls the MCP tool "mcp__agentic-sdlc__forge_comment" with '{"n":"7","kind":"note"}'           | allowed |
+
   Rule: The guard fails closed, except on input that is not a tool call
 
     Scenario: Input that is not JSON is let through, and a hook that cannot run blocks the tool call

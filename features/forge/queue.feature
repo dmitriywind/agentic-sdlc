@@ -3,8 +3,8 @@
 Feature: forge queue gives every open CR its one next action
   `forge queue` owns the CR decisions the skills only obey. For each open CR it names the one action the process must
   take: escalate, rework, review, sync, land or wait. The first rule that matches wins, in that order. Only comments
-  by the binding's bots and owners count; a stranger's verdict or note is ignored. The approval label is not weighed
-  by the action (`forge land` blocks on it); it only releases a held ticket, and only while it is fresh.
+  by the binding's bots and owners count; a stranger's verdict or note is ignored. The approval is not weighed
+  by the action (`forge land` blocks on it); it only releases a held ticket: a product owner's `approve` comment for the current head.
 
   Rule: escalate when rework has reached its cap or a required check is stuck
 
@@ -111,20 +111,20 @@ Feature: forge queue gives every open CR its one next action
 
   Rule: A held ticket is released by a fresh approval alone
 
-    Scenario Outline: A held ticket whose CR waits only to land, with the approval label applied after the push, is released
+    Scenario Outline: A held ticket whose CR waits only to land, with the owner's approval of the head, is released
       Given the approval class of every CR is "product-full", owned by "po"
       And the ticket "12" is held
       And these CRs are open:
         | n | cr    | checks     | comments                 |
         | 5 | ready | ci=success | bot: pass for h1, 1m ago |
-      And the approval label was applied <ago> minutes ago on the CR "5"
+      And "po" approved the head "<head>" of the CR "5" 2 minutes ago
       When the queue is read
       Then the queue row of the CR "5" is held "true" and released "<released>"
 
       Examples:
-        | ago | released | why                                    |
-        | 2   | true     | the approval came after the head       |
-        | 10  | false    | a stale approval is absent             |
+        | head | released | why                                    |
+        | h1   | true     | the approval names the head            |
+        | h0   | false    | an approval of another head is absent  |
 
     Scenario: A held ticket is not released while its CR needs rework
       Given the approval class of every CR is "product-full", owned by "po"
@@ -132,7 +132,7 @@ Feature: forge queue gives every open CR its one next action
       And these CRs are open:
         | n | cr    | checks     | comments                 |
         | 5 | ready | ci=failure | bot: pass for h1, 1m ago |
-      And the approval label was applied 2 minutes ago on the CR "5"
+      And "po" approved the head "h1" of the CR "5" 2 minutes ago
       When the queue is read
       Then the queue row of the CR "5" is held "true" and released "false"
 
@@ -142,19 +142,19 @@ Feature: forge queue gives every open CR its one next action
       And these CRs are open:
         | n | cr    | checks     | comments                 |
         | 5 | ready | ci=success | bot: pass for h1, 1m ago |
-      And the approval label was applied 2 minutes ago on the CR "5"
+      And "po" approved the head "h1" of the CR "5" 2 minutes ago
       When the queue is read
       Then the queue row of the CR "5" is held "true" and released "false"
 
-  Rule: Only a product owner's label counts, never a bot's or a stranger's
+  Rule: Only a product owner's approval counts, never a bot's or a stranger's
 
-    Scenario Outline: A label from the wrong account does not release the hold
+    Scenario Outline: An approval from the wrong account does not release the hold
       Given the approval class of every CR is "product-full", owned by "po"
       And the ticket "12" is held
       And these CRs are open:
         | n | cr    | checks     | comments                 |
         | 5 | ready | ci=success | bot: pass for h1, 1m ago |
-      And the label "approved" was applied by "<actor>" 2 minutes ago on the CR "5"
+      And "<actor>" approved the head "h1" of the CR "5" 2 minutes ago
       When the queue is read
       Then the queue row of the CR "5" is held "true" and released "<released>"
 

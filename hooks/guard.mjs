@@ -4,6 +4,7 @@
 // - any Bash command that is not an agentic-sdlc CLI call, from the `sdlc-reviewer` agent;
 // - a write of forge.approval_label (default approved): `board label <id> add <it>` or `forge label <n> add <it>` (Bash or the MCP tool), and any gh,
 //   curl or wget command that names a label and it. The label is the owner's approval: no agent sets it.
+// - an `approve` comment: `board|forge comment --kind approve` (Bash or the MCP tool), and any gh, curl or wget command that writes the marker. The owner approves a head on the board page.
 // No dependencies: a plugin installed from git has no node_modules.
 // ponytail: a token scan, not a shell parser, and it fails closed on what it cannot resolve (a variable, a cd to a computed path).
 // The trunk ruleset is the real boundary; this hook is a second line of defence.
@@ -41,6 +42,11 @@ for (const c of [gitOut(dir, 'rev-parse', '--show-toplevel'), common && dirname(
 }
 const LABEL = `the approval label '${approvalLabel}' is the owner's approval (forge.approval_label): no agent writes it; ask the owner (escalate).`;
 
+const APPROVE = 'the \'approve\' comment is the owner\'s approval of a head (posted by the board page as the owner): no agent writes it; ask the owner (escalate).';
+if (/(board|forge)_comment$/.test(input.tool_name ?? '')) {
+  if (String(input.tool_input?.kind ?? '').trim().toLowerCase() === 'approve') block(APPROVE);
+  process.exit(0);
+}
 if (/(board|forge)_label$/.test(input.tool_name ?? '')) {
   // GitHub matches label names case-insensitively.
   if (String(input.tool_input?.op ?? '') !== 'remove' && String(input.tool_input?.label ?? '').trim().toLowerCase() === approvalLabel.toLowerCase()) block(LABEL);
@@ -102,6 +108,7 @@ if (reviewer && /[<>$`]/.test(scanned)) block(REVIEWER);
 const LABEL_WORD = new RegExp(`(^|[^\\w-])${approvalLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\w-]|$)`, 'i');
 const WRITER = /(^|[/\\])(gh|curl|wget)(\.exe)?$/;
 if (/label/i.test(command) && LABEL_WORD.test(command) && scan(command).some((s) => s.t.some((x) => WRITER.test(x.s)))) block(LABEL);
+if (/<!--\s*approve\b/i.test(command) && scan(command).some((s) => s.t.some((x) => WRITER.test(x.s)))) block(APPROVE);
 for (const seg of scan(scanned)) {
   const tt = seg.t, t = tt.map((x) => x.s);
   let ci = 0;
@@ -122,6 +129,12 @@ for (const seg of scan(scanned)) {
   const cli = t.findIndex((x) => CLI.test(x));
   if (cli >= 0) {
     const rest = tt.slice(cli + 1).filter((x, i, a) => !(x.s === '--root' || x.s.startsWith('--root=') || a[i - 1]?.s === '--root'));
+    if ((rest[0]?.s === 'board' || rest[0]?.s === 'forge') && rest[1]?.s === 'comment') {
+      const tail = rest.slice(2);
+      // --kind approve, --kind=approve, or a kind built from a variable or a substitution: fails closed.
+      const kinds = tail.flatMap((x, k) => (x.s === '--kind' ? [tail[k + 1]] : x.s.startsWith('--kind=') ? [{ s: x.s.slice(7), dyn: x.dyn }] : []));
+      if (kinds.some((x) => !x || x.dyn || x.s.toLowerCase() === 'approve')) block(APPROVE);
+    }
     if ((rest[0]?.s === 'board' || rest[0]?.s === 'forge') && (rest[1]?.s === 'label' || seg.subst || rest[1]?.dyn)) {
       const tail = rest.slice(2);
       if (seg.subst || tail.some((x) => x.dyn) || (!tail.some((x) => x.s === 'remove') && tail.some((x) => LABEL_WORD.test(x.s)))) block(LABEL);
