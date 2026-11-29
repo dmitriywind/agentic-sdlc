@@ -1,11 +1,10 @@
 ---
 name: learn
-description: Use when ledger summary shows learning.judge or learning.due, or when the Factory owner asks for a factory change proposal.
+description: Use when ledger summary shows learning.due, or when the owner asks what the factory could do better.
 disable-model-invocation: true
 metadata:
   steps:
-    judge: { tier: fast }
-    improve: { tier: deep }
+    propose: { tier: deep }
 ---
 
 # Learn
@@ -15,15 +14,12 @@ Every step follows the [contract](../sdlc/references/contract.md). Nothing here 
 
 | Step | Runs on | Tier | Ends with |
 |---|---|---|---|
-| [`judge`](steps/judge.md) | one finished run without a score (`learning.judge`) | fast | one `scores` comment, posted by `ledger record` |
-| [`improve`](steps/improve.md) | `learning.due`, or a Factory owner's request | deep | one draft factory CR with its proof, or one heartbeat line saying why there is none |
+| [`propose`](steps/propose.md) | `learning.due`, or the owner's request | deep | one issue labeled `idea` with its evidence, or one done line saying why there is none |
 
 Rules for every step:
 
-- Evidence is what `ledger` reads: heartbeats and scores by `owners.bots`, and owners' grades. A
-  run's own account of itself is a claim to check, never a fact; a trace shows what a run read and
-  tried, not what is true.
-- A human grade outranks the judge.
-- The loop never changes what grades it in the same CR as what it grades: a change to the judge
-  step, a scorer, the bench cases or suites, or the ledger is a CR of its own.
-- The loop changes the factory, never the product.
+- Evidence is what `ledger` reads: heartbeats and the runs in them. A run's own account of itself is
+  a claim to check, never a fact; a trace shows what a run read and tried, not what is true.
+- An idea changes the factory (a skill sentence, a binding value), never the product, and never
+  changes itself in the same ticket as what it grades.
+- The owner decides: `approved` builds the idea as a ticket, closing it drops it.

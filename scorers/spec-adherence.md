@@ -1,6 +1,6 @@
 ---
 name: spec-adherence
-applies_to: [build, plan/shape]
+applies_to: [build/build, plan/shape]
 scale: pass-fail
 ---
 

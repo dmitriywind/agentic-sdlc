@@ -1,6 +1,6 @@
 ---
 name: redundant-tests
-applies_to: [build]
+applies_to: [build/build]
 scale: pass-fail
 ---
 

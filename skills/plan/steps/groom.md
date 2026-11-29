@@ -21,12 +21,14 @@ Follow the [contract](../../sdlc/references/contract.md).
    a ticket. Done when every unheld Backlog item has a Priority, and a milestone where the board has
    milestones.
 5. **New work.** Turn a plan or a conversation into tickets, one each (`board create … --status
-   Backlog`), shaped by the project's ticket template, label `bug` or `feature`. For an item a human
-   moved out of Ideas, rewrite the body (the owner's words kept as a quote) with outcome, who it is
-   for, success metric, constraints and open questions. When the outcome or metric cannot be
-   derived from the item and `paths.importance_doc`, post one plain-words question to the Product
-   owner on the item and stop on it. Done when each item has outcome and metric, or one pending
-   question.
+   Backlog`, then `board set <id> kind <bug|feature>`), shaped by the project's ticket template.
+   An Idea the owner labeled `approved` (the one case a step touches an Idea): `board move <id>
+   Backlog --only-from Ideas`, `board label <id> remove <board.labels.idea>` and `board label <id>
+   remove <forge.approval_label>`, then rewrite the body (the owner's words kept as a quote) with
+   outcome, who it is for, success metric, constraints and open questions. When the outcome or
+   metric cannot be derived from the item and `paths.importance_doc`, post one plain-words question
+   to the Product owner on the item and stop on it. Done when each item has outcome and metric, or
+   one pending question.
 
 ## Rules
 
@@ -36,3 +38,7 @@ Follow the [contract](../../sdlc/references/contract.md).
 - A change shipped behind a flag gets a child removal ticket naming the flag and a due milestone.
 - Escalate when two items conflict or an item claims the first priority. Missing docs alone are no
   reason to escalate.
+
+## Next
+
+None: `plan/shape` and `build/build` start on the next hourly pass.

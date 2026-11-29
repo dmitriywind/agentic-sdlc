@@ -60,3 +60,7 @@ on the ticket is checked, not redone.
 - A hard-to-reverse choice is stated in the spec with its reason; a settled rule goes as one plain
   sentence into its owning doc.
 - Escalate when it cannot split without changing scope, or a criterion needs a product ruling.
+
+## Next
+
+None: `build/build` takes the top Ready ticket on the next hourly pass.

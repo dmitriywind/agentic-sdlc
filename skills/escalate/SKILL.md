@@ -46,10 +46,10 @@ working status; it is never a status and calls no other skill.
 ## Who gets it
 
 The person a CLI output names (`needsHuman.who` from `forge land`); else the first set role below;
-else the primary of `owners.product`, or of `owners.factory` for a factory change or an access gap.
+else the primary of `owners.product`, or of `owners.factory` for an access gap.
 
 - `owners.operator`: a deploy, incident or rollback; a Signal of a failed deploy.
-- `owners.security`: a Signal labelled security; a security finding of `review/review`.
+- `owners.security`: a Signal with `source: security`; a security finding of `review/review`.
 - `owners.compliance`: a release whose evidence has a gap.
 
 ## The ask
