@@ -1,8 +1,7 @@
 # GitHub and Claude: the details
 
 What the [guide](guide/1-what-it-is.md) leaves out and the [contract](../references/architecture.md)
-does not state as a rule: one-time settings, limits, and the trade-offs behind them. The design of the
-flow is [the ticket flow](ticket-flow.html).
+does not state as a rule: one-time settings, limits, and the trade-offs behind them.
 
 The GitHub adapter is tested by executable features against a fake process runner.
 
