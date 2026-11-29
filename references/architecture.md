@@ -35,7 +35,6 @@ hooks/                   hooks.json, guard.mjs (PreToolUse), session-start.mjs (
 skills/                  the phase skills, the router and setup (section 5)
   sdlc/                  the router; routes.yml (read by `next`, section 11.3); references/contract.md, statuses.md, board.md
   intake/ plan/ build/ review/ merge/ steward/ ship/ learn/ escalate/ setup/
-scorers/                 scorer rubrics, read from the package by `ledger`
 templates/
   binding.yml            every key init writes; unresolved values marked (section 4)
   board/index.html       the owner's board page `board page` fills
@@ -50,7 +49,7 @@ src/
   gates.ts               gate signal, gate evidence    steward.ts  steward <env> (section 3.4)
   comments.ts            the comment kinds (section 11.1)    skills.ts   the skill pack reader   pristine.ts line-ending-stable hash
   dispatch.ts            start a step                  next.ts     the router's work (section 11.3)
-  ledger.ts              heartbeats, scores, measures
+  ledger.ts              heartbeats, runs, summary
   mcp.ts                 the verbs as MCP tools
 scripts/                 guide.mjs (docs/guide.html), guide/ (the page shell and components), prune-features.mjs
 docs/                    the guide, the platform notes, and the ticket flow; never normative
@@ -75,7 +74,7 @@ binding names, never from a file in the repo.
 
 | Verb | Effect | Output |
 |---|---|---|
-| `list [--status <s>]… [--label <l>] [--search <text>] [--state all]` | Open items without `body`; `--state all` adds closed ones (Done, Cancelled) for `steward` and `ledger measures`; `--search` matches title and body words. Asking for the release label also lists the release issues, which are off the board | `Item[]` |
+| `list [--status <s>]… [--label <l>] [--search <text>] [--state all]` | Open items without `body`; `--state all` adds closed ones (Done, Cancelled) for `steward`; `--search` matches title and body words. Asking for the release label also lists the release issues, which are off the board | `Item[]` |
 | `get <id>` | One item with its fields and comment count | `Item` |
 | `create --title <t> --body-file <f> --status <s> [--label <l>]… [--parent <id>] [--milestone <m>]` | New ticket | `Item` |
 | `move <id> <status> [--only-from <s>]` | Set Status; with `--only-from`, refuse unless the item is still there. On github-issues a done status closes the issue (Cancelled: not planned, else completed) and an open status reopens a closed one | `Item` |
@@ -91,8 +90,6 @@ binding names, never from a file in the repo.
 | `holds` | Held tickets. A reply is a comment after the last ask by an owner role, never by an `owners.bots`-only account; an account in both counts when its comment has no factory marker | `[{ id, kind, askedAt, replied, reply? }]` |
 | `release <id>` | Remove `board.labels.human`; the Status stays | `Item` |
 | `bootstrap` | Idempotent: create exactly the six labels (below) and, while `heartbeat.ticket` is unset or unresolved, the ledger issue, found again by its title `agentic-sdlc heartbeat`. On github-issues, only on a repo that still has a `status:*` label (0.2), it also moves 0.2 labels (`status:*`, `size:*`, `priority:*`, `lane:*`, `shipped:*`, `release_version:*`, `env:*`, `signal:<stream>`) of every issue into the state line and removes them; `bug` and `feature` labels stay (they set the `kind` field and remain) | `{ labels: { created, existing }, migrated: [id], heartbeat: { id, created } | null }` |
-| `milestones` | The repo's milestones, open and closed. `github-issues` only (`GET milestones`) | `{ title, number, due?, open, closed, state }[]` (`due` is `YYYY-MM-DD`; `open` and `closed` count issues) |
-| `milestone-create <title> [--due <YYYY-MM-DD>]` / `milestone-delete <title>` | Create a milestone (an open one with that title is returned, not an error) or delete it (its issues are left with none). `github-issues` only; CLI only, not MCP tools | `{ title, number, due?, open, closed, state }` |
 | `page --out <dir> [--connector <name>]` | `github-issues` only. Writes the owner's board page `<dir>/index.html` (`templates/board/index.html` with the binding's repo, statuses, priorities, labels, environments and Shipped values) and `<dir>/board.json`. `board.json` holds the open tickets and the tickets Done in the last 14 days, each placed in one of nine stages (Intake, Plan, Build, Review, Checks, Merge, Staging, Release, Production) from the issue's state, its pull request's state and checks and its Shipped value, with the step it waits on and who acts; the newest 60 runs of the ledger; the open milestones; and the release candidate with what blocks it (section 3.4). The page reads and writes through the claude.ai connector `<name>` (default `GitHub`, the GitHub MCP server); without it the page is read-only. With it the owner changes the action labels, comments, files a Signal, cancels a ticket, sets a milestone and presses Release, which opens the release issue after the page reads the open P0 and deploy Signals again. Its Approve button on a PR adds `forge.approval_label` and posts the owner's `approve` comment (`<!-- approve <headSha> -->`) for the PR's current head. The page shows a PR as approved only for an `approve` comment by a product owner (`owners.product`) for the current head; otherwise the PR waits for "you" (the rule of `forge land`). Not an MCP tool | `{ page, data, title, capabilities }` |
 
 **The six labels.** `board bootstrap` creates these and no others; nothing else on an issue is a label.
@@ -141,13 +138,11 @@ Adapters:
 | `verdict <n> --pass\|--fail --body-file <f>` | Post the review report for the head: the `verdict` marker for the head, the body, and the one `Verdict:` line (`PASS` or `REMEDIATION REQUIRED`) | `{ verdict, comment }` |
 | `land <n> [--wait <minutes>]` | Squash-merge only when all hold on the current head: not a draft; every `forge.required_checks` entry green; a trusted `verdict` comment for this head that passes; and, when the lane needs the owner (section 11.4), an `approve` comment by a product owner for this head. The label alone blocks, with a `needsHuman` note "approve on the board page". Waits, bounded (default `cycle.land_wait_minutes`, 5 when unset), only for checks still running. It arms no auto-merge | `{ state: merged\|waiting\|blocked, blocking: [{ check, state }], needsHuman?: { class, who, note } }` |
 | `queue` | Every open CR with its one next action (below) | `[{ n, ticket?, class, action, reason, reworks, since?, held, release?: true }]` |
-| `comment <n> --body-file <f> [--kind <kind> [--ref <value>]]` | CR comment; the kinds `verdict`, `dispatch`, `scores` and `approve` are refused (section 11.1) | `{ id, url }` |
+| `comment <n> --body-file <f> [--kind <kind> [--ref <value>]]` | CR comment; the kinds `verdict`, `dispatch` and `approve` are refused (section 11.1) | `{ id, url }` |
 | `comments <n> [--last <k>] [--kind <kind>] [--marker <text>] [--author <a>]… [--trusted]` | As `board comments`; system notes dropped | `Comment[]` |
-| `approvals <n>` | The CR's reviews | `{ user, state, sha }[]` |
 | `release <version> --target <branch>` | Create a GitHub Release: the tag `vcs.tag_prefix` + version is made by GitHub on the target | `{ tag, url, id }` |
 | `deployments --env <name> [--limit <n>]` | The product's GitHub deployments of an environment, newest first, each with its latest status | `[{ id, sha, ref, state, createdAt, url }]` |
 | `runs [--ref <r>] [--failed] [--workflow <name>]` | The newest 30 CI runs; `--workflow` keeps those of one workflow | `Run[]` |
-| `run <id>` | One CI run; a missing one exits 1 | `Run` |
 | `whoami` | The login the forge acts as (`gh api user`; where refused, the repo owner with `loginFrom: repo-owner`), the repo and its default branch when readable | `{ login, loginFrom, repo?, defaultBranch? }` |
 
 `land` is the one merge. The product's own CI and ruleset are the other half: the trunk ruleset requires the
@@ -191,13 +186,8 @@ refuses draft PRs (private on GitHub Free) gets a ready PR with the `draft` labe
 |---|---|
 | `start <name>` → `{ workdir, ref }` | Refuse a name that does not fit `vcs.change_pattern`; fetch; reuse the line's worktree or branch, else a worktree and branch from the trunk tip |
 | `head` → `{ ref, sha }` | `HEAD` |
-| `changed [--since <rev>]` → `string[]` | Files changed against the merge base |
-| `base` → `{ sha }` | Merge base with the trunk |
 | `push` → `{ ref, sha }` | Push the current branch; refuse the trunk and a detached HEAD |
 | `cut <rev> <release>` | Push `<rev>` to `refs/heads/<release_prefix><release>` |
-| `tag <name> <rev>` | Annotated tag |
-| `tags [--prefix <p>]` → `{ name, sha }[]` | Newest first |
-| `drop <name>` | Remove the worktree and its branch |
 
 ### 3.4 Agent gates and the steward
 
@@ -252,7 +242,7 @@ Keys:
 - `product`: `environments` (at least two, ordered: the first staging-like, which the release rule uses, and the last production, where users get value), `evidence: [sbom | provenance |
   signature]`, `proofs`, optional `slo: { change_failure_rate_max (0..1), window_days (> 0) }`. Release lines
   are the only delivery.
-- optional `executors` (per-step model and caps, section 7) and `traces.uri` (must hold `{run_id}`); `models: { fast, balanced, deep }` (tier to model), the home of the model choice; `executors.<skill>/<step>.model` overrides it for one step.
+- optional `executors` (per-step model and caps, section 7); `models: { fast, balanced, deep }` (tier to model), the home of the model choice; `executors.<skill>/<step>.model` overrides it for one step.
 - `commands`: `install`, `fast_check`, `verify`; optional `setup`, `preview` (deploys a CR head for
   `build/verify`), `rollback`, `evidence_check` (with `{sha}`).
 - `paths`: `guiding_narrative`, `roadmap_doc`, `importance_doc`, `glossary`, `review_checklist`,
@@ -270,7 +260,7 @@ Keys:
 
 Removed keys warn on `validate` and `doctor` and are otherwise ignored: `board.env_labels`,
 `board.labels.bug`, `board.labels.feature`, `board.fields`, `board.options.field_ids`,
-`agent_command`, `learning.bench_*`, `learning.auto_merge_classes`, `forge.review_check_name`, `forge.verify_check_name`, `forge.planned_checks`, `forge.provenance`,
+`agent_command`, `traces`, `learning.bench_*`, `learning.auto_merge_classes`, `forge.review_check_name`, `forge.verify_check_name`, `forge.planned_checks`, `forge.provenance`,
 `forge.deploy_workflows`, `vcs.factory_change_pattern`, `paths.factory`, `commands.proofs_on_base`,
 `product.delivery`.
 
@@ -279,7 +269,7 @@ Removed keys warn on `validate` and `doctor` and are otherwise ignored: `board.e
 Eleven skills: nine phase skills (`intake`, `plan`, `build`, `review`, `merge`, `steward`, `ship`, `learn`,
 `escalate`); `sdlc`, the router; and `setup`, which no route dispatches: it writes the binding, creates the tasks
 and answers from `status`. A step is the unit that runs, named `<skill>/<step>`; a one-step skill is named by
-the skill. `dispatch`, the ledger, a scorer's `applies_to`, the `executors` keys and the `Agent-Skill`
+the skill. `dispatch`, the ledger, the `executors` keys and the `Agent-Skill`
 trailer all name a run this way.
 
 | Step | Tier | Does |
@@ -333,35 +323,16 @@ Off unless `learning.enabled`.
 
 1. **Ledger.** Every run is a row in a heartbeat's `runs` (section 11.2). `ledger runs [--since <days>]
    [--skill <s>]` lists them; `ledger summary [--since <days>]` adds `learning: { due, cyclesSince }` (false
-   unless enabled), so no skill keeps a counter. `ledger stale --max-hours <h>` exits 1 when the newest
-   heartbeat is older. `ledger hash <skill-dir>` prints a skill's content hash.
-2. **Scorers.** `scorers/<name>.md` in the package: frontmatter `name`, `applies_to` (steps or `*`), `scale`
-   (`pass-fail` or `0-4`), the rubric as body. Shipped: `done-conditions` (the 0–4 `score`),
-   `redundant-tests`, `scope-creep`, `spec-adherence`, `over-engineering`, `spec-quality` (`plan/shape`),
-   `triage-accuracy` (`intake/triage`). A value may be `unscorable` with a `reason`: counted per scorer and
-   left out of medians, failure rates, clusters and `min_evidence_runs`. While a hard fact caps the run,
-   `ledger record` refuses `unscorable` for `done-conditions` and a human grade's is ignored. `ledger plan
-   --run <id>` prints the scorers, the evidence refs and the hard-fact cap (failed, timed-out or capped
-   outcome, red check, send-back, bounce, reopen, escape). `ledger record --run <id> --file
-   <scores.json>` validates names and scales, applies the cap and posts one `scores` comment. A comment
-   `agentic-sdlc:grade <run-id> <scorer> <value>` by `owners.product` or `owners.factory` wins. No step grades
-   a run on its own: there is no judge step and `dispatch` takes no model for one.
-3. **Propose.** When `learning.due`, `learn/propose` (hourly, in the `sdlc-cycle` task) reads the ledger and
+   unless enabled), so no skill keeps a counter. `status` shows the age of the newest heartbeat.
+2. **Propose.** When `learning.due`, `learn/propose` (hourly, in the `sdlc-cycle` task) reads the ledger and
    opens one `idea` issue (Status Ideas, label `board.labels.idea`) for the worst failure cluster (at least
    `min_evidence_runs` runs over two tickets): the target with its count and run ids, the cause, the exact
    change and the measure. While an idea is open it proposes nothing; a closed idea is a target the owner
    declined. The owner labels the idea `approved`: `plan/groom` turns it into a ticket and the change is built
    like any other. A change to a skill lives in the plugin, so that ticket asks the owner to take it to the
    plugin's maintainers.
-4. **Measures.** `ledger summary` reports runs, median score, failure rate and minutes by skill, model
-   and scorer, the failure clusters, and tokens and minutes per ticket (top 20, plus any over
-   budget). `ledger measures [--days <n>]` (default 30) computes from the board and forge:
-   `deployFrequency`, `leadTimeHours`, `changeFailureRate` (P0 bugs and Signals opened in the window plus
-   `source: deploy` Signals, over changes shipped), `timeToRestoreHours`, `reworkRate` (merged CRs with a
-   trusted `REMEDIATION REQUIRED` verdict). Each carries its counts; one the data cannot give is `null`
-   with a `why`. With `product.slo` it adds `errorBudget: { max, windowDays, actual, exhausted }`
-   (`exhausted` also when the window has failures and nothing shipped); `next` then reports `budget:
-   exhausted`.
+3. **Measures.** `ledger summary` reports runs, failure rate and minutes by skill and model, the failure
+   clusters, and tokens and minutes per ticket (top 20, plus any over budget).
 
 ## 7. Dispatch: starting a step
 
@@ -414,7 +385,7 @@ release. A criterion names its proof kind: `build/verify` runs `commands.verify`
   intake: an issue the product's monitoring or the owner opens with the label (it lists as Signals with no
   state line), `gate signal`, a failed deployment (`steward`), `build/feedback` for a cause outside the
   ticket, or the board page's Signal form. `intake/triage` decides each one.
-- **Data ownership.** The board, the repo and `traces.uri` hold every fact, score and trace. Nothing
+- **Data ownership.** The board and the repo hold every fact. Nothing
   leaves the project's systems except calls to the model providers the binding names.
 
 ## 10. Runtimes, install and trust
@@ -486,17 +457,15 @@ high); `sdlc-reviewer` (sonnet, medium, `maxTurns` 60) has no Edit or Write, and
 `agentic-sdlc` in Bash, so `review/review` never runs CR code. A project's `.claude/agents/sdlc-<tier>.md` wins
 when present. The runs use the subscription; no path uses a metered API key.
 
-**MCP server.** The tools are the board verbs but `bootstrap`, `page`, `milestones`, `milestone-create` and
-`milestone-delete`; the forge verbs but `close`, `whoami`; the VCS verbs but `tag`;
-`dispatch`; `steward`; and `ledger runs|summary|plan|record|hash|stale`. It serves both protocol eras: the
+**MCP server.** The tools are the board verbs but `bootstrap` and `page`; the forge verbs but `whoami`; the VCS verbs;
+`dispatch`; `steward`; and `ledger runs|summary`. It serves both protocol eras: the
 `initialize` handshake (2025-11-25 down to 2024-11-05) and, for a request whose `_meta` carries the protocol
 version and client capabilities, revision 2026-07-28 with no handshake. `tools/call` checks arguments against
 each tool's schema.
 
 **Claude cloud session.** The proxy refuses GraphQL and every route outside `repos/{owner}/{repo}/…`, so the
 board and forge use REST there (section 3). A task is not told what woke it. A stopped task writes no heartbeat:
-`status` shows its age, the board page shows the last run of each task, and `ledger stale --max-hours <h>` exits 1
-when the newest heartbeat is older.
+`status` shows the age of the newest heartbeat, and the board page shows the last run of each task.
 
 **Environment variables.** `CLAUDE_CODE_REMOTE=true` (cloud routes, the proxy token), `AGENTIC_SDLC_PACKAGE` (the
 package root; tests set it).
@@ -521,7 +490,7 @@ The guard hook also refuses a `git push` to the trunk.
 
 `comment --kind <kind> [--ref <value>]` stamps the kind's marker as the first line; `comments --kind`
 filters by it. Each format is defined once, in `src/comments.ts`; the `spec` marker is `spec_marker`. A kind
-only one writer produces (`verdict`, `dispatch`, `scores`, and `approve`, which only the owner posts through the board page) is refused by `comment --kind`.
+only one writer produces (`verdict`, `dispatch` and `approve`, which only the owner posts through the board page) is refused by `comment --kind`.
 
 | Kind | Written by | Where | `--ref` |
 |---|---|---|---|
@@ -532,7 +501,6 @@ only one writer produces (`verdict`, `dispatch`, `scores`, and `approve`, which 
 | `manual-check` | `review/review` | ticket | the head |
 | `ask` | `board hold`; `escalate` for a CR with no ticket (CR and ledger issue); the router past `cycle.failure_limit` | ticket, CR, ledger issue | the trigger |
 | `heartbeat` | `ledger heartbeat` (`kind: cycle`, or `kind: event` with `--scope`) | ledger issue | none |
-| `scores` | `ledger record` only | ledger issue | none |
 | `dispatch` | `dispatch` only | the subject's ticket, else the ledger issue | the key |
 | `done` | every run, last | the run's ticket; ledger issue for a CR with no ticket | the key |
 | `approve` | the owner, on the board page (never an agent) | CR | the head the owner approved |
@@ -540,34 +508,32 @@ only one writer produces (`verdict`, `dispatch`, `scores`, and `approve`, which 
 ### 11.2 Heartbeat
 
 One `heartbeat` comment on `heartbeat.ticket` per cycle, and one `kind: event` record per event pass (`issues`, `prs`, `releases`); it is also the run ledger. The body is the
-marker line, then the JSON, bare or in a `json` fence. `ledger` reads only heartbeats by `owners.bots`
-and joins `scores` comments and grades to the rows.
+marker line, then the JSON, bare or in a `json` fence. `ledger` reads only heartbeats by `owners.bots`.
 
 ```json
 {
   "kind": "cycle",
   "at": "ISO-8601 UTC end time",
   "factory": "the sha of `vcs head` for the trunk the skills were read from",
-  "runs": [{ "id": "", "skill": "build", "skillHash": "", "ticket": "", "cr": "", "tier": "", "model": "", "ref": "", "tokens": 0, "minutes": 0, "outcome": "done", "error": "", "trace": "" }],
+  "runs": [{ "id": "", "skill": "build", "skillHash": "", "ticket": "", "cr": "", "tier": "", "model": "", "ref": "", "tokens": 0, "minutes": 0, "outcome": "done", "error": "" }],
   "errors": [{ "step": "", "id": "", "msg": "" }]
 }
 ```
 
 Required: `at`, `factory` (a hex sha, or `board comment --kind heartbeat` refuses it), `runs`, `errors`.
 Optional: `kind` (`cycle` default, `learn`, `event`; only `cycle` counts cycles, ends a claim or feeds the repeat guard), `scope` (`event` only), `did`, `learning`
-(`lastProposal`; copied forward only when enabled), `measures`, `budget` (`exhausted`). A field
+(`lastProposal`; copied forward only when enabled), `budget` (`exhausted`). A field
 the runner could not read is left out and named in `errors`.
 
 | Run key | Value |
 |---|---|
 | `id` | The `run` `dispatch` printed, else `<at>-<skill>-<ticket>`, or `dispatch`'s `ref` |
-| `skill`, `skillHash` | `<skill>/<step>`, and `ledger hash` at the run's start |
+| `skill`, `skillHash` | `<skill>/<step>`, and the content hash of the skill folder at the run's start |
 | `ticket`, `cr` | The subject; empty when none |
 | `tier`, `model`, `ref` | The step's tier and mapped model, and `dispatch`'s `ref` |
 | `tokens`, `minutes` | What the run reported, never guessed |
 | `outcome` | `done`, `sent_back`, `failed`, `escalated`, `timeout` or `capped`; all but `done` are failures |
 | `error` | The first line of the cause; the ledger clusters on it |
-| `trace` | The run id in `traces.uri`, when stored |
 
 `ledger heartbeat [--file <report.json>] [--next <next.json>] [--key <key>]` writes it: `report.json` is
 `{ runs, errors, did }`, `next.json` the output of `next` (its `errors` first, its `budget` copied). It

@@ -164,8 +164,8 @@ VIZ.cycle = function cycle(el) {
     + '<div class="cy-order"><h4 id="cy-order-h">Route: the order</h4><ol id="cy-order" aria-labelledby="cy-order-h">' + ORDER.map((t) => '<li>' + t + '</li>').join('') + '</ol></div></div>'
     + '<div id="cy-hb" aria-live="polite"></div>'
     + '<div class="cy-cmds"><p>Read the heartbeats back as the run ledger:</p>'
-    + ['agentic-sdlc ledger summary', 'agentic-sdlc ledger stale --max-hours 3'].map((c) => '<div class="codeblock"><pre><code>' + esc(c) + '</code></pre><button class="btn copy" type="button">Copy</button></div>').join('')
-    + '<p><code>ledger stale</code> is the silence check: it fails when no heartbeat arrived in the last 3 hours.</p></div>';
+    + ['agentic-sdlc status', 'agentic-sdlc ledger summary'].map((c) => '<div class="codeblock"><pre><code>' + esc(c) + '</code></pre><button class="btn copy" type="button">Copy</button></div>').join('')
+    + '<p><code>status</code> shows the age of the last heartbeat: a stopped task is silent, so watch it.</p></div>';
 
   const board = $('#cy-board', el), now = $('#cy-now', el), hb = $('#cy-hb', el), playBtn = $('#cy-play', el);
   let sc = 'normal', steps = plan(sc), i = 0, timer = null;

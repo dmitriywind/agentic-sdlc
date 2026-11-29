@@ -6,7 +6,6 @@ A portable software factory: a Claude Code plugin and a CLI, shipped from Git (n
 ## Layout
 
 - `skills/` the skill pack (plugin layout: `skills/<name>/SKILL.md`). Nothing is copied into a product: the plugin on the owner's claude.ai account carries it.
-- `scorers/` scorer definitions, read from the package by the ledger.
 - `src/` the CLI (`agentic-sdlc`): board, forge and VCS ports, the two agent gates and the steward, `next`, dispatch, ledger, MCP server, init/uninstall/validate/doctor.
 - `templates/` `binding.yml` (the one file `init` writes into a product), `board/index.html` (the board page), `runner/` (the four task prompts and the cloud environment's setup script).
 - `.claude-plugin/` the plugin and marketplace manifests; `agents/` the plugin's subagents; `hooks/` the guard and session-start hooks and the MCP launcher; `bin/` the plugin's CLI shim.
