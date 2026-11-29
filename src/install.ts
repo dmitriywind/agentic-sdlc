@@ -401,16 +401,21 @@ async function init(root: string, argv: string[], log: string[]) {
 
   const gates = join(pkg, 'templates', 'gates');
   const dir = need(pkg, `templates/gates/${forge}`);
+  // Continuous delivery has no release line: no release workflow, no release ruleset.
   const bound = parse(readFileSync(bindingFile, 'utf8'));
+  const continuous = bound?.product?.delivery === 'continuous';
   const real = (v: unknown, d: string) => (typeof v === 'string' && v && !v.startsWith(UNRESOLVED) ? v : d); // a placeholder writes the default
   inst.bound = {
-    trunk: real(bound?.vcs?.trunk, DEFAULTS.trunk),
-    install: real(bound?.commands?.install, DEFAULTS.install), verify: real(bound?.commands?.verify, DEFAULTS.verify),
+    trunk: real(bound?.vcs?.trunk, DEFAULTS.trunk), releasePrefix: real(bound?.vcs?.release_prefix, DEFAULTS.releasePrefix),
+    delivery: real(bound?.product?.delivery, DEFAULTS.delivery), install: real(bound?.commands?.install, DEFAULTS.install), verify: real(bound?.commands?.verify, DEFAULTS.verify),
     ci: real(bound?.forge?.ci_workflow, DEFAULTS.ci), deployFirst: real(bound?.forge?.deploy_workflows?.[0], DEFAULTS.deployFirst), deployLast: real(bound?.forge?.deploy_workflows?.at?.(-1), DEFAULTS.deployLast),
   };
   {
     const tdir = `templates/gates/${forge}`;
-    for (const n of readdirSync(dir).filter((n) => n.endsWith('.yml'))) inst.copy(`${tdir}/${n}`, join('.github', 'workflows', n));
+    for (const n of readdirSync(dir).filter((n) => n.endsWith('.yml'))) {
+      if (continuous && n === 'agentic-sdlc-release.yml') inst.skip(join('.github', 'workflows', n));
+      else inst.copy(`${tdir}/${n}`, join('.github', 'workflows', n));
+    }
     if (existsSync(join(dir, 'ISSUE_TEMPLATE', 'signal.yml'))) inst.copy(`${tdir}/ISSUE_TEMPLATE/signal.yml`, '.github/ISSUE_TEMPLATE/signal.yml');
     if (existsSync(join(dir, 'pull_request_template.md'))) inst.copy(`${tdir}/pull_request_template.md`, '.github/pull_request_template.md');
     if (existsSync(join(dir, 'ruleset.trunk.json'))) {
@@ -419,6 +424,11 @@ async function init(root: string, argv: string[], log: string[]) {
       inst.put('.github/rulesets/trunk.json', text, `${tdir}/ruleset.trunk.json`); // hashed as written, patch included
       log.push('import .github/rulesets/trunk.json in the repo settings (Rules > Rulesets) to protect the trunk');
       log.push('the ruleset needs no approving review and pins every required check to GitHub Actions (integration_id 15368); a Full-lane CR waits on human-approval until a collaborator approves its head or you apply forge.approval_label to it');
+    }
+    if (continuous && existsSync(join(dir, 'ruleset.release.json'))) inst.skip('.github/rulesets/release.json');
+    if (!continuous && existsSync(join(dir, 'ruleset.release.json'))) {
+      inst.copy(`${tdir}/ruleset.release.json`, '.github/rulesets/release.json');
+      log.push('import .github/rulesets/release.json (Rules > Rulesets) and add the release bot (app or role) as a bypass actor; set its include to your vcs.release_prefix');
     }
   }
   if (existsSync(join(gates, 'hooks', 'pre-push'))) {
@@ -553,7 +563,7 @@ export function issueFields(b: any, ctx: { exec: (c: string, a: string[], o?: an
   return [`fail board field_ids: ${bad.join('; ')}; by name the org has field_ids: { ${Object.entries(want).map(([k, v]) => `${k}: ${v}`).join(', ')} }`];
 }
 
-/** The stock delivery workflow's push branches must name this project's trunk. */
+/** The stock delivery workflow's push branches must name this project's trunk and release lines. */
 export function deliveryWorkflow(b: any, root: string): string | undefined {
   const f = join(root, '.github', 'workflows', 'agentic-sdlc-delivery.yml');
   if (!existsSync(f)) return undefined;
@@ -561,7 +571,9 @@ export function deliveryWorkflow(b: any, root: string): string | undefined {
   const br: string[] = wf?.on?.push?.branches ?? [];
   if (!br.includes(b.vcs.trunk))
     return `fail delivery workflow: push branches ${br.join(', ')} do not name trunk ${b.vcs.trunk}; edit its 'set:' lines`;
-  const want: [string, string, string][] = [['TRUNK', 'vcs.trunk', b.vcs.trunk]];
+  const delivery = b.product?.delivery ?? 'release-line';
+  const want: [string, string, string][] = [['TRUNK', 'vcs.trunk', b.vcs.trunk], ['DELIVERY', 'product.delivery', delivery]];
+  if (delivery === 'release-line') want.push(['RELEASE_PREFIX', 'vcs.release_prefix', b.vcs.release_prefix]);
   for (const [k, key, v] of want)
     if (wf?.env?.[k] !== v) return `fail delivery workflow: env.${k} is '${wf?.env?.[k] ?? ''}', not ${key} '${v}'; edit its 'set:' lines`;
   return `ok   delivery workflow: names trunk ${b.vcs.trunk}`;

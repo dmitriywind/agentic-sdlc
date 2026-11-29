@@ -86,13 +86,14 @@ VIZ.cycle = function cycle(el) {
 
   const PHASES = [['Claim', 'one cycle at a time'], ['Read state', 'board, holds, queue, heartbeats'], ['Triage Signals', 'each Signal, in order'],
     ['Route', 'each ticket to its step; a finished step starts the next'], ['Review', 'every CR the queue lists for review'], ['Heartbeat', 'one comment, always']];
-  const ORDER = ['Change requests a person opened',
+  const ORDER = ['Release requests, and P0 fixes ready to release', 'Change requests a person opened',
     'In review: each change request\'s queue action (rework, land, sync), except review', 'Tickets In progress',
     'Ready from the top, at most <code>cycle.max_implementations</code> new', 'Backlog: grooming for no Priority, then shaping while fewer than <code>cycle.min_ready</code> are Ready'];
   const COLS = ['Signals', 'Backlog', 'Ready', 'In progress', 'In review', 'Done'];
-  const TIER = { 'plan/triage': 'fast', build: 'balanced', 'plan/groom': 'balanced', 'plan/shape': 'deep', 'review/review': 'balanced' };
+  const TIER = { 'plan/triage': 'fast', ship: 'balanced', build: 'balanced', 'plan/groom': 'balanced', 'plan/shape': 'deep', 'review/review': 'balanced' };
   const BOARD = [
     ['24', 'Signals', 'User report: upload hangs', ['signal:bug']],
+    ['20', 'Backlog', 'Release request: v1.4', ['release']],
     ['21', 'Backlog', 'Plan: offline mode', ['no Priority']],
     ['22', 'Backlog', 'Idea: team spaces', ['no Priority']],
     ['23', 'Backlog', 'Export to CSV', ['Priority: Default']],
@@ -104,7 +105,7 @@ VIZ.cycle = function cycle(el) {
     ['12', 'In review', 'Password reset email', ['CR #27: review failed']],
     ['10', 'In review', 'Cache the home page', ['CR #26: review passed']],
     ['11', 'In review', 'Rate limit the API', ['draft CR #29: new head']],
-    ['14', 'Done', 'Fix: sign-in fails on Safari', ['P0', 'On production']],
+    ['14', 'Done', 'Fix: sign-in fails on Safari', ['P0', 'On staging']],
   ];
   const IDLE_BOARD = [
     ['7', 'Backlog', 'Let users export their data', ['needs-human', 'no reply']],
@@ -115,7 +116,7 @@ VIZ.cycle = function cycle(el) {
   const SCEN = [['normal', 'A normal hour'], ['running', 'Another cycle is running'], ['idle', 'Nothing to do'], ['budget', 'Time budget runs out'], ['fail', 'A step fails']];
   const SHA = '4f9c2e1a7d3b5c8e0f6a9b2d4c7e1f3a5b8d0c2e';
 
-  // A scenario is a list of steps. A step: ph (phase index), rank (route order, 1..5), min (minute), say, picks [{ id, skill, to, wait, cmd, fail }].
+  // A scenario is a list of steps. A step: ph (phase index), rank (route order, 1..6), min (minute), say, picks [{ id, skill, to, wait, cmd, fail }].
   // A pick with cmd is a CLI verb the navigator runs itself: no run row.
   function plan(sc) {
     const S = [];
@@ -131,11 +132,12 @@ VIZ.cycle = function cycle(el) {
     }
     S.push({ ph: 1, min: 1, say: 'It reads the board, <code>board holds</code>, <code>forge queue</code>, the last heartbeats and <code>ledger summary</code> once, and releases every hold an owner has replied to. Every decision below comes from this one read.' });
     S.push({ ph: 2, min: 2, say: 'Every Signal is triaged first. plan/triage finds #24 real and wanted, and moves it to Backlog.', picks: [{ id: '24', skill: 'plan/triage', to: 'plan/triage · to Backlog' }] });
-    S.push({ ph: 3, rank: 1, min: 3, say: 'Route, in order. First hand-offs: #18 has CR #31 that a person opened. build hands it to review; this does not count against the cap.', picks: [{ id: '18', skill: 'build', to: 'build · hand-off' }] });
-    S.push({ ph: 3, rank: 2, min: 4, say: 'Then In review, by each change request\'s queue action. CR #27 of #12 failed its review: <code>rework</code>, so build sends #12 back and fixes it. CR #26 of #10 passed: <code>land</code>, so <code>forge land</code> turns on auto-merge. CR #29 of #11 has a new head: <code>review</code>, which waits for phase 5.', picks: [{ id: '12', skill: 'build', to: 'build · rework' }, { id: '10', cmd: true, to: 'forge land · armed' }] });
-    S.push({ ph: 3, rank: 3, min: 4, say: 'Then every ticket In progress: #13 was claimed last cycle, so build goes on with it.', picks: [{ id: '13', skill: 'build', to: 'build' }] });
-    S.push({ ph: 3, rank: 4, min: 4, say: 'Then Ready from the top. <code>cycle.max_implementations</code> is 1: #15 is claimed, #16 and #17 wait for the next cycle.', picks: [{ id: '15', skill: 'build', to: 'build' }, { id: '16', wait: true, to: 'wait: cap' }, { id: '17', wait: true, to: 'wait: cap' }] });
-    S.push({ ph: 3, rank: 5, min: 5, say: 'Then Backlog: grooming for #21 and #22, which have no Priority. Only two tickets are still Ready, fewer than <code>cycle.min_ready</code> (3), so plan/shape takes #23.', picks: [{ id: '21', skill: 'plan/groom', to: 'plan/groom' }, { id: '22', skill: 'plan/groom', to: 'plan/groom' }, { id: '23', skill: 'plan/shape', to: 'plan/shape' }] });
+    S.push({ ph: 3, rank: 1, min: 3, say: 'Route, in order. First what is ready to release: the release request #20, and #14, a P0 fix that is Done and On staging.', picks: [{ id: '20', skill: 'ship', to: 'ship' }, { id: '14', skill: 'ship', to: 'ship · opens the request' }] });
+    S.push({ ph: 3, rank: 2, min: 3, say: 'Then hand-offs: #18 has CR #31 that a person opened. build hands it to review; this does not count against the cap.', picks: [{ id: '18', skill: 'build', to: 'build · hand-off' }] });
+    S.push({ ph: 3, rank: 3, min: 4, say: 'Then In review, by each change request\'s queue action. CR #27 of #12 failed its review: <code>rework</code>, so build sends #12 back and fixes it. CR #26 of #10 passed: <code>land</code>, so <code>forge land</code> turns on auto-merge. CR #29 of #11 has a new head: <code>review</code>, which waits for phase 5.', picks: [{ id: '12', skill: 'build', to: 'build · rework' }, { id: '10', cmd: true, to: 'forge land · armed' }] });
+    S.push({ ph: 3, rank: 4, min: 4, say: 'Then every ticket In progress: #13 was claimed last cycle, so build goes on with it.', picks: [{ id: '13', skill: 'build', to: 'build' }] });
+    S.push({ ph: 3, rank: 5, min: 4, say: 'Then Ready from the top. <code>cycle.max_implementations</code> is 1: #15 is claimed, #16 and #17 wait for the next cycle.', picks: [{ id: '15', skill: 'build', to: 'build' }, { id: '16', wait: true, to: 'wait: cap' }, { id: '17', wait: true, to: 'wait: cap' }] });
+    S.push({ ph: 3, rank: 6, min: 5, say: 'Then Backlog: grooming for #21 and #22, which have no Priority. Only two tickets are still Ready, fewer than <code>cycle.min_ready</code> (3), so plan/shape takes #23.', picks: [{ id: '21', skill: 'plan/groom', to: 'plan/groom' }, { id: '22', skill: 'plan/groom', to: 'plan/groom' }, { id: '23', skill: 'plan/shape', to: 'plan/shape' }] });
     if (sc === 'fail') {
       S.push({ ph: 4, min: 27, say: 'build on #12 fails: its tests do not pass. The failure goes into the heartbeat\'s errors and the cycle goes on; the other runs finish. <code>forge queue</code> again: draft CR #29 of #11 needs a review, so review/review takes it in a fresh context.', fail: '12', picks: [{ id: '11', skill: 'review/review', to: 'review/review' }] });
       S.push({ ph: 5, min: 39, say: 'It writes the heartbeat with one row per run and the failed step in <code>errors</code>. A step that fails in the last <code>cycle.failure_limit</code> heartbeats on the same trunk commit is held for a person.' });

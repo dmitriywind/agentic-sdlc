@@ -34,6 +34,7 @@ const REQUIRED = [
 ];
 const PROOFS = ['test', 'eval', 'visual', 'data-check', 'computer-use', 'manual'];
 export const HUMAN_APPROVAL = ['full-lane', 'always', 'never'];
+export const DELIVERY = ['release-line', 'continuous'];
 export const PROVENANCE = ['off', 'warn', 'require'];
 const EVIDENCE = ['sbom', 'provenance', 'signature'];
 const TIERS = ['fast', 'balanced', 'deep'];
@@ -100,13 +101,18 @@ export function validateBinding(b: Binding): string[] {
   for (const t of ['fast', 'balanced', 'deep']) if (x.models && !x.models[t]) p.push(`models.${t} missing`);
   if (x.vcs && !String(x.vcs.change_pattern ?? '').includes('<ticket>')) p.push('vcs.change_pattern must contain <ticket>');
   if (x.vcs) {
-    for (const [k, what] of [['trunk', 'name the trunk branch'], ['factory_change_pattern', 'be a branch pattern for factory changes']])
+    const lines = (x.product?.delivery ?? 'release-line') === 'release-line';
+    for (const [k, what] of [['trunk', 'name the trunk branch'], ...(lines ? [['release_prefix', 'name the release line prefix']] : []), ['factory_change_pattern', 'be a branch pattern for factory changes']])
       if (typeof x.vcs[k] !== 'string' || !x.vcs[k]) p.push(`vcs.${k} must ${what}`);
     if (typeof x.vcs.tag_prefix !== 'string') p.push('vcs.tag_prefix must be a string (empty for none)');
+    if (typeof x.vcs.release_prefix === 'string' && x.vcs.release_prefix && !x.vcs.release_prefix.endsWith('/')) p.push("vcs.release_prefix must end in '/'");
+    if (x.vcs.release_prefix === '') p.push('vcs.release_prefix must not be empty: it would match every branch (leave it out for continuous delivery)');
   }
   const pr = x.product;
   if (pr) {
     if (!Array.isArray(pr.environments) || !pr.environments.length) p.push('product.environments must be a non-empty list');
+    if (pr.delivery !== undefined && !DELIVERY.includes(pr.delivery)) p.push(`product.delivery '${pr.delivery}' is not one of ${DELIVERY.join('|')}`);
+    if (pr.delivery === 'release-line' && Array.isArray(pr.environments) && pr.environments.length < 2) p.push('product.delivery release-line needs two or more environments; use continuous');
     const ev = (pr.evidence ?? []).filter((k: string) => !EVIDENCE.includes(k));
     if (ev.length) p.push(`product.evidence has unknown kinds: ${ev.join(', ')} (known: ${EVIDENCE.join(', ')})`);
     if (pr.slo !== undefined) {
@@ -159,6 +165,7 @@ export function validateBinding(b: Binding): string[] {
   const lists: [string, unknown][] = [['board.done_statuses', x.board?.done_statuses], ['board.env_labels', x.board?.env_labels], ['board.signal_streams', x.board?.signal_streams], ['forge.required_checks', x.forge?.required_checks]];
   for (const [k, v] of lists) if (v !== undefined && !Array.isArray(v)) p.push(`${k} must be a list`);
   for (const k of ['human', 'bug', 'feature']) if (x.board?.labels !== undefined && typeof x.board.labels?.[k] !== 'string') p.push(`board.labels.${k} must be a label name`);
+  if (x.vcs?.version_scheme !== undefined && !['calver', 'semver'].includes(x.vcs.version_scheme)) p.push(`vcs.version_scheme '${x.vcs.version_scheme}' is not one of calver|semver`);
   if (x.learning?.judge_tier !== undefined && !TIERS.includes(x.learning.judge_tier)) p.push(`learning.judge_tier '${x.learning.judge_tier}' is not one of ${TIERS.join('|')}`);
   for (const c of x.learning?.auto_merge_classes ?? []) if (c !== 'tuning') p.push(`learning.auto_merge_classes '${c}': only tuning may merge without the factory owner`);
   return p;
@@ -184,7 +191,8 @@ export function bindingWarnings(b: Binding): string[] {
   return w;
 }
 
-/** Shipped field options derived from product.environments. */
-export function shippedOptions(envs: string[]): string[] {
-  return ['Not shipped', ...envs.map((e) => `On ${e}`)];
+/** Shipped field options derived from product.environments; In release only with release lines and two or more environments. */
+export function shippedOptions(envs: string[], delivery: string = 'release-line'): string[] {
+  const inRelease = delivery === 'release-line' && envs.length > 1;
+  return ['Not shipped', ...envs.slice(0, -1).map((e) => `On ${e}`), ...(inRelease ? ['In release'] : []), `On ${envs[envs.length - 1]}`];
 }

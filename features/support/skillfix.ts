@@ -17,6 +17,7 @@ export function packFiles(prefix = ''): Record<string, string> {
     [`${n('review')}/SKILL.md`]: fm(n('review'), '  steps:\n    review: { tier: balanced }\n    verify: { tier: balanced }\n'),
     [`${n('review')}/steps/review.md`]: 'review\n',
     [`${n('review')}/steps/verify.md`]: 'verify\n',
+    [`${n('ship')}/SKILL.md`]: fm(n('ship'), '  tier: balanced\n', 'disable-model-invocation: true\n'),
     [`${n('learn')}/SKILL.md`]: fm(n('learn'), '  steps:\n    judge: { tier: fast }\n    improve: { tier: deep }\n'),
     [`${n('learn')}/steps/judge.md`]: 'judge\n',
     [`${n('learn')}/steps/improve.md`]: 'improve\n',

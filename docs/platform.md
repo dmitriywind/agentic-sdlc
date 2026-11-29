@@ -24,6 +24,11 @@ account can approve it.
 comment. Keep them fresh with Dependabot's `github-actions` ecosystem; `doctor` warns on a `uses:`
 that is not a SHA.
 
+**Release lines** (`product.delivery: release-line` only). Create the Environment `agentic-release`
+with yourself as required reviewer and deployment branches limited to the trunk, and store
+`AGENTIC_RELEASE_TOKEN` there: the release bot, a bypass actor of `.github/rulesets/release.json`. A
+required reviewer on a private repo needs GitHub Enterprise, so below it the go-ahead is not enforced.
+
 **The implementer's token.** Give the implementer a fine-grained `AGENTIC_FORGE_TOKEN` with
 "Commit statuses: no access" and no admin or bypass right; `doctor` warns on a classic token with
 `repo` or `repo:status`. The shipped ruleset pins every required check to GitHub Actions, which posts them.

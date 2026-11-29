@@ -12,7 +12,7 @@ board: # optional: later_milestone, page (the URL of the published board page)
   options: {} # github-issues: { repo: owner/name, field_ids?: { status: <id>, ... } }
   statuses: [Ideas, Signals, Backlog, Ready, In progress, In review, Done, Cancelled]
   fields: { size: Size, priority: Priority, lane: Lane, shipped: Shipped, release_version: Release Version }
-  labels: { human: needs-human, bug: bug, feature: feature }
+  labels: { human: needs-human, bug: bug, feature: feature, release: release }
   env_labels: [env:staging, env:production]
   done_statuses: [Done, Cancelled]
   signal_streams: [alert, feedback, owner, security, ci, deploy, maintenance, factory] # label signal:<stream>
@@ -35,10 +35,13 @@ vcs:
   trunk: "unresolved: the default branch"
   change_pattern: "feature/<ticket>-<name>"
   factory_change_pattern: "sdlc/<name>"
+  release_prefix: release/
   tag_prefix: v
+  version_scheme: calver # calver | semver
 
 product: # optional: slo { change_failure_rate_max, window_days }
   environments: [staging, production] # ordered; the last is where users get value
+  delivery: continuous # continuous | release-line
   evidence: [] # sbom | provenance | signature
   proofs: [test, eval, visual, data-check, computer-use, manual]
 

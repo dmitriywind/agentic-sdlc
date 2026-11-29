@@ -33,6 +33,7 @@ const pack = (): Record<string, string> => ({
   'review/SKILL.md': fm('review', '  steps:\n    review: { tier: balanced }\n    verify: { tier: balanced }\n'),
   'review/steps/review.md': 'review\n',
   'review/steps/verify.md': 'verify\n',
+  'ship/SKILL.md': fm('ship', '  tier: balanced\n', 'disable-model-invocation: true\n'),
   'learn/SKILL.md': fm('learn', '  steps:\n    judge: { tier: fast }\n    improve: { tier: deep }\n'),
   'learn/steps/judge.md': 'judge\n',
   'learn/steps/improve.md': 'improve\n',
@@ -74,7 +75,7 @@ Given('the installed binding is complete and names an executor for no step', (w)
   w.write('.agents/binding.yml', stringify({
     version: 2, owners: { product: 'a', factory: 'b', bots: ['bot'] },
     board: { adapter: 'local', options: {}, statuses: ['Ideas', 'Signals', 'Backlog', 'Ready', 'In progress', 'In review', 'Done', 'Cancelled'] },
-    forge: { adapter: 'github' }, vcs: { adapter: 'git', change_pattern: 'ticket/<ticket>', trunk: 'main', factory_change_pattern: 'factory/<name>', tag_prefix: 'v' },
+    forge: { adapter: 'github' }, vcs: { adapter: 'git', change_pattern: 'ticket/<ticket>', trunk: 'main', release_prefix: 'release/', factory_change_pattern: 'factory/<name>', tag_prefix: 'v' },
     models: { fast: 'f', balanced: 'b', deep: 'd' }, commands: {}, paths: { factory: ['.agents/**'] }, sizes: ['S', 'M'], ready_size_limit: 'M', fast_lane_max_size: 'S',
     priorities: [], p0_setters: [], max_subissue_depth: 1, spec_marker: 'spec.md', stall_minutes: 60, parallel_agents: 1,
     cycle: {}, heartbeat: { ticket: '1' }, learning: {}, product: { environments: ['staging', 'production'], proofs: ['test'] },

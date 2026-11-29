@@ -198,6 +198,7 @@ Then('the ticket {string} is at {string}', (w, id: string, status: string) => as
 Then('the ticket {string} has the labels {string}', (w, id: string, labels: string) => assert.deepEqual(item(w, id).labels, list(labels)));
 Then('the ticket {string} has Shipped {string}', (w, id: string, v: string) => assert.equal(item(w, id).fields.shipped, v));
 Then('the ticket {string} has Release Version {string}', (w, id: string, v: string) => assert.equal(item(w, id).fields.release_version, v));
+Then('the ticket {string} has no Release Version', (w, id: string) => assert.equal(item(w, id).fields.release_version, undefined));
 Then('the release tags are {string}', (w, tags: string) => assert.deepEqual(w.gate.tags, tags === 'none' ? [] : list(tags)));
 Then('no Signal is opened', (w) => assert.deepEqual(w.gate.created, []));
 Then('one Signal is opened with the labels {string}', (w, labels: string) => {

@@ -149,6 +149,18 @@ export function github(ctx: AdapterContext): Forge {
       }
       return view(n);
     },
+    async cut(revision, version) {
+      const list = async () => JSON.parse(await gh(['run', 'list', '--workflow', 'agentic-sdlc-release.yml', '--event', 'workflow_dispatch', '-L', '5', '--json', 'databaseId,url']) || '[]') as { databaseId: number; url: string }[];
+      const before = Math.max(0, ...(await list()).map((r) => r.databaseId));
+      await gh(['workflow', 'run', 'agentic-sdlc-release.yml', '-f', `revision=${revision}`, '-f', `version=${version}`]);
+      // The new run appears a few seconds after the dispatch; run ids only grow, so no clock is compared.
+      for (let i = 0; i < 10; i++) {
+        const run = (await list()).filter((r) => r.databaseId > before).sort((a, b) => a.databaseId - b.databaseId)[0];
+        if (run) return { requested: true, run: String(run.databaseId), url: run.url };
+        if (i < 9) await new Promise((r) => setTimeout(r, 2_000));
+      }
+      return { requested: true };
+    },
     async comment(n, body) { n = num(n);
       const c = await post(`issues/${n}/comments`, { body });
       return { id: String(c.id), url: c.html_url };

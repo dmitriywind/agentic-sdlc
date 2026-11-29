@@ -27,6 +27,9 @@ the contract (`references/architecture.md`, sections 3.4 and 10) is the full sta
   binding and never check out or execute the CR. `review/review` runs no install or test
   command. Pin each required check to the app that posts it; `doctor` warns when one is not
   pinned.
+- **A release bot cuts the release line.** On GitHub the release workflow runs in Environment `agentic-release`.
+  The Product owner is its required reviewer. `AGENTIC_RELEASE_TOKEN` is the release bot, a bypass actor
+  of the release ruleset; the shipped ruleset also lets repo admins bypass (replace that entry with the bot's App to narrow it). The cycle never holds it.
 - **Humans approve what agents must not.** A Full-lane CR needs a human approval per
   `forge.human_approval`; a `guardrail` factory change needs the factory owner; agents never
   approve the last environment.

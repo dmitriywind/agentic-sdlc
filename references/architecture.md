@@ -18,7 +18,7 @@ A software factory a project installs: a skill pack, a binding and a CLI of port
 Claude Code on a Claude subscription is the one agent runtime: it runs the loop by loading the `sdlc`
 skill. The package ships no supervisor and no agent runner; the one exception is `bench run`, which
 starts `agent_command` headless on a past task. Delivery is trunk-based on Git: one trunk, short-lived
-change lines in, every merge shipped from the trunk. No develop branch, no release or hotfix line.
+change lines in, release lines out (release-line delivery only). No develop branch, no hotfix line.
 
 ## 2. Repository layout
 
@@ -28,13 +28,13 @@ agents/                  plugin subagents: sdlc-fast, sdlc-balanced, sdlc-deep, 
 bin/agentic-sdlc         plugin shim on the Bash PATH: the project's .agents/bin/agentic-sdlc, else its node_modules build, else dist/bin.js
 evals/                   skill-triggering evals for `claude plugin eval`
 hooks/                   hooks.json, guard.mjs (PreToolUse), session-start.mjs (SessionStart), mcp.mjs (the plugin's MCP launcher)
-skills/                  six phase skills and setup (section 5)
+skills/                  seven phase skills and setup (section 5)
   sdlc/                  the navigator; routes.yml (read by `next`, section 11.3); references/contract.md, statuses.md, board.md
-  plan/ build/ review/ learn/ escalate/ setup/
+  plan/ build/ review/ ship/ learn/ escalate/ setup/
 scorers/                 scorer rubrics, copied to .agents/scorers/
 templates/
   binding.yml            every key init writes; unresolved values marked (section 4)
-  gates/github/          the workflows, the issue form, the PR template, the trunk ruleset
+  gates/github/          the workflows, the issue form, the PR template, the trunk and release rulesets
   gates/hooks/pre-push
   bin/agentic-sdlc       the launcher init installs at .agents/bin/
   mcp/                   the .mcp.json entry `init --no-plugin` writes
@@ -133,6 +133,7 @@ Adapters:
 | `runs [--ref <r>] [--failed] [--workflow <name>]` | The newest 30 CI runs; `--workflow` keeps those of one workflow | `Run[]` |
 | `run <id>` | One CI run; a missing one exits 1 | `Run` |
 | `whoami` | The login the forge acts as (`gh api user`; where refused, the repo owner with `loginFrom: repo-owner`), the repo and its default branch when readable | `{ login, loginFrom, repo?, defaultBranch? }` |
+| `cut <revision> <version>` | Start `agentic-sdlc-release.yml` (Environment `agentic-release`, which the Product owner approves); returns the run this dispatch created | `{ requested, run?, url? }` |
 
 `queue`: `ticket` is the one id the CR closes (none for a factory or dependency CR), `class` the
 approval class, `held` whether the ticket has `board.labels.human`, `release: true` on a held ticket
@@ -177,6 +178,7 @@ green on its head.
 | `changed [--since <rev>]` → `string[]` | Files changed against the merge base |
 | `base` → `{ sha }` | Merge base with the trunk |
 | `push` → `{ ref, sha }` | Push the current branch; refuse the trunk and a detached HEAD |
+| `cut <rev> <release>` | Push `<rev>` to `refs/heads/<release_prefix><release>` |
 | `tag <name> <rev>` | Annotated tag (gates only) |
 | `tags [--prefix <p>]` → `{ name, sha }[]` | Newest first |
 | `drop <name>` | Remove the worktree and its branch (bench only) |
@@ -194,11 +196,11 @@ green on its head.
 | `approval --cr <n> [--pushed]` | Classifies the CR and posts `human-approval` by the rules of section 11.4. `--pushed` (CI on a push) first removes `forge.approval_label`. |
 | `review --cr <n>` | Status `review` from the newest `verdict` comment for the head by a trusted author: success on `Verdict: PASS`, failure on `REMEDIATION REQUIRED`, pending with none. |
 | `merged --sha <sha>` | On a trunk push: the CR merged at `<sha>` moves its one ticket to Done (`--only-from` its status) and sets Shipped `Not shipped` when empty; Done drops the human label; a Cancelled ticket stays. Only this gate and `shipped` move a ticket. |
-| `shipped <env> --sha <sha> --result success\|failure\|rolled-back [--version <v>]` | Done or In review tickets whose merge is an ancestor of `<sha>` get `On <env>` (In review moves to Done first); `--version` fills an empty Release Version, and the last environment tags it. `rolled-back`: tickets On `<env>` or later whose merges are not in `<sha>` step back one environment. A failure opens a Signal, held in the last environment; no ticket moves. Unknown ancestry changes nothing; Shipped never goes down on overlapping runs. |
+| `shipped <env> --sha <sha> --result success\|failure\|rolled-back [--version <v>]` | Done or In review tickets whose merge is an ancestor of `<sha>` get `On <env>` (In review moves to Done first); `--version` fills an empty Release Version, and the last environment tags it. `rolled-back`: tickets On `<env>` or later whose merges are not in `<sha>` step back one environment. A failure in the last environment returns the version in flight to the previous environment, clears the version and opens a held Signal. Unknown ancestry changes nothing; Shipped never goes down on overlapping runs. |
 | `evidence --sha <sha>` | Runs `commands.evidence_check` for `<sha>` when `product.evidence` is set (fails when the command is unset); passes when the list is empty. |
 | `provenance --cr <n>` | Off unless `forge.provenance` is `warn` or `require`. Reads the commits through the forge (no CR code runs), posts `agent-provenance`. A commit whose author or committer is in `owners.bots` needs one well-formed `Agent-Run` and `Agent-Model` trailer each in its last paragraph; other commits are `human`; a merge committed by the forge's web identity (GitHub `web-flow`, by login, never by email) is `merge`; other merges are checked like a commit. `warn` always passes; `require` fails on a missing trailer or an unreadable commit. A squash drops the trailers, so the status is the record. With `require`, add the check to `forge.required_checks` and the ruleset (`validate` warns). |
 | `signal --source <name> --title <text> [--body <text>]` | Files a Signal once, keyed by source and title (case and spacing aside): an open issue with `signal:<source>` and that title gets the body as a comment, else a new Signal with that label. Text is redacted. |
-| `signal-on-red --run <id>` | A red trunk run files `signal` (source `ci`, title `CI red: <workflow> @ <ref>`), so a red trunk is one open Signal and each later red run comments on it. Other refs are ignored; a missing run fails. |
+| `signal-on-red --run <id>` | A red trunk or release-line run files `signal` (source `ci`, title `CI red: <workflow> @ <ref>`), so a red trunk is one open Signal and each later red run comments on it. Other refs are ignored; a missing run fails. |
 | `skill-regression` | A change under `paths.factory` keeps the pack valid: frontmatter, steps and files, links, forbidden words (section 5), every CLI call a skill names (the verb and each `--flag` exist, a `dispatch` names a step), scorers' `applies_to`. |
 
 Checks and workflows (`templates/gates/github/`, installed by `init`):
@@ -213,6 +215,7 @@ Checks and workflows (`templates/gates/github/`, installed by `init`):
 - `agentic-sdlc-delivery.yml`: a trunk push runs `merged`; the deploy runs named in
   `forge.deploy_workflows` run `shipped`; a red `forge.ci_workflow` run runs `signal-on-red`. No
   concurrency group, since one drops pending runs.
+- `agentic-sdlc-release.yml`: `forge cut` (release-line only).
 - `agentic-sdlc-dead-man.yml`: `ledger stale --max-hours <h>` on a schedule; on failure `gate signal
   --source factory`.
 - `agentic-sdlc-signal.yml`: a `repository_dispatch` of type `signal` passes `client_payload.source`,
@@ -250,7 +253,7 @@ Keys:
   comments --trusted`) use `board`; forge reads (`approval`, `forge comments --trusted`) use `forge`. An
   unknown key is a warning.
 - `board`: `adapter`, `options` (`repo`, `field_ids`), `statuses`, `fields`, `labels` (`human`, `bug`,
-  `feature`), `env_labels`, `done_statuses`, `signal_streams`, optional `later_milestone`,
+  `feature`, `release`), `env_labels`, `done_statuses`, `signal_streams`, optional `later_milestone`,
   `page` (the URL of the published board page; `status` shows it).
 - `forge`: `adapter`, `options` (`repo`, `token_env`), `human_approval: full-lane | always | never` (default `full-lane`), `approval_label` (default
   `approved`; empty fails), `provenance: off | warn | require` (default `off`), `review_check_name`,
@@ -258,9 +261,11 @@ Keys:
   names each absent one), `ci_workflow`, `deploy_workflows` (at most two: first and last environment).
   The workflow
   names reach a shell line, so `validate` takes only letters, digits, spaces and `. & ( ) + , / : # - _`.
-- `vcs`: `adapter`, `trunk`, `change_pattern`, `factory_change_pattern`,
-  `tag_prefix` (a string). `trunk` and `factory_change_pattern` must be non-empty.
-- `product`: `environments` (ordered; the last is where users get value), `evidence:
+- `vcs`: `adapter`, `trunk`, `change_pattern`, `factory_change_pattern`, `release_prefix` (ends in `/`),
+  `tag_prefix` (a string), `version_scheme: calver | semver`. `trunk`, `release_prefix` and
+  `factory_change_pattern` must be non-empty.
+- `product`: `environments` (ordered; the last is where users get value), `delivery: continuous |
+  release-line` (`init` writes `continuous`; a binding without the key is `release-line`), `evidence:
   [sbom | provenance | signature]`, `proofs`, optional `slo: { change_failure_rate_max (0..1), window_days
   (> 0) }`.
 - optional `executors` (per-step model and caps, section 7), `traces.uri` (must hold `{run_id}`), `agent_command` (the bench's agent, section 6); `models: { fast,
@@ -285,7 +290,7 @@ Keys:
 
 ## 5. Skills
 
-Six skills, one per phase: `sdlc` (the navigator), `plan`, `build`, `review`, `learn`,
+Seven skills, one per phase: `sdlc` (the navigator), `plan`, `build`, `review`, `ship`, `learn`,
 `escalate`; and `setup`, which no route dispatches: it installs or repairs the factory and answers from
 `status`. A step is the unit that runs, named `<skill>/<step>`; a one-step skill is named by the skill.
 `dispatch`, the ledger, the bench, a scorer's `applies_to`, the `executors` keys and the `Agent-Skill`
@@ -294,8 +299,8 @@ trailer all name a run this way.
 - **Frontmatter**: `name`, `description` (a trigger sentence starting "Use when", never a summary of
   the workflow), and `metadata.steps: { <step>: { tier } }` (each step in `steps/<step>.md`) or
   `metadata.tier` (the body is the step). `tier` is `fast`, `balanced` or `deep`. `disable-model-invocation:
-  true` marks `learn`; `user-invocable: false` marks `plan`, `build`, `review`, `escalate`;
-  the evals `internal-skills-not-direct` and `learn-not-model-invoked` check both lists.
+  true` marks `ship` and `learn`; `user-invocable: false` marks `plan`, `build`, `review`, `escalate`;
+  the evals `internal-skills-not-direct` and `release-not-model-invoked` check both lists.
 - **Body**: a multi-step SKILL.md is a table of its steps and their common rules. A step points to the
   contract, lists numbered steps each ending on a checkable **Done when**, then Rules.
 - **Routes** are data in `skills/sdlc/routes.yml` (section 11.3); no skill restates one.
@@ -384,8 +389,10 @@ and a `kind: cycle` heartbeat by a bot after the claim also ends it. With `forge
 
 Nothing in the skills assumes a web app. `product.environments` names the stages and `gate shipped
 <env>` takes any of them; a product with no deploy uses its publish step as the last environment.
-Shipped options are derived: `Not shipped` and `On <env>` per environment. Every environment deploys
-from the trunk, and the deploy records the version with `gate shipped --version`; missing evidence
+Shipped options are derived: `Not shipped`, `On <env>` per environment, and `In release` before the last
+(release-line only). `release-line` deploys the last environment from a release line the Product owner
+approves (`ship`); `continuous` deploys every environment from the trunk, with no release line and no
+`ship`, and the deploy records the version with `gate shipped --version`; missing evidence
 (`gate evidence`) reports the last deploy as failed. A criterion names its proof kind: `commands.verify`
 runs every kind except `computer-use` (driven by `review/verify` on the `commands.preview` deployment)
 and `manual` (escalated for a person). The bench oracle is the merged change's own new proofs.
@@ -499,8 +506,8 @@ request, and the routine acts as the owner.
 
 The implementer's token has no commit-status write (a fine-grained token, Commit statuses: no access;
 `doctor` warns on a classic `repo` or `repo:status` token), and every required check is pinned to the app
-that posts it.
-Keep `.github/**` in `paths.factory`.
+that posts it. The release token lives only in Environment `agentic-release`, after the Product owner
+approves the run. Keep `.github/**` in `paths.factory`.
 
 `forge status` refuses the gate contexts, `review/review` never runs CR code (it reads CI and
 runs no install or test), and untrusted text is data. The `sdlc-reviewer` agent cannot write a file, so
@@ -526,6 +533,8 @@ filters by it. Each format is defined once, in `src/comments.ts`; the `spec` mar
 | `ask` | `board hold`; `escalate` for a CR with no ticket (CR and heartbeat ticket); the navigator past `cycle.failure_limit` | ticket, CR, heartbeat ticket | the trigger |
 | `heartbeat` | `ledger heartbeat` (`kind: cycle`), `learn/improve` (`learn`) | heartbeat ticket | none |
 | `scores` | `ledger record` only | heartbeat ticket | none |
+| `release-proposal` | `ship` | release request | the revision |
+| `release-cut` | `ship` | release request | the version |
 | `dispatch` | `dispatch` only | the subject's ticket, else heartbeat ticket | the key |
 | `done` | every run, last | the run's ticket; heartbeat ticket for a CR with no ticket | the key |
 

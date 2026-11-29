@@ -7472,13 +7472,18 @@ function validateBinding(b) {
   for (const t of ["fast", "balanced", "deep"]) if (x.models && !x.models[t]) p.push(`models.${t} missing`);
   if (x.vcs && !String(x.vcs.change_pattern ?? "").includes("<ticket>")) p.push("vcs.change_pattern must contain <ticket>");
   if (x.vcs) {
-    for (const [k, what] of [["trunk", "name the trunk branch"], ["factory_change_pattern", "be a branch pattern for factory changes"]])
+    const lines = (x.product?.delivery ?? "release-line") === "release-line";
+    for (const [k, what] of [["trunk", "name the trunk branch"], ...lines ? [["release_prefix", "name the release line prefix"]] : [], ["factory_change_pattern", "be a branch pattern for factory changes"]])
       if (typeof x.vcs[k] !== "string" || !x.vcs[k]) p.push(`vcs.${k} must ${what}`);
     if (typeof x.vcs.tag_prefix !== "string") p.push("vcs.tag_prefix must be a string (empty for none)");
+    if (typeof x.vcs.release_prefix === "string" && x.vcs.release_prefix && !x.vcs.release_prefix.endsWith("/")) p.push("vcs.release_prefix must end in '/'");
+    if (x.vcs.release_prefix === "") p.push("vcs.release_prefix must not be empty: it would match every branch (leave it out for continuous delivery)");
   }
   const pr = x.product;
   if (pr) {
     if (!Array.isArray(pr.environments) || !pr.environments.length) p.push("product.environments must be a non-empty list");
+    if (pr.delivery !== void 0 && !DELIVERY.includes(pr.delivery)) p.push(`product.delivery '${pr.delivery}' is not one of ${DELIVERY.join("|")}`);
+    if (pr.delivery === "release-line" && Array.isArray(pr.environments) && pr.environments.length < 2) p.push("product.delivery release-line needs two or more environments; use continuous");
     const ev = (pr.evidence ?? []).filter((k) => !EVIDENCE.includes(k));
     if (ev.length) p.push(`product.evidence has unknown kinds: ${ev.join(", ")} (known: ${EVIDENCE.join(", ")})`);
     if (pr.slo !== void 0) {
@@ -7529,6 +7534,7 @@ function validateBinding(b) {
   const lists = [["board.done_statuses", x.board?.done_statuses], ["board.env_labels", x.board?.env_labels], ["board.signal_streams", x.board?.signal_streams], ["forge.required_checks", x.forge?.required_checks]];
   for (const [k, v] of lists) if (v !== void 0 && !Array.isArray(v)) p.push(`${k} must be a list`);
   for (const k of ["human", "bug", "feature"]) if (x.board?.labels !== void 0 && typeof x.board.labels?.[k] !== "string") p.push(`board.labels.${k} must be a label name`);
+  if (x.vcs?.version_scheme !== void 0 && !["calver", "semver"].includes(x.vcs.version_scheme)) p.push(`vcs.version_scheme '${x.vcs.version_scheme}' is not one of calver|semver`);
   if (x.learning?.judge_tier !== void 0 && !TIERS.includes(x.learning.judge_tier)) p.push(`learning.judge_tier '${x.learning.judge_tier}' is not one of ${TIERS.join("|")}`);
   for (const c of x.learning?.auto_merge_classes ?? []) if (c !== "tuning") p.push(`learning.auto_merge_classes '${c}': only tuning may merge without the factory owner`);
   return p;
@@ -7551,10 +7557,11 @@ function bindingWarnings(b) {
   if (x?.learning?.budget_usd_per_week !== void 0) w.push("learning.budget_usd_per_week is unused; learning.enabled turns learning on; remove it");
   return w;
 }
-function shippedOptions(envs) {
-  return ["Not shipped", ...envs.map((e) => `On ${e}`)];
+function shippedOptions(envs, delivery = "release-line") {
+  const inRelease = delivery === "release-line" && envs.length > 1;
+  return ["Not shipped", ...envs.slice(0, -1).map((e) => `On ${e}`), ...inRelease ? ["In release"] : [], `On ${envs[envs.length - 1]}`];
 }
-var import_yaml, BINDING_PATH, ADAPTERS, OPTIONS, REQUIRED, PROOFS, HUMAN_APPROVAL, PROVENANCE, EVIDENCE, TIERS, STATUSES, UNRESOLVED, hintOf;
+var import_yaml, BINDING_PATH, ADAPTERS, OPTIONS, REQUIRED, PROOFS, HUMAN_APPROVAL, DELIVERY, PROVENANCE, EVIDENCE, TIERS, STATUSES, UNRESOLVED, hintOf;
 var init_binding = __esm({
   "src/binding.ts"() {
     "use strict";
@@ -7601,6 +7608,7 @@ var init_binding = __esm({
     ];
     PROOFS = ["test", "eval", "visual", "data-check", "computer-use", "manual"];
     HUMAN_APPROVAL = ["full-lane", "always", "never"];
+    DELIVERY = ["release-line", "continuous"];
     PROVENANCE = ["off", "warn", "require"];
     EVIDENCE = ["sbom", "provenance", "signature"];
     TIERS = ["fast", "balanced", "deep"];
@@ -7868,7 +7876,7 @@ var init_comments = __esm({
   "src/comments.ts"() {
     "use strict";
     init_util();
-    KINDS = ["spec", "verdict", "note", "verify", "manual-check", "ask", "heartbeat", "scores", "dispatch", "done"];
+    KINDS = ["spec", "verdict", "note", "verify", "manual-check", "ask", "heartbeat", "scores", "release-proposal", "release-cut", "dispatch", "done"];
     html = (name, ref) => ({ ref, style: "html", open: () => `<!-- ${name}` });
     REGISTRY = {
       spec: { ref: "none", style: "text", open: (c) => c.specMarker ?? "spec.md" },
@@ -7882,6 +7890,10 @@ var init_comments = __esm({
       // ref: the trigger
       heartbeat: html("heartbeat", "none"),
       scores: html("scores", "none"),
+      "release-proposal": html("release-proposal", "required"),
+      // ref: the revision
+      "release-cut": html("release-cut", "required"),
+      // ref: the version
       dispatch: html("agentic-sdlc:dispatch", "required"),
       // ref: the run key
       done: html("agentic-sdlc:done", "required")
@@ -8293,7 +8305,7 @@ async function boardPage(d) {
     envRows.push({ name, last, good });
   }
   const ship = {};
-  for (const o of shippedOptions(envs)) ship[o] = o === "Not shipped" ? -1 : envs.indexOf(o.slice(3));
+  for (const o of shippedOptions(envs, b.product?.delivery)) ship[o] = o === "Not shipped" ? -1 : o === "In release" ? Math.max(0, envs.length - 2) : envs.indexOf(o.slice(3));
   const f = Object.fromEntries(["size", "priority", "lane", "shipped"].map((k) => [k, (bb.fields?.[k] ?? k).toLowerCase()]));
   const server = d.connector ?? "GitHub";
   const cfg = {
@@ -8677,6 +8689,17 @@ function github(ctx) {
       }
       return view(n);
     },
+    async cut(revision, version3) {
+      const list = async () => JSON.parse(await gh(["run", "list", "--workflow", "agentic-sdlc-release.yml", "--event", "workflow_dispatch", "-L", "5", "--json", "databaseId,url"]) || "[]");
+      const before = Math.max(0, ...(await list()).map((r) => r.databaseId));
+      await gh(["workflow", "run", "agentic-sdlc-release.yml", "-f", `revision=${revision}`, "-f", `version=${version3}`]);
+      for (let i = 0; i < 10; i++) {
+        const run = (await list()).filter((r) => r.databaseId > before).sort((a, b) => a.databaseId - b.databaseId)[0];
+        if (run) return { requested: true, run: String(run.databaseId), url: run.url };
+        if (i < 9) await new Promise((r) => setTimeout(r, 2e3));
+      }
+      return { requested: true };
+    },
     async comment(n, body) {
       n = num(n);
       const c = await post2(`issues/${n}/comments`, { body });
@@ -8905,7 +8928,7 @@ import { existsSync as existsSync3, mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join as join5 } from "path";
 function git(ctx) {
-  const { trunk } = ctx.binding.vcs;
+  const { trunk, release_prefix } = ctx.binding.vcs;
   const g = (...a) => ctx.exec("git", a, { cwd: ctx.root }).trim();
   const lines = (s) => s.split("\n").map((l) => l.trim()).filter(Boolean);
   const plain = (what, v) => {
@@ -8978,6 +9001,13 @@ function git(ctx) {
       if (ref === trunk || ref === "HEAD") throw new Error(`vcs push: refusing to push ${ref === "HEAD" ? "a detached HEAD" : `the trunk '${trunk}'`}: start a change line`);
       g("push", "-u", "origin", ref);
       return { ref, sha: g("rev-parse", "HEAD") };
+    },
+    async cut(rev, release) {
+      plain("revision", rev);
+      plain("release", release);
+      const ref = `refs/heads/${release_prefix}${release}`;
+      g("push", "origin", `${rev}:${ref}`);
+      return { ref };
     },
     async tag(name, rev) {
       plain("tag name", name);
@@ -9063,6 +9093,7 @@ var init_vcs = __esm({
       head: {},
       base: {},
       push: {},
+      cut: {},
       tag: {},
       drop: {},
       "checkout-tests": {},
@@ -9089,6 +9120,8 @@ var init_vcs = __esm({
           return v.base();
         case "push":
           return v.push();
+        case "cut":
+          return v.cut(need2(0), need2(1));
         case "tag":
           await v.tag(need2(0), need2(1));
           return {};
@@ -10284,7 +10317,7 @@ async function classify(d, cr, diff) {
 }
 function branchNames(b, names) {
   const v = b.vcs;
-  const ok = (n) => n === v.trunk || n.startsWith("dependabot/") || n.startsWith("renovate/") || isChangeLine(b, n);
+  const ok = (n) => n === v.trunk || !!v.release_prefix && n.startsWith(v.release_prefix) || n.startsWith("dependabot/") || n.startsWith("renovate/") || isChangeLine(b, n);
   return names.filter((n) => !ok(n));
 }
 function proofRunner(run) {
@@ -10488,7 +10521,7 @@ async function proofsOnBase(d, n) {
 }
 async function merged(d, sha2) {
   const b = d.binding.board;
-  const opts = shippedOptions(d.binding.product.environments);
+  const opts = shippedOptions(d.binding.product.environments, d.binding.product.delivery);
   const cr = await d.forge.viewBySha(sha2).catch((e) => {
     if (/no change request for/.test(e.message)) return void 0;
     throw e;
@@ -10528,7 +10561,7 @@ async function shipped(d, env, sha2, result, version3) {
   const i = envs.indexOf(env);
   if (i < 0) throw new UsageError(`unknown environment ${env}; one of ${envs.join(", ")}`);
   if (!["success", "failure", "rolled-back"].includes(result)) throw new UsageError("--result must be success|failure|rolled-back");
-  const opts = shippedOptions(envs);
+  const opts = shippedOptions(envs, d.binding.product.delivery);
   const rank = (s) => opts.indexOf(s || opts[0]);
   const target = `On ${env}`;
   const last = i === envs.length - 1;
@@ -10553,13 +10586,14 @@ environment: ${env}`,
     if (!isAnc) return { env, result, changed, tags: [], unknown: true };
     const unmatched = [];
     const unknown = [];
+    const rel = d.binding.board.labels?.release;
     const items = [];
     const todo = done.filter((x) => rank(x.fields.shipped) < rank(target));
     const byId = await mergeShas(d, todo.map((x) => x.id));
     for (const x of todo) {
       const shas = byId.get(x.id) ?? [];
       if (!shas.length) {
-        if (x.status === "Done") unmatched.push(x.id);
+        if (x.status === "Done" && !(rel && x.labels.includes(rel))) unmatched.push(x.id);
         continue;
       }
       const anc = shas.map((s) => s ? isAnc(s, sha2) : void 0);
@@ -10611,6 +10645,23 @@ environment: ${env}`,
     }
     return { env, result, changed };
   }
+  if (last) {
+    const back = i > 0 ? `On ${envs[i - 1]}` : opts[0];
+    const isAnc = d.isAncestor;
+    if (isAnc) {
+      const cut = done.filter((x) => x.status === "Done" && x.fields.release_version && rank(x.fields.shipped) < rank(target));
+      const byId = await mergeShas(d, cut.map((x) => x.id));
+      for (const x of cut) {
+        const shas = byId.get(x.id) ?? [];
+        if (!shas.length || shas.some((s) => !s || isAnc(s, sha2) !== true)) continue;
+        const now = (await d.board.get(x.id)).fields;
+        if (rank(now.shipped) >= rank(target) || now.release_version !== x.fields.release_version) continue;
+        await d.board.set(x.id, "shipped", back);
+        await d.board.set(x.id, "release_version", null);
+        changed.push(x.id);
+      }
+    }
+  }
   const opened = await signal2(last);
   return { env, result, changed, signal: opened };
 }
@@ -10618,7 +10669,7 @@ async function signalOnRed(d, id) {
   const run = await d.forge.run(id);
   if (run.state !== "failure") return { created: false, reason: `run ${redact(id, 40)} did not fail (${redact(run.state, 20)})` };
   const v = d.binding.vcs;
-  if (run.ref !== v.trunk) return { created: false, reason: `ref ${redact(run.ref, 100)} is not trunk` };
+  if (run.ref !== v.trunk && !(v.release_prefix && run.ref.startsWith(v.release_prefix))) return { created: false, reason: `ref ${redact(run.ref, 100)} is not trunk or a release line` };
   const title2 = redact(`CI red: ${run.name} @ ${run.ref}`, 1e3).replace(/[^A-Za-z0-9 ._/:@()-]/g, "").slice(0, 100);
   return signal(d, "ci", title2, `run: ${redact(run.id, 40)}
 sha: ${redact(run.sha, 40)}
@@ -10898,6 +10949,7 @@ var init_forge = __esm({
       draft: {},
       sync: {},
       automerge: {},
+      cut: {},
       comment: { value: ["body-file", "kind", "ref"] },
       comments: { value: ["last", "marker", "author", "kind", "ref"], bool: ["trusted"], num: ["last"] },
       verdict: { value: ["body-file"], bool: ["pass", "fail"] },
@@ -10940,6 +10992,10 @@ var init_forge = __esm({
           return f.sync(n());
         case "automerge":
           return f.automerge(n());
+        case "cut": {
+          if (!a.pos[1]) throw new UsageError("forge cut <revision> <version>");
+          return f.cut(a.pos[0] ?? "", a.pos[1]);
+        }
         case "comment": {
           if (a.has("ref") && !a.has("kind")) throw new UsageError("forge comment: --ref needs --kind");
           const text = a.has("kind") ? stampBody(body(), parseWritableKind(a.get("kind")), a.get("ref"), { specMarker: ctx.binding.spec_marker }) : body();
@@ -11306,7 +11362,7 @@ import { posix } from "path";
 import { join as join11 } from "path";
 function bindWorkflow(name, text, v) {
   if (name === "agentic-sdlc-delivery.yml")
-    return text.replace(/^(\s+TRUNK: )\S+(?=\s+# set:)/m, `$1${v.trunk}`).replace(/(# set: your vcs\.trunk\n\s+branches: )\[[^\]]*\]/, `$1[${v.trunk}]`).replace(/(# set: your staging deploy workflow name[^\n]*\n\s+workflows: )\[[^\]]*\]/, (_, a) => a + JSON.stringify([v.deployFirst, v.deployLast, v.ci]).replaceAll('","', '", "')).replace(/(# set: the deploy\/publish workflow for the first environment[^\n]*\n\s+if \[ "\$RUN_NAME" = )"[^"]*"/, (_, a) => a + JSON.stringify(v.deployFirst)).replace(/(# set: the deploy\/publish workflow for the last environment[^\n]*\n[^\n]*\n\s+if \[ "\$RUN_NAME" = )"[^"]*"/, (_, a) => a + JSON.stringify(v.deployLast)).replace(/(# set: your trunk CI workflow name\n\s+if: >-\n[^\n]*?github\.event\.workflow_run\.name == )'[^']*'/, (_, a) => `${a}'${v.ci.replaceAll("'", "''")}'`);
+    return text.replace(/^(\s+TRUNK: )\S+(?=\s+# set:)/m, `$1${v.trunk}`).replace(/^(\s+RELEASE_PREFIX: )\S+(?=\s+# set:)/m, `$1${v.releasePrefix}`).replace(/^(\s+DELIVERY: )\S+(?=\s+# set:)/m, `$1${v.delivery}`).replace(/(# set: your vcs\.trunk\n\s+branches: )\[[^\]]*\]/, `$1[${v.trunk}]`).replace(/(# set: your staging deploy workflow name[^\n]*\n\s+workflows: )\[[^\]]*\]/, (_, a) => a + JSON.stringify([v.deployFirst, v.deployLast, v.ci]).replaceAll('","', '", "')).replace(/(# set: the deploy\/publish workflow for the first environment[^\n]*\n\s+if \[ "\$RUN_NAME" = )"[^"]*"/, (_, a) => a + JSON.stringify(v.deployFirst)).replace(/(# set: the deploy\/publish workflow for the last environment[^\n]*\n[^\n]*\n\s+if \[ "\$RUN_NAME" = )"[^"]*"/, (_, a) => a + JSON.stringify(v.deployLast)).replace(/(# set: your trunk CI workflow name\n\s+if: >-\n[^\n]*?github\.event\.workflow_run\.name == )'[^']*'/, (_, a) => `${a}'${v.ci.replaceAll("'", "''")}'`);
   if (name === "agentic-sdlc-verify.yml")
     return text.replace(/^(\s+run: ).*?(?=\s+# set: the binding's commands\.install)/gm, (_, a) => a + yamlScalar(v.install)).replace(/^(\s+run: ).*?(?=\s+# set: the binding's commands\.verify)/gm, (_, a) => a + yamlScalar(v.verify));
   return text;
@@ -11345,7 +11401,7 @@ var init_pristine = __esm({
     "use strict";
     sha = (data) => createHash2("sha256").update(data).digest("hex");
     lfSha = (data) => sha(data.toString("utf8").replaceAll("\r\n", "\n"));
-    DEFAULTS = { trunk: "main", install: "npm ci", verify: "npm test", ci: "CI", deployFirst: "Deploy staging", deployLast: "Deploy production" };
+    DEFAULTS = { trunk: "main", releasePrefix: "release/", delivery: "release-line", install: "npm ci", verify: "npm test", ci: "CI", deployFirst: "Deploy staging", deployLast: "Deploy production" };
     yamlScalar = (v) => /^[\w./ -]+$/.test(v) ? v : JSON.stringify(v);
     COPY_PREFIX = "sdlc-";
     skillNames = (skillsDir) => new Set(existsSync7(skillsDir) ? readdirSync6(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []);
@@ -11591,9 +11647,12 @@ async function init(root, argv, log) {
   const gates = join12(pkg, "templates", "gates");
   const dir = need(pkg, `templates/gates/${forge}`);
   const bound = (0, import_yaml5.parse)(readFileSync11(bindingFile, "utf8"));
+  const continuous = bound?.product?.delivery === "continuous";
   const real = (v, d) => typeof v === "string" && v && !v.startsWith(UNRESOLVED) ? v : d;
   inst.bound = {
     trunk: real(bound?.vcs?.trunk, DEFAULTS.trunk),
+    releasePrefix: real(bound?.vcs?.release_prefix, DEFAULTS.releasePrefix),
+    delivery: real(bound?.product?.delivery, DEFAULTS.delivery),
     install: real(bound?.commands?.install, DEFAULTS.install),
     verify: real(bound?.commands?.verify, DEFAULTS.verify),
     ci: real(bound?.forge?.ci_workflow, DEFAULTS.ci),
@@ -11602,7 +11661,10 @@ async function init(root, argv, log) {
   };
   {
     const tdir = `templates/gates/${forge}`;
-    for (const n of readdirSync7(dir).filter((n2) => n2.endsWith(".yml"))) inst.copy(`${tdir}/${n}`, join12(".github", "workflows", n));
+    for (const n of readdirSync7(dir).filter((n2) => n2.endsWith(".yml"))) {
+      if (continuous && n === "agentic-sdlc-release.yml") inst.skip(join12(".github", "workflows", n));
+      else inst.copy(`${tdir}/${n}`, join12(".github", "workflows", n));
+    }
     if (existsSync8(join12(dir, "ISSUE_TEMPLATE", "signal.yml"))) inst.copy(`${tdir}/ISSUE_TEMPLATE/signal.yml`, ".github/ISSUE_TEMPLATE/signal.yml");
     if (existsSync8(join12(dir, "pull_request_template.md"))) inst.copy(`${tdir}/pull_request_template.md`, ".github/pull_request_template.md");
     if (existsSync8(join12(dir, "ruleset.trunk.json"))) {
@@ -11611,6 +11673,11 @@ async function init(root, argv, log) {
       inst.put(".github/rulesets/trunk.json", text, `${tdir}/ruleset.trunk.json`);
       log.push("import .github/rulesets/trunk.json in the repo settings (Rules > Rulesets) to protect the trunk");
       log.push("the ruleset needs no approving review and pins every required check to GitHub Actions (integration_id 15368); a Full-lane CR waits on human-approval until a collaborator approves its head or you apply forge.approval_label to it");
+    }
+    if (continuous && existsSync8(join12(dir, "ruleset.release.json"))) inst.skip(".github/rulesets/release.json");
+    if (!continuous && existsSync8(join12(dir, "ruleset.release.json"))) {
+      inst.copy(`${tdir}/ruleset.release.json`, ".github/rulesets/release.json");
+      log.push("import .github/rulesets/release.json (Rules > Rulesets) and add the release bot (app or role) as a bypass actor; set its include to your vcs.release_prefix");
     }
   }
   if (existsSync8(join12(gates, "hooks", "pre-push"))) {
@@ -11736,7 +11803,9 @@ function deliveryWorkflow(b, root) {
   const br = wf?.on?.push?.branches ?? [];
   if (!br.includes(b.vcs.trunk))
     return `fail delivery workflow: push branches ${br.join(", ")} do not name trunk ${b.vcs.trunk}; edit its 'set:' lines`;
-  const want = [["TRUNK", "vcs.trunk", b.vcs.trunk]];
+  const delivery = b.product?.delivery ?? "release-line";
+  const want = [["TRUNK", "vcs.trunk", b.vcs.trunk], ["DELIVERY", "product.delivery", delivery]];
+  if (delivery === "release-line") want.push(["RELEASE_PREFIX", "vcs.release_prefix", b.vcs.release_prefix]);
   for (const [k, key, v] of want)
     if (wf?.env?.[k] !== v) return `fail delivery workflow: env.${k} is '${wf?.env?.[k] ?? ""}', not ${key} '${v}'; edit its 'set:' lines`;
   return `ok   delivery workflow: names trunk ${b.vcs.trunk}`;
@@ -12656,6 +12725,7 @@ var init_mcp = __esm({
       forge_draft: S("forge", "draft", ["n"], {}, "Mark as draft."),
       forge_sync: S("forge", "sync", ["n"], {}, "Bring the change request up to date with its target."),
       forge_automerge: S("forge", "automerge", ["n"], {}, "Enable automerge."),
+      forge_cut: S("forge", "cut", ["revision", "version"], {}, "Ask the release workflow to cut a release line."),
       forge_approvals: S("forge", "approvals", ["n"], {}, "Reviews of a change request: user, state, sha."),
       forge_comment: S("forge", "comment", ["n"], { kind: "string", ref: "string" }, "Comment on a change request; kind stamps the marker first line (ref is its value).", [], true),
       forge_comments: S("forge", "comments", ["n"], { last: "integer", marker: "string", kind: "string", ref: "string", author: "strings", trusted: "boolean" }, "Read change request comments, newest first; kind (with ref) filters by marker; trusted keeps the binding bots and owners."),
@@ -12670,6 +12740,7 @@ var init_mcp = __esm({
       vcs_changed: S("vcs", "changed", [], { since: "string" }, "Changed paths."),
       vcs_base: S("vcs", "base", [], {}, "Base sha."),
       vcs_push: S("vcs", "push", [], {}, "Push the current work."),
+      vcs_cut: S("vcs", "cut", ["rev", "release"], {}, "Cut a release ref."),
       vcs_tags: S("vcs", "tags", [], { prefix: "string" }, "List tags."),
       vcs_drop: S("vcs", "drop", ["name"], {}, "Remove a tree made by vcs_start."),
       dispatch: S("dispatch", "", ["skill"], { ticket: "string", cr: "string", run: "string", run_model: "string" }, "Start a step (skill or skill/step) on a ticket or, for a factory CR, on cr (neither for learn/improve). Prints the run's key and done line."),
@@ -12862,8 +12933,8 @@ var init_cli = __esm({
       doctor: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "validate, then probe board, forge and vcs"],
       status: [() => Promise.resolve().then(() => (init_status(), status_exports)), false, "what waits on you (holds, approvals), what the next cycle does, what is broken, the steps only you can take"],
       board: [() => Promise.resolve().then(() => (init_board(), board_exports)), true, "list get create move set label assign milestone comment comments hold holds release close child bootstrap page milestones milestone-create milestone-delete"],
-      forge: [() => Promise.resolve().then(() => (init_forge(), forge_exports)), true, "open view diff list ready draft sync automerge approve approvals comment comments verdict land queue status runs run whoami"],
-      vcs: [() => Promise.resolve().then(() => (init_vcs(), vcs_exports)), true, "start head changed base push tag tags drop checkout-tests"],
+      forge: [() => Promise.resolve().then(() => (init_forge(), forge_exports)), true, "open view diff list ready draft sync automerge cut approvals comment comments verdict land queue status runs run whoami"],
+      vcs: [() => Promise.resolve().then(() => (init_vcs(), vcs_exports)), true, "start head changed base push cut tag tags drop checkout-tests"],
       dispatch: [() => Promise.resolve().then(() => (init_dispatch(), dispatch_exports)), true, "dispatch <skill>[/<step>] --ticket <id> | --cr <n> [--run <id>] [--run-model <m>]: start the step"],
       gate: [() => Promise.resolve().then(() => (init_gates(), gates_exports)), true, "branch-names linkage approval proofs-on-base merged shipped evidence signal-on-red signal skill-regression review provenance"],
       next: [() => Promise.resolve().then(() => (init_next(), next_exports)), true, "[--ticket <id>] [--idle-exit]: the cycle's work in order, from the board, holds, forge queue and ledger"],

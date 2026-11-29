@@ -1,7 +1,7 @@
-# Source: src/gates.ts "cli" (evidence)
+# Source: src/gates.ts "cli" (evidence); skills/ship/SKILL.md "Ready check"
 @gate:evidence
 Feature: Gate evidence
-  A deploy to the last environment with required evidence is ready only when commands.evidence_check passes for the revision. The command gets
+  A release with required evidence is ready only when commands.evidence_check passes for the revision. The command gets
   the revision as {sha}; the gate passes when it exits 0.
 
   Scenario: Without product.evidence the gate passes and runs nothing

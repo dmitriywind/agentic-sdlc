@@ -6,7 +6,7 @@ import { UsageError } from './forge/util.ts';
  * A marker is always the first line of a comment; readers match it with `matches`, writers stamp it with `stamp`.
  * Formats are the ones existing boards already hold (references/architecture.md section 11.1).
  */
-export const KINDS = ['spec', 'verdict', 'note', 'verify', 'manual-check', 'ask', 'heartbeat', 'scores', 'dispatch', 'done'] as const;
+export const KINDS = ['spec', 'verdict', 'note', 'verify', 'manual-check', 'ask', 'heartbeat', 'scores', 'release-proposal', 'release-cut', 'dispatch', 'done'] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** What the registry needs from the binding: the spec comment's first line (`spec_marker`). */
@@ -31,6 +31,8 @@ const REGISTRY: Record<Kind, Def> = {
   ask: { ref: 'optional', style: 'heading', open: () => '### Needs human' }, // ref: the trigger
   heartbeat: html('heartbeat', 'none'),
   scores: html('scores', 'none'),
+  'release-proposal': html('release-proposal', 'required'), // ref: the revision
+  'release-cut': html('release-cut', 'required'), // ref: the version
   dispatch: html('agentic-sdlc:dispatch', 'required'), // ref: the run key
   done: html('agentic-sdlc:done', 'required'), // ref: the run key
 };
