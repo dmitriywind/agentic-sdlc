@@ -40,10 +40,10 @@ Feature: The summary of the ledger
     Background:
       Given a heartbeat by "bot" at "2026-11-08T00:00:00Z" with these runs:
         | id | ticket | cr | scores                                       | skill       |
-        | 1  | 7      | 70 | done-conditions=4; redundant-tests=fail      | build       |
-        | 2  | 8      | 80 | done-conditions=1; redundant-tests=fail      | build       |
-        | 3  | 8      | 81 | redundant-tests=pass                         | build       |
-        | 4  |        |    |                                              | learn/judge |
+        | 1  | 7      | 70 | done-conditions=4; redundant-tests=fail      | build/build |
+        | 2  | 8      | 80 | done-conditions=1; redundant-tests=fail      | build/build |
+        | 3  | 8      | 81 | redundant-tests=pass                         | build/build |
+        | 4  |        |    |                                              | learn/propose |
 
     Scenario: A pass-fail scorer has a failure rate and no median, a 0-4 scorer has both
       When I run "ledger summary"
@@ -61,8 +61,8 @@ Feature: The summary of the ledger
     Background:
       Given a heartbeat by "bot" at "2026-11-08T00:00:00Z" with these runs:
         | id | ticket | skill         | tokens | minutes | outcome | error     |
-        | 1  | 7      | build         | 900    | 4       | done    |           |
-        | 2  | 7      | build         | 700    | 3       | capped  | max turns |
+        | 1  | 7      | build/build   | 900    | 4       | done    |           |
+        | 2  | 7      | build/build   | 700    | 3       | capped  | max turns |
         | 3  | 8      | review/review | 100    |         | done    |           |
         | 4  | 9      | build         |        |         | done    |           |
         | 5  |        | build         |        |         | done    |           |
@@ -83,7 +83,7 @@ Feature: The summary of the ledger
         { "tickets": 3, "runs": 4, "tokens": 1700, "minutes": 7 }
         """
 
-  Rule: Learning is due after every_cycles cycles since the last learn/improve run, and only when enabled
+  Rule: Learning is due after every_cycles cycles since the last learn/propose run, and only when enabled
 
     Background:
       Given a heartbeat by "bot" at "2026-10-01T00:00:00Z" with these runs:
@@ -91,13 +91,13 @@ Feature: The summary of the ledger
         | 1  | bench |
       And a heartbeat by "bot" at "2026-11-06T00:00:00Z" with these runs:
         | id | skill         |
-        | 3  | learn/improve |
+        | 3  | learn/propose |
       And a heartbeat by "bot" at "2026-11-07T00:00:00Z" with these runs:
         | id |
         | 4  |
       And a heartbeat by "bot" at "2026-11-08T00:00:00Z" with these runs:
         | id | skill       |
-        | 5  | learn/judge |
+        | 5  | build/build |
 
     Scenario: Learning is due when every_cycles cycles have passed
       Given learning is enabled
@@ -106,5 +106,4 @@ Feature: The summary of the ledger
       Then the JSON result has these values:
         | path                 | value |
         | learning.due         | true  |
-        | learning.judge       | true  |
         | learning.cyclesSince | 2     |

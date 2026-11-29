@@ -10,7 +10,7 @@ import { stamp } from '../../src/comments.ts';
 import { parseHeartbeat } from '../../src/ledger.ts';
 import type { AdapterContext, CR, Forge } from '../../src/ports.ts';
 import { Given, When, Then, type DataTable } from '../support/steps.ts';
-import { writePack } from '../support/skillfix.ts';
+import { usePack } from '../support/skillfix.ts';
 import type { World } from '../support/world.ts';
 
 type Db = { items: Record<string, unknown>[]; comments: Record<string, Record<string, unknown>[]> };
@@ -23,13 +23,13 @@ const item = (id: string, status: string, labels: string[] = [], fields: Record<
 Given('a cycle on the local board', (w) => {
   w.binding({
     owners: { product: 'po', factory: 'fo', bots: ['bot'] }, heartbeat: { ticket: '1' }, parallel_agents: 3,
-    board: { labels: { human: 'needs-human', bug: 'bug', feature: 'feature', release: 'release' }, done_statuses: ['Done', 'Cancelled'], env_labels: ['env:staging', 'env:production'] },
+    board: { labels: { human: 'needs-human', release: 'release', rework: 'rework' }, done_statuses: ['Done', 'Cancelled'] },
     priorities: ['P0', 'High', 'Default', 'Low'], cycle: { max_implementations: 1, min_ready: 2, failure_limit: 2 },
     models: { fast: 'f', balanced: 'b', deep: 'd' }, product: { environments: ['staging', 'production'] }, forge: { required_checks: ['ci'] },
   });
   mkdirSync(w.path('.agents'), { recursive: true });
   save(w, { items: [item('1', 'Cancelled')], comments: {} });
-  writePack(w.path('.agents', 'skills'));
+  usePack(w);
 });
 Given('these tickets:', (w, t: DataTable) => {
   const db = load(w);
@@ -50,15 +50,24 @@ Given('the open CR {string} closes {string}', (w, n: string, ticket: string) => 
 });
 Given('parallel_agents is {int}', (w, n: number) => w.binding({ parallel_agents: n }));
 Given('the cycle report {string} with a build run on {string} that ended {string}', (w, name: string, ticket: string, outcome: string) => {
-  w.write(name, JSON.stringify({ runs: [{ id: 'r1', skill: 'build', ticket, outcome, tokens: 10 }], did: [`built ${ticket}`] }));
+  w.write(name, JSON.stringify({ runs: [{ id: 'r1', skill: 'build/build', ticket, outcome, tokens: 10 }], did: [`built ${ticket}`] }));
 });
 
-When('the cycle asks what is next', async (w) => {
+Given('the CR {string} has the required check {string} red', (w, n: string, check: string) => {
+  w.state.crs.find((c: CR) => c.n === n).checks = [{ name: check, state: 'failure' }];
+});
+Given('the CR {string} carries the label {string}', (w, n: string, label: string) => { (w.state.crs.find((c: CR) => c.n === n).labels ??= []).push(label); });
+Given('the CR {string} is from the branch {string}', (w, n: string, branch: string) => { w.state.crs.find((c: CR) => c.n === n).source = branch; });
+
+const ask = async (w: World, scope?: 'issues' | 'prs' | 'releases', head?: string) => {
   const ctx = w.adapterContext() as AdapterContext;
   const crs: CR[] = w.state.crs ?? [];
-  const forge = { list: async () => crs, comments: async () => [] } as unknown as Forge;
-  w.state.next = await next({ b: ctx.binding, root: w.root, board: createLocalBoard(ctx), forge, classOf: async () => ({ class: 'product-fast', who: [] }) });
-});
+  const forge = { list: async () => crs, comments: async () => [], labelEvents: async () => [] } as unknown as Forge;
+  w.state.next = await next({ b: ctx.binding, root: w.root, board: createLocalBoard(ctx), forge, classOf: async () => ({ class: 'product-fast', who: [] }), scope, head_branch: head });
+};
+When('the cycle asks what is next', (w) => ask(w));
+When('the {word} task asks what is next', (w, scope: 'issues' | 'prs' | 'releases') => ask(w, scope));
+When('the prs task for the branch {string} asks what is next', (w, branch: string) => ask(w, 'prs', branch));
 
 const rows = (list: { step: string; ticket?: string; cr?: string }[]) => list.map((x) => ({ step: x.step, ticket: x.ticket ?? '', cr: x.cr ?? '' }));
 const want = (t: DataTable) => t.hashes().map((r) => ({ step: r.step, ticket: r.ticket, cr: r.cr }));
@@ -82,14 +91,17 @@ Then('the last comment on the heartbeat ticket is the done line of the key {stri
 
 // ---- status: what waits on the person (src/status.ts "liveStatus"), on the same fixtures ----
 Given('the open CR {string} closes {string} and waits for an approval by {string}', (w, n: string, ticket: string, who: string) => {
-  const cr: CR = { n, url: `cr${n}`, title: '', source: `${ticket}/x`, target: 'main', headSha: 'h1', baseSha: 'b', draft: false, state: 'open', behind: false, closes: [ticket], checks: [{ name: 'human-approval', state: 'pending' }], body: '', author: 'bot', pushedAt: new Date().toISOString() };
+  const cr: CR = { n, url: `cr${n}`, title: '', source: `${ticket}/x`, target: 'main', headSha: 'h1', baseSha: 'b', draft: false, state: 'open', behind: false, closes: [ticket], checks: [], body: '', author: 'bot', pushedAt: new Date().toISOString() };
   (w.state.crs ??= []).push(cr);
   (w.state.approvers ??= {})[n] = who;
 });
-When('the person asks for the status', async (w) => {
+Given('the owner labeled CR {string} {string} after its last push', (w, n: string, label: string) => {
+  (w.state.labelEvents ??= {})[n] = [{ label, action: 'labeled', at: new Date(Date.now() + 60_000).toISOString() }];
+});
+When('the person asks for the status',async (w) => {
   const ctx = w.adapterContext() as AdapterContext;
   const crs: CR[] = w.state.crs ?? [];
-  const forge = { list: async () => crs, comments: async () => [] } as unknown as Forge;
+  const forge = { list: async () => crs, comments: async () => [], labelEvents: async (n: string) => w.state.labelEvents?.[n] ?? [] } as unknown as Forge;
   const classOf = async (cr: CR) => (w.state.approvers?.[cr.n] ? { class: 'product-full', who: [w.state.approvers[cr.n]] } : { class: 'product-fast', who: [] });
   w.state.status = await liveStatus({ b: ctx.binding, root: w.root, board: createLocalBoard(ctx), forge, crs, classOf });
 });
@@ -97,3 +109,4 @@ Then('the status waits on the hold of {string}', (w, id: string) =>
   assert.ok(w.state.status.waiting.some((x: { kind: string; ticket?: string }) => x.kind === 'hold' && x.ticket === id), JSON.stringify(w.state.status.waiting)));
 Then('the status waits on the approval of CR {string} by {string} with the label {string}', (w, n: string, who: string, label: string) =>
   assert.deepEqual(w.state.status.waiting.find((x: { kind: string; cr?: string }) => x.kind === 'approval' && x.cr === n), { kind: 'approval', cr: n, url: `cr${n}`, ticket: w.state.crs.find((c: CR) => c.n === n).closes[0], class: 'product-full', who: [who], label }));
+Then('the status waits on no approval', (w) => assert.deepEqual(w.state.status.waiting.filter((x: { kind: string }) => x.kind === 'approval'), []));

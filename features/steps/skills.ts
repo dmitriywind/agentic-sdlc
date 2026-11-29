@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 
 import { skillPackCheck } from '../../src/gates.ts';
-import { readSkills } from '../../src/skills.ts';
+import { readSkills, skillsDir } from '../../src/skills.ts';
 import { Given, When, Then } from '../support/steps.ts';
-import type { World } from '../support/world.ts';
+import { REPO, type World } from '../support/world.ts';
 import { packFiles, writePack } from '../support/skillfix.ts';
 
 const dir = (w: World) => { assert.ok(w.state.skillsDir, 'add a Given that sets the pack'); return w.state.skillsDir as string; };
@@ -27,3 +27,5 @@ const found = (w: World) => (w.state.check ?? w.state.pack) as { errors: string[
 Then('the pack has an error mentioning {string}', (w, text: string) => assert.ok(found(w).errors.some((e) => e.includes(text)), `no error mentions "${text}":\n${joined(found(w).errors)}`));
 Then('the steps are {string}', (w, ids: string) => assert.deepEqual(w.state.pack.steps.map((s: { id: string }) => s.id), list(ids)));
 
+Then('the pack has no errors', (w) => assert.deepEqual(found(w).errors, []));
+When("the package's own pack is checked", (w) => { w.state.check = skillPackCheck(skillsDir(), REPO); w.state.pack = w.state.check.pack; });

@@ -48,6 +48,8 @@ export interface Board {
   milestoneCreate?(title: string, due?: string): Promise<Milestone>;
   /** Deletes the milestone with this title; its issues are left with none. Optional (`board milestone-delete`). */
   milestoneDelete?(title: string): Promise<Milestone>;
+  /** The names of the labels the board holds (doctor tells a missing label from an empty one). Optional. */
+  labels?(): Promise<string[]>;
   /**
    * Creates what the board needs once (`board bootstrap`), idempotent: the labels (the adapter adds its own status and
    * field labels) and, when `heartbeat` is given, the heartbeat ticket kept off every route (found again by its title).
@@ -77,6 +79,8 @@ export interface CR {
   author: string;
   /** When the head reached the forge (ISO time): the first CI suite on headSha. Absent before CI starts. */
   pushedAt?: string;
+  /** The CR's label names (the owner's `rework` label is read from here). */
+  labels?: string[];
 }
 
 /** One review of a CR, oldest first. state is lower case: approved, changes_requested, commented, dismissed, pending. sha: the commit reviewed. */
@@ -108,6 +112,8 @@ export interface Forge {
   ready(n: string): Promise<CR>;
   draft(n: string): Promise<CR>;
   sync(n: string): Promise<CR>;
+  /** Closes the CR without merging it. */
+  close(n: string): Promise<CR>;
   /** Squash-merges the CR at exactly this head sha (REST); the forge refuses when the head moved. */
   merge(n: string, sha: string): Promise<CR>;
   /** Adds or removes a label on the CR (a missing one removes quietly). */
@@ -140,7 +146,7 @@ export interface LandResult {
   needsHuman?: { class: string; who: string[] };
 }
 
-export type QueueAction = 'review' | 'rework' | 'land' | 'sync' | 'wait' | 'escalate';
+export type QueueAction = 'review' | 'rework' | 'red' | 'land' | 'sync' | 'wait' | 'escalate';
 /**
  * `forge queue`: one row per open CR. since: when the CR last moved (head push or newest trusted comment); absent when unknown.
  * held: its ticket carries the human label. release: the ticket is held and the CR waits only to land, its human approval given.

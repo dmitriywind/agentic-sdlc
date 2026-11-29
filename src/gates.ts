@@ -1,7 +1,6 @@
 // Gates agents run on demand: `gate signal` and `gate evidence`. Merge safety is `forge land`; deploy state is `steward`. Mechanism only: every process value comes from the binding.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { parse } from 'yaml';
 import type { AdapterContext, Binding, Board, Forge, PortCli, Vcs } from './ports.ts';
 import { fill, shell } from './bench.ts';
 import { UsageError, guard, parseArgs } from './forge/util.ts';
@@ -9,7 +8,7 @@ import { createBoard, VERBS as BOARD_VERBS } from './board/index.ts';
 import { createForge, VERBS as FORGE_VERBS } from './forge/index.ts';
 import { createVcs, VERBS as VCS_VERBS } from './vcs/index.ts';
 import { GROUPS } from './cli.ts';
-import { forbiddenHits, readSkills, scorerTargets } from './skills.ts';
+import { forbiddenHits, readSkills } from './skills.ts';
 import { OPTIONS as BENCH_OPTIONS } from './bench.ts';
 import { OPTIONS as LEDGER_OPTIONS } from './ledger.ts';
 import { FLAGS as DISPATCH_FLAGS } from './dispatch.ts';
@@ -110,6 +109,8 @@ export function cliFlags(group: string, verb: string): Set<string> | undefined {
   if (group === 'ledger') return new Set(Object.keys(LEDGER_OPTIONS));
   if (group === 'bench') return new Set(Object.keys(BENCH_OPTIONS));
   if (group === 'dispatch') return new Set(DISPATCH_FLAGS);
+  if (group === 'steward') return new Set();
+  if (group === 'next') return new Set(['scope', 'head', 'ticket', 'idle-exit']);
   return undefined;
 }
 
@@ -121,6 +122,9 @@ export function cliCalls(text: string): { group: string; verb: string; rest: str
   const out: { group: string; verb: string; rest: string; line: number }[] = [];
   const re = /`(?:agentic-sdlc\s+)?(board|forge|vcs|gate|ledger|bench|dispatch)\s+([a-z][a-z0-9-]*(?:\/[a-z][a-z0-9-]*)?)([^`]*)`/g;
   for (const m of text.matchAll(re)) out.push({ group: m[1], verb: m[2], rest: m[3], line: text.slice(0, m.index).split('\n').length });
+  // `steward <env>` and `next` have no verb: the words after the group are its flags.
+  const bare = /`(?:agentic-sdlc\s+)?(steward|next)\b([^`]*)`/g;
+  for (const m of text.matchAll(bare)) out.push({ group: m[1], verb: '', rest: m[2], line: text.slice(0, m.index).split('\n').length });
   return out;
 }
 
@@ -147,7 +151,7 @@ export function skillPackCheck(dir: string, rel: string): { errors: string[]; wa
     for (const c of cliCalls(text)) {
       if (c.group === 'dispatch') {
         if (!ids.has(c.verb)) errors.push(`${at(c.line)}: 'dispatch ${c.verb}' is not a step id (${[...ids].join(' ')})`);
-      } else if (!verbs[c.group].has(c.verb)) { errors.push(`${at(c.line)}: '${c.group} ${c.verb}' is not a verb (${c.group}: ${[...verbs[c.group]].join(' ')})`); continue; }
+      } else if (verbs[c.group] && !verbs[c.group].has(c.verb)) { errors.push(`${at(c.line)}: '${c.group} ${c.verb}' is not a verb (${c.group}: ${[...verbs[c.group]].join(' ')})`); continue; }
       const known = cliFlags(c.group, c.verb);
       if (known) for (const m of c.rest.matchAll(/(?<![\w-])--([a-z][a-z-]*)/g))
         if (!known.has(m[1])) errors.push(`${at(c.line)}: '--${m[1]}' is not a flag of '${c.group} ${c.verb}' (${[...known].map((k) => `--${k}`).join(' ') || 'none'})`);
@@ -155,35 +159,6 @@ export function skillPackCheck(dir: string, rel: string): { errors: string[]; wa
   }
   return { errors, warnings, pack };
 }
-
-/**
- * The installed skill pack (`.agents/skills`, checked by `skillPackCheck`) and the scorers' `applies_to`.
- * A top-level tier still passes, with a warning.
- */
-export function skillRegression(root: string): { errors: string[]; warnings: string[] } {
-  const dir = join(root, '.agents', 'skills');
-  if (!existsSync(dir)) return { errors: [`${dir} does not exist`], warnings: [] };
-  const { errors, warnings, pack } = skillPackCheck(dir, root);
-  const sdir = join(root, '.agents', 'scorers');
-  const targets = scorerTargets(pack);
-  if (existsSync(sdir)) for (const f of readdirSync(sdir).filter((n) => n.endsWith('.md'))) errors.push(...scorerErrors(f, readFileSync(join(sdir, f), 'utf8'), targets));
-  return { errors, warnings };
-}
-
-/** A scorer file's frontmatter: name, applies_to (list or "*"), scale. */
-function scorerErrors(f: string, text: string, targets: Set<string>): string[] {
-  let fm: any;
-  try { fm = parse(/^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? ''); } catch { return [`scorers/${f}: frontmatter is not YAML`]; }
-  if (!fm || typeof fm !== 'object') return [`scorers/${f}: no frontmatter`];
-  const errors: string[] = [];
-  if (typeof fm.name !== 'string' || !fm.name) errors.push(`scorers/${f}: frontmatter name missing`);
-  const at = fm.applies_to;
-  if (at !== '*' && !(Array.isArray(at) && at.length && at.every((s: unknown) => typeof s === 'string' && s))) errors.push(`scorers/${f}: applies_to must be "*" or a list of step ids or skills`);
-  else if (Array.isArray(at)) for (const t of at) if (!targets.has(t)) errors.push(`scorers/${f}: applies_to '${t}' names no step or skill (steps: ${[...targets].join(', ')})`);
-  if (!['pass-fail', '0-4'].includes(fm.scale)) errors.push(`scorers/${f}: scale ${fm.scale} invalid`);
-  return errors;
-}
-
 
 /** The gates' dependencies from the binding: the ports and a git ancestry read. */
 export function depsOf(base: Omit<AdapterContext, 'options'>): Deps {

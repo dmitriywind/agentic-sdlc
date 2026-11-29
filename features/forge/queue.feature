@@ -18,7 +18,7 @@ Feature: forge queue gives every open CR its one next action
         | rework cap, 3 by default     | ready                          |            | bot: fail for h0, 30m ago; bot: fail for h1, 20m ago; bot: note, 10m ago saying red gate                  | rework cap                                      |
         | a required check is missing  | ready, pushed 120 minutes ago  |            |                                                                                                            | required check ci is missing past stall_minutes |
 
-  Rule: rework when the head has a fail verdict or a required check is red
+  Rule: rework when the head has a fail verdict, or red when a required check is red
 
     Scenario Outline: A trusted fail verdict for the head, or a red required check
       When the next action is decided for the CR "<cr>" with the checks "<checks>" and the comments "<comments>"
@@ -29,8 +29,17 @@ Feature: forge queue gives every open CR its one next action
         | rule                                 | cr    | checks     | comments                                                                  | reason                               |
         | a fail verdict for the head          | ready |            | bot: fail for h1, 1m ago                                                  | the review asks for remediation      |
         | the newest report for the head fails | ready |            | bot: pass for h1, 9m ago; bot: fail for h1, 2m ago                        | the review asks for remediation      |
-        | a red required check                 | ready | ci=failure |                                                                           | required check ci is red             |
-        | a stranger's notes do not count      | ready | ci=failure | mallory: note, 1m ago; mallory: note, 1m ago; mallory: note, 1m ago      | required check ci is red             |
+
+    Scenario Outline: A red required check on a ready CR is red (steward/pr takes it first); on a draft it is rework
+      When the next action is decided for the CR "<cr>" with the checks "ci=failure" and the comments "<comments>"
+      Then the next action is "<action>"
+      And the reason is "required check ci is red"
+
+      Examples:
+        | rule                            | cr    | comments                                                             | action |
+        | a red required check            | ready |                                                                      | red    |
+        | a stranger's notes do not count | ready | mallory: note, 1m ago; mallory: note, 1m ago; mallory: note, 1m ago | red    |
+        | a draft CR                      | draft |                                                                      | rework |
 
     Scenario Outline: A Signal an open ticket names makes the CR wait instead
       Given every Signal a note names is open
@@ -161,7 +170,7 @@ Feature: forge queue gives every open CR its one next action
         | 5 | 12     | product-full | review | 0       | 5 minutes ago    |
         | 6 |        | product-full | sync   | 0       | 1 minutes ago    |
         | 7 | 12     | product-full | wait   | 1       | 1 minutes ago    |
-        | 8 | 12     | product-full | rework | 1       | 1 minutes ago    |
+        | 8 | 12     | product-full | red    | 1       | 1 minutes ago    |
 
     Scenario: A CR whose lane cannot be decided is the full lane
       Given these CRs are open:

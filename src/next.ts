@@ -1,6 +1,6 @@
 // `agentic-sdlc next`: what one cycle does, in order (references/architecture.md 11.3). The routing rules are data in the
 // skill pack (`skills/sdlc/routes.yml`); this file reads the board, the holds, the forge queue and the ledger and evaluates them.
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { parse } from 'yaml';
@@ -9,25 +9,26 @@ import { ownersFor } from './ports.ts';
 import { isMarked } from './comments.ts';
 import { flagError } from './forge/util.ts';
 import { queue } from './forge/flow.ts';
+import { skillsDir } from './skills.ts';
 import { errorBudget, flattenRuns, headSha, learningState, parseHeartbeat, readLedger, ticketUse, writeHeartbeat, type LedgerRun } from './ledger.ts';
 
 type Cond = { [k: string]: unknown; not?: Cond };
 type Row = Cond & { step?: string; group?: string };
 type Action = { step?: string; group?: string; no_ticket?: boolean; by_person?: string };
 type Sort = string | { label: string };
-type Group = { name: string; step?: string; from?: string; sort?: Sort[]; cap?: unknown; fill?: { status: string; to: unknown }; skip_when_budget_exhausted?: string };
+type Group = { name: string; step?: string; from?: 'learning-due' | 'every-run'; scope?: string[]; sort?: Sort[]; cap?: unknown; fill?: { status: string; to: unknown } };
 type Guard = { step: string; trigger: string; no_ticket?: string };
 export interface Routes { tickets: Row[]; crs: Record<string, Action>; groups: Group[]; navigator: string[]; guards?: { over_budget?: Guard; repeat?: Guard } }
 
-export interface Work { step: string; ticket?: string; cr?: string; head?: string; run?: string; runModel?: string; trigger?: string; reason: string }
+export interface Work { step: string; ticket?: string; cr?: string; head?: string; trigger?: string; reason: string }
+/** What an event task asks for: its tickets (issues), the CR of its head branch and that CR's ticket (prs), or the production steward (releases). */
+export type Scope = 'issues' | 'prs' | 'releases';
 export type Problem = { step: string; id?: string; msg: string };
 export interface NextResult { idle: boolean; holds: string[]; work: Work[]; later: Work[]; errors: Problem[]; budget?: 'exhausted' }
 
-/** The routes of the installed pack, else the package's own copy (an install from before the file). */
-export function readRoutes(root: string): Routes {
-  const installed = join(root, '.agents', 'skills', 'sdlc', 'routes.yml');
-  const file = existsSync(installed) ? installed : new URL('../skills/sdlc/routes.yml', import.meta.url);
-  return parse(readFileSync(file, 'utf8')) as Routes;
+/** The routes of the CLI's own skill pack. */
+export function readRoutes(): Routes {
+  return parse(readFileSync(join(skillsDir(), 'sdlc', 'routes.yml'), 'utf8')) as Routes;
 }
 
 const valueAt = (b: unknown, path: string): unknown =>
@@ -83,13 +84,17 @@ export interface NextDeps {
   classOf?: (cr: CR) => Promise<{ class: string; who: string[] }>;
   head?: () => Promise<string | undefined>;
   now?: number; routes?: Routes;
+  /** Only an event's own work; none: everything (the hourly cycle). `prs` needs `head`, the source branch of the event's CR. */
+  scope?: Scope; head_branch?: string;
 }
 
 /** Reads the state once and returns the cycle's work in the order of the routes, the holds to release and what could not be read. */
 export async function next(d: NextDeps): Promise<NextResult> {
   const { b, board } = d;
   const now = d.now ?? Date.now();
-  const routes = d.routes ?? readRoutes(d.root);
+  const routes = d.routes ?? readRoutes();
+  const { scope } = d;
+  if (scope === 'prs' && !d.head_branch) throw new Error('next --scope prs needs --head <branch>');
   const errors: Problem[] = [];
   const hbTicket = b.heartbeat?.ticket;
   const human = b.board.labels?.human;
@@ -99,6 +104,11 @@ export async function next(d: NextDeps): Promise<NextResult> {
 
   // The board: open tickets; the full item (body, children) where a row reads them; the status of each child and blocker.
   const items = (await board.list({})).filter((i) => i.id !== hbTicket);
+  // A release issue is kept off the board: ask for its label, and the routes send it to ship/cut.
+  const releaseLabel = b.board.labels?.release;
+  if (releaseLabel && scope !== 'prs' && scope !== 'releases') {
+    for (const i of (await read('board list release', () => board.list({ label: releaseLabel }))) ?? []) if (i.id !== hbTicket && !items.some((x) => x.id === i.id)) items.push(i);
+  }
   const statusOf = new Map(items.map((i) => [i.id, i.status]));
   const deep = new Set(routes.tickets.filter((r) => r.children !== undefined || r.blocked !== undefined).flatMap((r) => [r.status].flat() as string[]));
   for (const [n, t] of items.entries()) if (deep.has(t.status)) items[n] = (await read(`board get ${t.id}`, () => board.get(t.id))) ?? t;
@@ -129,11 +139,16 @@ export async function next(d: NextDeps): Promise<NextResult> {
     }
   }
 
+  // An event task sees its own subject only: issues no CR rows, prs the CR of the head branch.
+  if (scope === 'issues') rows = [];
+  const subject = scope === 'prs' ? crs.find((c) => c.source === d.head_branch) : undefined;
+  if (scope === 'prs') rows = rows.filter((r) => r.n === subject?.n);
+
   // The ledger: learning, spend per ticket, the heartbeats a repeat failure is read from.
   const o = ownersFor(b.owners, 'board');
   const comments = hbTicket ? (await read('ledger', () => readLedger(board, hbTicket, o.bots, [...o.product, ...o.factory]))) : undefined;
   const all = comments ? flattenRuns(comments) : [];
-  const learning = comments ? learningState(comments, b.learning?.every_cycles, b.learning?.enabled === true) : { due: false, judge: false };
+  const learning = comments ? learningState(comments, b.learning?.every_cycles, b.learning?.enabled === true) : { due: false };
   const spend = new Map(ticketUse(all, b.cycle?.max_tokens_per_ticket).tickets.filter((t) => t.overBudget).map((t) => [t.ticket, t]));
   const exhausted = b.product?.slo ? (await read('ledger measures', async () => errorBudget(await board.list({ state: 'all' }), b, now)))?.exhausted === true : false;
 
@@ -169,16 +184,6 @@ export async function next(d: NextDeps): Promise<NextResult> {
   }
   for (const q of rows) if (!q.ticket) await fromQueue(q);
 
-  // The ledger's own entries: learn/judge per unscored run in the heartbeats since the newest holding a judge run.
-  const judged = () => {
-    if (!learning.judge || !comments) return [];
-    const beats = comments.filter((c) => parseHeartbeat(c.body));
-    const last = beats.findIndex((c) => (parseHeartbeat(c.body).runs ?? []).some((r: LedgerRun) => r.skill === 'learn/judge'));
-    const window = new Set(last < 0 ? beats : beats.slice(0, last + 1));
-    return flattenRuns(comments.filter((c) => !parseHeartbeat(c.body) || window.has(c)))
-      .filter((r) => r.skill !== 'learn/judge' && r.score === undefined && r.scores?.['done-conditions'] === undefined);
-  };
-
   const item = (id?: string) => items.find((i) => i.id === id);
   const unblocks = new Set(items.flatMap((t) => blockers(t.body)));
   const rank = (w: Work, k: Sort): number => {
@@ -193,12 +198,11 @@ export async function next(d: NextDeps): Promise<NextResult> {
 
   const ordered: Work[] = [];
   for (const g of routes.groups) {
-    let list: Work[] = g.from === 'unscored-runs' ? judged().map((r) => ({ step: g.step!, ticket: r.ticket || hbTicket, ...(r.cr ? { cr: r.cr } : {}), run: r.id, runModel: r.model, reason: `run ${r.id} has no score` }))
-      : g.from === 'learning-due' ? (learning.due ? [{ step: g.step!, reason: 'learning.due' }] : [])
+    if (g.scope && !g.scope.includes(scope ?? 'cycle')) continue; // the group's work belongs to other tasks
+    let list: Work[] = g.from === 'learning-due' ? (learning.due ? [{ step: g.step!, reason: 'learning.due' }] : [])
+      : g.from === 'every-run' ? [{ step: g.step!, reason: 'every run' }]
         : [...(groups.get(g.name) ?? [])];
     if (g.sort) { const keys = g.sort; list = list.map((w, i) => ({ w, i })).sort((x, y) => { for (const k of keys) { const c = rank(x.w, k) - rank(y.w, k); if (c) return c; } return x.i - y.i; }).map((x) => x.w); }
-    const skip = exhausted && g.skip_when_budget_exhausted ? template(g.skip_when_budget_exhausted, b) : undefined;
-    if (skip) list = list.filter((w) => !item(w.ticket)?.labels.includes(skip));
     if (g.cap !== undefined) list = list.slice(0, Math.max(0, Number(template(g.cap, b) ?? Infinity)));
     if (g.fill) list = list.slice(0, Math.max(0, Number(template(g.fill.to, b) ?? 0) - items.filter((i) => i.status === g.fill!.status).length));
     ordered.push(...list);
@@ -223,16 +227,23 @@ export async function next(d: NextDeps): Promise<NextResult> {
   // At most parallel_agents dispatches start now; the rest start as runs finish. The navigator's own steps run now.
   const cap = Number(b.parallel_agents) > 0 ? Number(b.parallel_agents) : Infinity;
   const work: Work[] = [], later: Work[] = [];
-  for (const w of guarded) (navigator.has(w.step) || work.filter((x) => !navigator.has(x.step)).length < cap ? work : later).push(w);
-  const release = [...released];
+  // The prs task keeps only the CR of its head branch and that CR's ticket; the groups' `scope` keeps the other tasks to theirs.
+  const mine = (w: Work) => scope !== 'prs' || (!!subject && (w.cr === subject.n || (!!w.ticket && subject.closes.includes(w.ticket))));
+  for (const w of guarded.filter(mine)) (navigator.has(w.step) || work.filter((x) => !navigator.has(x.step)).length < cap ? work : later).push(w);
+  const release = [...released].filter((id) => !scope || scope === 'issues' || (scope === 'prs' && !!subject?.closes.includes(id)));
   return { idle: !work.length && !later.length && !release.length && !errors.length, holds: release, work, later, errors, ...(exhausted ? { budget: 'exhausted' as const } : {}) };
 }
 
-const USAGE = 'usage: agentic-sdlc next [--ticket <id>] [--idle-exit]';
+const USAGE = 'usage: agentic-sdlc next [--scope issues|prs|releases] [--head <branch>] [--ticket <id>] [--idle-exit]';
 
 export const cli: PortCli = async (argv, ctx) => {
   let a;
-  try { a = parseArgs({ args: argv, options: { ticket: { type: 'string' }, 'idle-exit': { type: 'boolean' } } }); } catch (e) { console.error(`${flagError(e as Error)}\n${USAGE}`); return 2; }
+  try { a = parseArgs({ args: argv, options: { ticket: { type: 'string' }, 'idle-exit': { type: 'boolean' }, scope: { type: 'string' }, head: { type: 'string' } } }); } catch (e) { console.error(`${flagError(e as Error)}\n${USAGE}`); return 2; }
+  // --head alone names the CR of an event: the prs scope.
+  const scope = (a.values.scope ?? (a.values.head ? 'prs' : undefined)) as Scope | undefined;
+  if (scope && !['issues', 'prs', 'releases'].includes(scope)) { console.error(`--scope is issues, prs or releases\n${USAGE}`); return 2; }
+  if (scope === 'prs' && !a.values.head) { console.error(`--scope prs needs --head <branch>\n${USAGE}`); return 2; }
+  if (scope && a.values['idle-exit']) { console.error(`--idle-exit belongs to the whole cycle: it takes no --scope\n${USAGE}`); return 2; }
   try {
     const b = ctx.binding;
     const { createBoard } = await import('./board/index.ts');
@@ -246,7 +257,7 @@ export const cli: PortCli = async (argv, ctx) => {
       const gd = depsOf(ctx);
       classOf = (cr) => approvalWho(gd, cr);
     } catch (e) { errors.push({ step: 'next', msg: `forge: ${(e as Error).message}` }); }
-    const out = await next({ b, root: ctx.root, board, forge, classOf, head: () => headSha(ctx) });
+    const out = await next({ b, root: ctx.root, board, forge, classOf, head: () => headSha(ctx), scope, head_branch: a.values.head });
     out.errors.unshift(...errors);
     out.idle &&= !errors.length;
     const one = a.values.ticket;

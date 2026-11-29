@@ -25,13 +25,13 @@ Feature: Planning and recording the scores of a run
         | run | scorers                                  |
         | v   | done-conditions, by-skill, by-step       |
 
-    Scenario: The evidence names the step file of the installed pack and the skill hash
-      Given an installed skill pack with the review steps
+    Scenario: The evidence names the step file of the CLI's own pack and the skill hash
+      Given a skill pack with the build steps
       And a heartbeat by "local" at "2026-11-08T00:00:00Z" with these runs:
-        | id | skill         |
-        | z  | review/verify |
+        | id | skill        |
+        | z  | build/verify |
       When I run "ledger plan --run z"
-      Then the JSON result "evidence.skill" is ".agents/skills/sdlc-review/steps/verify.md at skillHash abc"
+      Then the JSON result "evidence.skill" is the package file "skills/build/steps/verify.md" followed by " at skillHash abc"
 
   Rule: A hard fact caps the score
 

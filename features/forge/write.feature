@@ -1,4 +1,4 @@
-# Source: src/forge/github.ts "open", "ready", "draft", "sync", "merge", "label", "release", "cut", "comment"; references/architecture.md section 3.2
+# Source: src/forge/github.ts "open", "ready", "draft", "sync", "merge", "close", "label", "release", "cut", "comment"; references/architecture.md section 3.2
 @cli:forge
 Feature: The github forge changes a CR through gh
   Opening, readying, drafting and syncing a CR go through gh or its REST route. A repo that cannot hold draft pull
@@ -61,3 +61,11 @@ Feature: The github forge changes a CR through gh
       And the result "url" is "https://github.com/o/r/releases/tag/v1.2.0"
       And the result "id" is "77"
       And the forge made the call "releases" with "\"target_commitish\":\"release/1.2.0\""
+
+  Rule: A CR is closed without a merge over REST
+
+    Scenario: forge close sets the pull request state to closed
+      Given the repo has the open pull request 5
+      When the forge CLI runs "close 5"
+      Then the exit code is 0
+      And a call includes "-X PATCH repos/o/r/pulls/5 -f state=closed"

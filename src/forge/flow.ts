@@ -137,13 +137,16 @@ export function nextAction(cr: CR, comments: Comment[], b: Binding, now: number,
   const redCheck = required.find((name) => state(name) === 'failure');
   const stuck = required.find((name) => { const s = state(name); return s === undefined || s === 'pending'; });
   const stalled = !!stuck && !!cr.pushedAt && b.stall_minutes > 0 && now - Date.parse(cr.pushedAt) > b.stall_minutes * 60_000;
-  const needsRework = head === 'REMEDIATION REQUIRED' || !!redCheck;
+  const reworkLabel = (b.board?.labels?.rework ?? 'rework').toLowerCase();
+  const labelled = (cr.labels ?? []).some((l) => l.toLowerCase() === reworkLabel);
+  const needsRework = head === 'REMEDIATION REQUIRED' || !!redCheck || labelled;
   const cap = b.cycle?.max_rework ?? 3;
   let r: { action: QueueAction; reason: string };
   if (needsRework && !signalOpen && reworks >= cap) r = { action: 'escalate', reason: 'rework cap' };
   else if (stalled) r = { action: 'escalate', reason: `required check ${stuck} is ${state(stuck!) ?? 'missing'} past stall_minutes` };
   else if (needsRework) r = signalOpen ? { action: 'wait', reason: 'a Signal named by the note is open' }
-    : { action: 'rework', reason: head === 'REMEDIATION REQUIRED' ? 'the review asks for remediation' : `required check ${redCheck} is red` };
+    : head !== 'REMEDIATION REQUIRED' && !labelled && !cr.draft ? { action: 'red', reason: `required check ${redCheck} is red` }
+      : { action: 'rework', reason: labelled ? 'the owner labeled it for rework' : head === 'REMEDIATION REQUIRED' ? 'the review asks for remediation' : `required check ${redCheck} is red` };
   else if (cr.state === 'open' && !head) r = { action: 'review', reason: 'no verdict for this head' };
   else if (cr.state === 'open' && !cr.draft && cr.behind) r = { action: 'sync', reason: 'behind the trunk' };
   else if (cr.state === 'open' && !cr.draft && head === 'PASS') r = { action: 'land', reason: 'the review passed this head' };
