@@ -6,11 +6,17 @@
 // open without one: label signal -> Signals, label idea -> Ideas, else Backlog. The release issues and the heartbeat
 // ticket are off the board's list (a release issue is still read, moved and closed by its number).
 import type { AdapterContext, Board, Comment, Item, LogicalField, Milestone } from '../ports.ts';
-import { MovedError } from '../ports.ts';
+import { MovedError, ownersFor } from '../ports.ts';
+import { shippedOptions } from '../binding.ts';
 import { ghRetry } from '../exec.ts';
 
 const LOGICAL: LogicalField[] = ['size', 'priority', 'lane', 'shipped', 'release_version', 'kind', 'source', 'env'];
 const PAGE = 100;
+/** The values the binding knows for each state-line field a 0.2 label can carry (a label with another value is left alone). */
+const KNOWN = (b: AdapterContext['binding']): Record<string, string[]> => ({
+  status: b?.board?.statuses ?? [], size: b?.sizes ?? [], priority: b?.priorities ?? [], lane: ['Fast', 'Full'],
+  shipped: shippedOptions(b?.product?.environments ?? []), source: b?.board?.signal_streams ?? [], env: b?.product?.environments ?? [],
+});
 /** The 0.2 label prefixes and the state-line field each moved to. */
 const OLD: Record<string, string> = { status: 'status', size: 'size', priority: 'priority', lane: 'lane', shipped: 'shipped', release_version: 'release_version', signal: 'source', env: 'env' };
 export const HEARTBEAT = { title: 'agentic-sdlc heartbeat', body: 'agentic-sdlc heartbeat comments. Not a ticket.' };
@@ -53,8 +59,20 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
   const statusOf = (i: any): string =>
     i.state === 'closed' ? (i.state_reason === 'not_planned' ? 'Cancelled' : 'Done')
       : openStatus(i) ?? (has(i, signalLabel) ? 'Signals' : has(i, ideaLabel) ? 'Ideas' : 'Backlog');
+  // Anyone can open an issue and end its body with a state line. The lane and the size decide the review path (a Fast lane
+  // skips the owner's approval), so they are read only when the issue's author is trusted: any owner role or a bot of
+  // the binding. For another author the lane reads as Full and the size as unset. The status is read whoever wrote it:
+  // the agent writes it, and a forged status cannot skip a gate.
+  const o = ownersFor(ctx.binding?.owners, 'board');
+  const trusted = new Set([...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance, ...o.bots].map((x) => x.toLowerCase()));
+  const parseTrusted = (i: any): State | undefined => {
+    const st = parseState(i.body);
+    if (!st || trusted.has(String(i.user?.login ?? '').toLowerCase())) return st;
+    const { size: _size, ...rest } = st;
+    return { ...rest, lane: 'Full' };
+  };
   const toItem = (i: any, withBody = true): Item => {
-    const st = parseState(i.body) ?? {}, status = statusOf(i);
+    const st = parseTrusted(i) ?? {}, status = statusOf(i);
     const fields: Item['fields'] = {};
     for (const f of LOGICAL) if (st[f] !== undefined) fields[f] = String(st[f]);
     const since = i.state === 'closed' ? i.closed_at : st.since;
@@ -105,24 +123,33 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
     return m.number as number;
   };
 
-  /** 0.2 kept status and fields in labels. Moves them into the state line (never over a value it already holds) and drops them, for every issue; the ids it changed. */
+  /**
+   * 0.2 kept status and fields in labels. Run only when the repo shows 0.2 traces (a `status:*` label). Moves each label whose
+   * value the binding knows into the state line (never over a value it already holds) and drops it; any other label stays,
+   * and so do the bare bug and feature labels (they only set `kind`). A closed issue only loses the converted labels: its
+   * body is written only when a converted field needs it. The ids it changed.
+   */
   const migrate = async (): Promise<string[]> => {
-    const ids: string[] = [];
+    if (![...known!].some((l) => l.startsWith('status:'))) return [];
+    const ids: string[] = [], bindingKnows = KNOWN(ctx.binding);
     for (const i of (await all('issues?state=all')).filter((x) => !x.pull_request)) {
       const patch: Record<string, string> = {}, st = parseState(i.body) ?? {}, keep: string[] = [];
       let changed = false, signal = false;
       for (const l of names(i)) {
         const [k, ...v] = l.split(':'), val = v.join(':'), key = k.toLowerCase();
         const to = Object.hasOwn(OLD, key) ? OLD[key] : undefined;
-        if (v.length && val && to && !(to === 'status' && i.state === 'closed')) { if (st[to] === undefined) patch[to] = val; if (key === 'signal') signal = true; changed = true; }
-        else if (v.length && val && to) changed = true; // a closed issue's status label: its close reason already says it
-        else if (!v.length && ['bug', 'feature'].includes(key)) { if (st.kind === undefined) patch.kind = key; changed = true; }
-        else keep.push(l);
+        const value = v.length && to ? bindingKnows[to]?.find((x) => x.toLowerCase() === val.toLowerCase()) : undefined;
+        if (to && value !== undefined && !(to === 'status' && i.state === 'closed')) { if (st[to] === undefined) patch[to] = value; if (key === 'signal') signal = true; changed = true; }
+        else if (to && value !== undefined) changed = true; // a closed issue's status label: its close reason already says it
+        else {
+          if (!v.length && ['bug', 'feature'].includes(key) && st.kind === undefined && patch.kind === undefined) { patch.kind = key; changed = true; }
+          keep.push(l);
+        }
       }
       if (!changed) continue;
-      if (st.since === undefined) patch.since = new Date().toISOString();
       if (signal && !keep.some((l) => l.toLowerCase() === signalLabel)) keep.push(lab?.signal ?? 'signal');
-      await store(i, patch, { labels: keep });
+      if (Object.keys(patch).length) { if (st.since === undefined) patch.since = new Date().toISOString(); await store(i, patch, { labels: keep }); }
+      else await api('PATCH', `issues/${i.number}`, { labels: keep });
       ids.push(String(i.number));
     }
     return ids;

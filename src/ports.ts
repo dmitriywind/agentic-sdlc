@@ -235,7 +235,7 @@ export interface Binding {
    * compliance are optional roles of the same shape. */
   owners: { product: WhoList; factory: WhoList; operator?: WhoList; security?: WhoList; compliance?: WhoList; bots: Who[] };
   board: {
-    adapter: 'github-issues' | 'local';
+    adapter: 'github-issues';
     options: Record<string, unknown>;
     statuses: string[];
     /** Removed: only a binding written before the rework still has it. */

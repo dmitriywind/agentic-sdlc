@@ -65,7 +65,7 @@ const DEFAULTS: Record<string, { options: Record<string, unknown>; env: Record<s
 
 // github-issues: a fake REST repo behind `gh api -X <method> <url>`; every call is kept with its JSON input
 const iss = (number: number, labels: string[], extra: Record<string, unknown> = {}) =>
-  ({ number, id: number * 10, title: `t${number}`, body: '', html_url: `u${number}`, labels: labels.map((name) => ({ name })), assignees: [], ...extra });
+  ({ number, id: number * 10, title: `t${number}`, body: '', html_url: `u${number}`, user: { login: 'fo' }, labels: labels.map((name) => ({ name })), assignees: [], ...extra });
 const STATE = /\n*<!-- agentic-sdlc:state (\{.*\}) -->\s*$/;
 /** The state line as the issue body ends with it: `status=Ready, size=S` to its JSON. */
 const stateLine = (kv: string, since = '2026-11-01T00:00:00Z') => `text\n\n<!-- agentic-sdlc:state ${JSON.stringify({ since, ...Object.fromEntries(csv(kv).map((x) => x.split('='))) })} -->`;
@@ -108,7 +108,7 @@ const boardOf = (w: World): Board => {
   const s = w.state;
   if (s.board) return s.board;
   const name: string = s.adapter;
-  w.binding({ board: { adapter: name, fields: { size: 'Size', release_version: 'Release Version' } } });
+  w.binding({ owners: { factory: 'fo', bots: ['bot'] }, board: { adapter: name, fields: { size: 'Size', release_version: 'Release Version' } } });
   const ctx: AdapterContext = w.adapterContext(s.options);
   ctx.exec = issuesExec(w) as AdapterContext['exec'];
   ctx.env = w.env;
@@ -140,7 +140,8 @@ Given('the repo has these issues:', (w, t: DataTable) => {
     ...(r.title ? { title: r.title } : {}),
     ...(r['state line'] ? { body: stateLine(r['state line'], r.since || undefined) + (r['text after'] ? `\n${r['text after']}` : '') } : {}),
     ...(r['state reason'] ? { state_reason: r['state reason'] } : {}),
-    ...(r.assignee ? { assignees: [{ login: r.assignee }] } : {}),
+    ...(r.author ? { user: { login: r.author } } : {}), // the default author is the factory owner "fo"
+    ...(r.assignee ?{ assignees: [{ login: r.assignee }] } : {}),
     ...(r.milestone ? { milestone: { title: r.milestone } } : {}),
   })));
 });
@@ -349,3 +350,4 @@ Then('the page maps the shipped value {string} to the environment {string}', (w,
 Then('the page holds no {string}', (w, text: string) => assert.ok(!pageOf(w).html.includes(text)));
 Then('the issue {int} has the milestone {string}', (w, n: number, title: string) => assert.equal(issueOf(w, n).milestone?.title, title));
 Then('the issue {int} has exactly one state line', (w, n: number) => assert.equal((issueOf(w, n).body.match(/agentic-sdlc:state/g) ?? []).length, 1));
+Then('the issue {int} has no state line', (w, n: number) => assert.ok(!STATE.test(issueOf(w, n).body ?? ''), 'the issue has a state line'));
