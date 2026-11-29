@@ -87,7 +87,7 @@ const issuesExec = (w: World) => (cmd: string, args: string[], o?: { input?: str
   const labels: string[] = (s.repoLabels ??= []);
   const it = issues.find((i) => i.number === Number(path.split('/')[1]));
   if (path === 'issues' && method === 'GET') return pageOf(new URLSearchParams(qs).get('state') === 'all' ? issues : issues.filter((i) => i.state !== 'closed'));
-  if (path === 'issues') { const i = { number: 100 + issues.length, id: 9000, ...input, labels: names(input.labels) }; issues.push(i); return JSON.stringify(i); }
+  if (path === 'issues') { const i = { number: 100 + issues.length, id: 9000, user: { login: 'fo' }, ...input, labels: names(input.labels) }; issues.push(i); return JSON.stringify(i); }
   if (path === 'labels') { if (method === 'POST') labels.push(input.name); return method === 'GET' ? pageOf(names(labels)) : '{}'; }
   if (path === 'milestones') {
     const ms: Any[] = (s.milestones ??= []);
@@ -97,7 +97,7 @@ const issuesExec = (w: World) => (cmd: string, args: string[], o?: { input?: str
     if (method === 'PATCH') Object.assign(it, input, input.labels ? { labels: names(input.labels) } : {});
     return JSON.stringify(it);
   }
-  if (path.endsWith('/comments')) return method === 'POST' ? JSON.stringify({ id: 5, html_url: 'c5' }) : pageOf(it.comments ?? []);
+  if (path.endsWith('/comments')) return method === 'POST' ? JSON.stringify((it.comments = [...(it.comments ?? []), { id: 5, user: { login: 'bot' }, created_at: String((it.comments ?? []).length + 100), body: input.body, html_url: 'c5' }]).at(-1)) : pageOf(it.comments ?? []);
   if (path.endsWith('/sub_issues')) return '[]';
   if (path.endsWith('/parent')) throw new Error('404');
   return '{}';
@@ -152,6 +152,14 @@ Given('the repo has these milestones:', (w, t: DataTable) => {
 Given('the board has no milestone support', (w) => { w.state.noMilestones = true; });
 Given('the issue {int} has {int} comments saying {string}', (w, n: number, count: number, text: string) => {
   w.state.issues.find((i: Any) => i.number === n).comments = Array.from({ length: count }, (_, k) => ({ id: k, user: { login: 'bot' }, created_at: String(k), body: text, html_url: '' }));
+});
+Given('the issue {int} has the comment by {string} saying {string}', (w, n: number, who: string, text: string) => {
+  const i = w.state.issues.find((x: Any) => x.number === n);
+  (i.comments ??= []).push({ id: 50, user: { login: who }, created_at: '1', body: text, html_url: '' });
+});
+Then('the issue {int} has the state comment {string}', (w, n: number, status: string) => {
+  const c = w.state.issues.find((x: Any) => x.number === n).comments.at(-1);
+  assert.equal(JSON.parse(/\{.*\}/.exec(c.body)![0]).status, status);
 });
 Given('the comment {int} of the issue {int} says {string}', (w, k: number, n: number, text: string) => { w.state.issues.find((i: Any) => i.number === n).comments[k].body = text; });
 Given('gh fails {int} times with {string} before it answers', (w, times: number, message: string) => {

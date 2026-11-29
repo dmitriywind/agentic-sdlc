@@ -27,8 +27,8 @@ export async function stewardWork(d: Pick<Deps, 'binding' | 'board' | 'forge'>, 
   const newest = (await d.forge.deployments(env, 1))[0];
   if (!newest) return false;
   if (['failure', 'error'].includes(newest.state)) {
-    const label = (d.binding.board.labels as { signal?: string }).signal ?? 'signal';
-    return !(await d.board.list({ label, state: 'all' })).some((x) => x.title.includes(`(deployment ${newest.id})`));
+    // No label filter: triage may have removed the signal label.
+    return !(await d.board.list({ state: 'all' })).some((x) => x.title.includes(`(deployment ${newest.id})`));
   }
   if (newest.state !== 'success') return ['in_progress', 'queued', 'pending'].includes(newest.state);
   const opts = shippedOptions(d.binding.product.environments), rank = (s?: string) => opts.indexOf(s || opts[0]);
@@ -44,8 +44,7 @@ export async function steward(d: Deps, env: string): Promise<{ env: string; sha?
   const newest = deployments[0];
   if (newest && ['failure', 'error'].includes(newest.state)) {
     const tag = `(deployment ${newest.id})`;
-    const label = (d.binding.board.labels as { signal?: string }).signal ?? 'signal';
-    const filed = (await d.board.list({ label, state: 'all' })).find((x) => x.title.includes(tag));
+    const filed = (await d.board.list({ state: 'all' })).find((x) => x.title.includes(tag));
     out.signal = filed ? filed.id : (await signal(d, 'deploy', `Deploy to ${env} failed at ${newest.sha.slice(0, 12)} ${tag}`, `Deploy to ${env} failed.\nsha: ${newest.sha}\nurl: ${newest.url}`, { env })).id;
   }
   const ok = deployments.find((x) => x.state === 'success');

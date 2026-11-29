@@ -55,24 +55,25 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
   const boarded = (i: any) => !i.pull_request && !has(i, releaseLabel) && !heartbeat(i);
   const done = ctx.binding?.board?.done_statuses ?? ['Done', 'Cancelled'];
   // An open issue ignores a done status in its state line (it was reopened).
-  const openStatus = (i: any) => { const s = parseState(i.body)?.status; return s && !done.includes(s) ? s : undefined; };
-  const statusOf = (i: any): string =>
-    i.state === 'closed' ? (i.state_reason === 'not_planned' ? 'Cancelled' : 'Done')
-      : openStatus(i) ?? (has(i, signalLabel) ? 'Signals' : has(i, ideaLabel) ? 'Ideas' : 'Backlog');
-  // Anyone can open an issue and end its body with a state line. The lane and the size decide the review path (a Fast lane
-  // skips the owner's approval), so they are read only when the issue's author is trusted: any owner role or a bot of
-  // the binding. For another author the lane reads as Full and the size as unset. The status is read whoever wrote it:
-  // the agent writes it, and a forged status cannot skip a gate.
+  const statusOf = (i: any, st?: State): string => {
+    const s = st?.status;
+    return i.state === 'closed' ? (i.state_reason === 'not_planned' ? 'Cancelled' : 'Done')
+      : s && !done.includes(s) ? s : has(i, signalLabel) ? 'Signals' : has(i, ideaLabel) ? 'Ideas' : 'Backlog';
+  };
+  // Anyone can open an issue and end its body with a state line, and the lane and the size decide the review path. So an issue
+  // whose author is not trusted (an owner role or a bot of the binding) has its whole body line ignored: its state is the newest
+  // `<!-- agentic-sdlc:state {...} -->` comment by a trusted author, which `move` and `set` post for it; none means no state.
   const o = ownersFor(ctx.binding?.owners, 'board');
   const trusted = new Set([...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance, ...o.bots].map((x) => x.toLowerCase()));
-  const parseTrusted = (i: any): State | undefined => {
-    const st = parseState(i.body);
-    if (!st || trusted.has(String(i.user?.login ?? '').toLowerCase())) return st;
-    const { size: _size, ...rest } = st;
-    return { ...rest, lane: 'Full' };
+  const isTrusted = (x: any) => trusted.has(String(x?.user?.login ?? '').toLowerCase());
+  // ponytail: one comments read per untrusted-author issue that has comments; cache or label it if a list of strangers' issues grows large.
+  const stateOf = async (i: any): Promise<State | undefined> => {
+    if (isTrusted(i)) return parseState(i.body);
+    if (i.comments === 0) return undefined;
+    return (await all(`issues/${i.number}/comments`)).filter((c) => isTrusted(c)).map((c) => parseState(c.body)).filter(Boolean).pop();
   };
-  const toItem = (i: any, withBody = true): Item => {
-    const st = parseTrusted(i) ?? {}, status = statusOf(i);
+  const toItem = async (i: any, withBody = true): Promise<Item> => {
+    const st = (await stateOf(i)) ?? {}, status = statusOf(i, st);
     const fields: Item['fields'] = {};
     for (const f of LOGICAL) if (st[f] !== undefined) fields[f] = String(st[f]);
     const since = i.state === 'closed' ? i.closed_at : st.since;
@@ -91,15 +92,18 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
   const issue = (id: string) => api('GET', `issues/${id}`);
   /** Rewrites the state line of the issue (a null value drops the key) in one PATCH, with `extra` fields beside the body. */
   const store = async (i: any, patch: Record<string, string | null>, extra: Record<string, unknown> = {}) => {
-    const st = { ...(parseState(i.body) ?? {}) };
+    const st = { ...((await stateOf(i)) ?? {}) };
     for (const [k, v] of Object.entries(patch)) { if (v === null) delete st[k]; else st[k] = v; }
-    await api('PATCH', `issues/${i.number}`, { ...extra, body: withState(i.body, st) });
+    if (isTrusted(i)) return void await api('PATCH', `issues/${i.number}`, { ...extra, body: withState(i.body, st) });
+    // A stranger's issue keeps its body: the state goes in a comment by the CLI's own identity (the newest one wins).
+    if (Object.keys(extra).length) await api('PATCH', `issues/${i.number}`, extra);
+    await api('POST', `issues/${i.number}/comments`, { body: `<!-- agentic-sdlc:state ${JSON.stringify(st)} -->` });
   };
   const get = async (id: string): Promise<Item> => {
     const raw = await issue(id);
     // A release issue is read here (ship/cut reads, moves and closes it); it is only kept out of the plain list.
     if (raw.pull_request || heartbeat(raw)) throw new Error(`#${id} is not on the board`);
-    const out = toItem(raw);
+    const out = await toItem(raw);
     try {
       out.children = (await all(`issues/${id}/sub_issues`)).map((s) => String(s.number));
       const p = await api('GET', `issues/${id}/parent`);
@@ -109,7 +113,7 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
   };
   const move = async (id: string, status: string, onlyFrom?: string, extra?: Record<string, unknown>) => {
     const i = await issue(id);
-    const cur = statusOf(i);
+    const cur = statusOf(i, await stateOf(i));
     if (onlyFrom && cur !== onlyFrom) throw new MovedError(id, onlyFrom, cur);
     // A done status closes the issue (Cancelled: not planned), a closed issue moved to an open status reopens it.
     const closes = done.includes(status) ? { state: 'closed', state_reason: status === 'Cancelled' ? 'not_planned' : 'completed' } : i.state === 'closed' ? { state: 'open' } : {};
@@ -164,11 +168,12 @@ export function createGithubIssuesBoard(ctx: AdapterContext): Board {
     async list(q = {}) {
       const words = (q.search ?? '').toLowerCase().split(/\s+/).filter(Boolean);
       // Open issues only, with no body: the list is read every cycle. state 'all' adds the closed ones (Done, Cancelled).
-      return (await all(`issues?state=${q.state === 'all' ? 'all' : 'open'}`))
+      const found = (await all(`issues?state=${q.state === 'all' ? 'all' : 'open'}`))
         // A release issue is off the board; asking for its label lists it (`next` routes it to ship/cut).
         .filter((i) => boarded(i) || (q.label?.toLowerCase() === releaseLabel && has(i, releaseLabel) && !i.pull_request && !heartbeat(i)))
         .filter((i) => words.every((w) => `${i.title}\n${stripState(i.body)}`.toLowerCase().includes(w)))
-        .map((i) => toItem(i, false))
+        ;
+      return (await Promise.all(found.map((i) => toItem(i, false))))
         .filter((i) => (!q.status?.length || q.status.includes(i.status)) && (!q.label || i.labels.includes(q.label)));
     },
     get,

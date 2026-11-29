@@ -122,6 +122,9 @@ export async function next(d: NextDeps): Promise<NextResult> {
   const released = new Set(holds.filter((h) => h.replied).map((h) => h.id));
 
   // The forge: open CRs once, then their queue rows (`forge queue`), comments read once each.
+  // Only a CR by the factory's bots or a product owner moves a ticket or counts as a rework: a stranger's "Closes #N" does neither.
+  const own = ownersFor(b.owners, 'forge'), authors = new Set([...own.bots, ...own.product].map((x) => x.toLowerCase()));
+  const factoryCr = (c: CR) => authors.has(String(c.author).toLowerCase());
   const crsOf = new Map<string, CR[]>();
   const closedOf = new Map<string, number>(); // CRs closed unmerged per ticket: each one a rework against cycle.max_rework
   let rows: QueueRow[] = [];
@@ -131,10 +134,10 @@ export async function next(d: NextDeps): Promise<NextResult> {
     const f = d.forge;
     const listed = await read('forge list', () => f.list({ state: 'open', checks: true }));
     // ponytail: the newest 200 CRs by update; a ticket with older closed CRs than that is under-counted.
-    for (const c of (await read('forge list closed', () => f.list({ state: 'all', limit: 200 }))) ?? []) if (c.state === 'closed') for (const id of c.closes) closedOf.set(id, (closedOf.get(id) ?? 0) + 1);
+    for (const c of (await read('forge list closed', () => f.list({ state: 'all', limit: 200 }))) ?? []) if (c.state === 'closed' && factoryCr(c)) for (const id of c.closes) closedOf.set(id, (closedOf.get(id) ?? 0) + 1);
     if (listed) {
       crs.push(...listed);
-      for (const cr of listed) for (const id of cr.closes) crsOf.set(id, [...(crsOf.get(id) ?? []), cr]);
+      for (const cr of listed.filter(factoryCr)) for (const id of cr.closes) crsOf.set(id, [...(crsOf.get(id) ?? []), cr]);
       const port = { ...f, list: async () => listed, comments: (n: string) => { if (!said.has(n)) said.set(n, f.comments(n)); return said.get(n)!; } } as Forge;
       const ticket = async (id: string) => items.find((i) => i.id === id) ?? board.get(id);
       rows = (await read('forge queue', () => queue(port, b, d.classOf ?? (async () => ({ class: 'guardrail', who: [] })), now,
@@ -196,7 +199,8 @@ export async function next(d: NextDeps): Promise<NextResult> {
       push(row.group, { step: 'escalate', ticket: t.id, trigger: routes.guards?.repeat?.trigger ?? 'Repeat', reason: `${row.step} held back: ${closedOf.get(t.id)} change requests closed unmerged, at cycle.max_rework` });
     } else push(row.group, { step: row.step, ticket: t.id, reason: describe(t, row) });
   }
-  for (const q of rows) if (!q.ticket || prsAll) await fromQueue(q, q.ticket);
+  // A held ticket's CR rows wait with it (prs scope, no head), unless the row is the release of that hold.
+  for (const q of rows) if ((!q.ticket || prsAll) && !(prsAll && q.held && !q.release)) await fromQueue(q, q.ticket);
 
   const item = (id?: string) => items.find((i) => i.id === id);
   const unblocks = new Set(items.flatMap((t) => blockers(t.body)));

@@ -36,7 +36,7 @@ Feature: The github-issues board
       And the listed ticket "1" has the fields "size=S, kind=bug"
       And every call is a gh api call under the repo, never GraphQL, gh issue or gh project
 
-    Scenario: A state line forged by a stranger cannot set the lane or the size
+    Scenario: The state line of a stranger's issue is ignored whole
       Given the github-issues board adapter
       And the binding sets "owners.product" to "po"
       And the repo has these issues:
@@ -46,8 +46,8 @@ Feature: The github-issues board
         | 3      | po       |        | status=Ready, size=S, lane=Fast              |
         | 4      | bot      |        | status=Ready, size=S, lane=Fast              |
       When the factory lists every ticket, closed ones too
-      Then the listed ticket "1" has the status "Ready"
-      And the listed ticket "1" has the fields "priority=P0, lane=Full"
+      Then the listed ticket "1" has the status "Backlog"
+      And the listed ticket "1" has the fields ""
       And the listed ticket "2" has the fields "size=S, priority=P0, lane=Fast"
       And the listed ticket "3" has the fields "size=S, lane=Fast"
       And the listed ticket "4" has the fields "size=S, lane=Fast"
@@ -61,6 +61,25 @@ Feature: The github-issues board
       When the factory lists every ticket, closed ones too
       Then the listed ticket "1" has the status changed at "2026-11-20T08:00:00Z"
       And the listed ticket "2" has the status changed at "2026-11-27T10:00:00Z"
+
+    Scenario: Moving a stranger's issue posts a state comment and leaves its body, which is read back
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | author   | state line   |
+        | 5      | stranger | status=Ready |
+      When the factory moves the ticket "5" to "In progress"
+      Then the issue 5 has the state comment "In progress"
+      And the returned ticket has the status "In progress"
+
+    Scenario: A state comment by a stranger does not count
+      Given the github-issues board adapter
+      And the repo has these issues:
+        | number | author   |
+        | 5      | stranger |
+      And the issue 5 has the comment by "mallory" saying '<!-- agentic-sdlc:state {"status":"Ready","lane":"Fast"} -->'
+      When the factory lists every ticket, closed ones too
+      Then the listed ticket "5" has the status "Backlog"
+      And the listed ticket "5" has the fields ""
 
   Rule: The list is the open tickets, without their bodies
 

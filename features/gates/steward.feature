@@ -150,6 +150,17 @@ Feature: The steward ships what the deployments ran
       Then no Signal is opened
       And the gate result "signal" is "9"
 
+    Scenario: A Signal whose signal label triage removed is still found by its title
+      Given these tickets are on the board:
+        | id | status  | labels | title                                            | source |
+        | 9  | Backlog |        | Deploy to staging failed at bad1 (deployment 12) | deploy |
+      And these deployments of "staging" are on the forge, newest first:
+        | id | sha  | state   |
+        | 12 | bad1 | failure |
+      When the steward runs for "staging"
+      Then no Signal is opened
+      And the gate result "signal" is "9"
+
     Scenario: A Signal already closed for the deployment is not filed again next run
       Given these tickets are on the board:
         | id | status    | labels | title                                            | source |
