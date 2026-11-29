@@ -77,7 +77,6 @@ export class World {
       version: 2,
       board: { adapter: 'local', options: {}, statuses: [], fields: { size: 'Size', priority: 'Priority' } },
       priorities: ['P0', 'High', 'Default', 'Low'],
-      executors: { default: { kind: 'harness' } },
     }, this.bindingPatch);
     // YAML is a superset of JSON: the CLI reads this file as YAML.
     this.write('.agents/binding.yml', JSON.stringify(b, null, 2));

@@ -1,7 +1,7 @@
 # Source: src/gates.ts "signalOnRed"
 @gate:signal-on-red
 Feature: Gate signal-on-red
-  A red trunk or release run opens a Signal, so that a red build is never missed. The Signal holds a redacted summary.
+  A red trunk run opens a Signal, so that a red build is never missed. The Signal holds a redacted summary.
 
   Background:
     Given these runs are on the forge:
@@ -13,7 +13,7 @@ Feature: Gate signal-on-red
       | 987 | ci  | main           | failure | https://u:p@ci.example/run/987?token=SECRET   |
       | 988 | ci  | main           | failure | https://ci.example/run/988                    |
 
-  Rule: A run that is not red on the trunk or a release line opens no Signal
+  Rule: A run that is not red on the trunk opens no Signal
 
     Scenario Outline: A run that is green, pending or on another ref is left alone
       When the signal-on-red gate runs for the run "<run>"
@@ -22,11 +22,11 @@ Feature: Gate signal-on-red
       And no Signal is opened
 
       Examples:
-        | run | reason                        |
-        | 1   | is not trunk or a release line |
-        | 2   | did not fail                  |
+        | run | reason       |
+        | 1   | is not trunk |
+        | 2   | did not fail |
 
-  Rule: A red run on the trunk or a release line opens one Signal
+  Rule: A red run on the trunk opens one Signal
 
     Scenario: The Signal holds the run without the credentials of its URL
       When the signal-on-red gate runs for the run "987"

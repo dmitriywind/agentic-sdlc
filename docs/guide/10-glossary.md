@@ -12,7 +12,7 @@ meaning when you point at it.
 | ticket | One GitHub issue on the board. Its status label says where it stands. |
 | status | Where a ticket stands: Ideas, Signals, Backlog, Ready, In progress, In review, Done or Cancelled. |
 | Signal | Raw input on the board, with a signal: label: your report, an alert, a red CI run, a failed deploy. plan/triage decides on it. |
-| skill | One phase of the process, written for agents: sdlc, plan, build, review, ship, learn, escalate, and setup. |
+| skill | One phase of the process, written for agents: sdlc, plan, build, review, learn, escalate, and setup. |
 | step | The unit that runs, named skill/step, such as plan/shape or review/review. A skill with one step runs by its name, such as build. |
 | navigator | The sdlc skill: it runs one cycle and routes each ticket and pull request to its next step. |
 | binding | The file .agents/binding.yml: every value of your project. |

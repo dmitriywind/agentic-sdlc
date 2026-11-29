@@ -1,7 +1,7 @@
 # Source: src/dispatch.ts "cli" (idempotency, claim, re-read after the claim); skills/sdlc/references/contract.md
 @cli:dispatch
 Feature: A dispatch starts one run per key
-  Before an executor starts, dispatch posts a marker comment for the run's key. A marker by a trusted bot inside
+  Before a step starts, dispatch posts a marker comment for the run's key. A marker by a trusted bot inside
   cycle.dedupe_minutes means the same dispatch already started: a double fire. A run that has not posted its own done
   line blocks a second start until stall_minutes. A finished run never blocks.
 

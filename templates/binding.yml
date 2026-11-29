@@ -2,26 +2,24 @@
 # "unresolved: <hint>" marks a value init could not know; the setup skill or you replace it, and
 # `agentic-sdlc validate --json` lists every one. Secrets never go here: name env vars.
 version: 2
-profile: individual # individual | organization
 owners: # a login, { board, forge }, or a list (the first is the primary); optional: operator, security, compliance
   product: "unresolved: the product owner's forge login"
   factory: "unresolved: the factory owner's forge login"
   bots: ["unresolved: the forge login the factory runs as"]
 
-board: # optional: later_milestone, page (the URL of the published board page), scope { label, home, repos }
-  adapter: github-issues # github-issues | local
-  options: {} # github-issues: { repo: owner/name, field_ids?: { status: <id>, ... } }; local: {}
+board: # optional: later_milestone, page (the URL of the published board page)
+  adapter: github-issues
+  options: {} # github-issues: { repo: owner/name, field_ids?: { status: <id>, ... } }
   statuses: [Ideas, Signals, Backlog, Ready, In progress, In review, Done, Cancelled]
   fields: { size: Size, priority: Priority, lane: Lane, shipped: Shipped, release_version: Release Version }
-  labels: { human: needs-human, bug: bug, feature: feature, release: release }
+  labels: { human: needs-human, bug: bug, feature: feature }
   env_labels: [env:staging, env:production]
   done_statuses: [Done, Cancelled]
   signal_streams: [alert, feedback, owner, security, ci, deploy, maintenance, factory] # label signal:<stream>
 
 forge:
   adapter: github
-  options: {} # github: { repo: owner/name, token_env?, review_token_env? }
-  review_identity: "" # empty: one identity (yours); set: the separate review account
+  options: {} # github: { repo: owner/name, token_env? }
   human_approval: full-lane # full-lane | always | never
   approval_label: approved # the label the owner applies to approve a CR head
   provenance: off # off | warn | require
@@ -37,19 +35,14 @@ vcs:
   trunk: "unresolved: the default branch"
   change_pattern: "feature/<ticket>-<name>"
   factory_change_pattern: "sdlc/<name>"
-  release_prefix: release/
   tag_prefix: v
-  version_scheme: calver # calver | semver
 
 product: # optional: slo { change_failure_rate_max, window_days }
   environments: [staging, production] # ordered; the last is where users get value
-  delivery: continuous # continuous | release-line
   evidence: [] # sbom | provenance | signature
   proofs: [test, eval, visual, data-check, computer-use, manual]
 
-# executors.<skill>[/<step>]: { kind: harness | command, run?, mcps?, secrets?, sandbox?, model?, max_turns?, max_tokens?, max_minutes? }
-executors: { default: { kind: harness } }
-mcps: { browser: { command: "npx @playwright/mcp" } }
+# optional: executors.<skill>[/<step>] (and default): { model?, max_turns?, max_tokens?, max_minutes? }, the step's overrides
 # optional: traces { uri }, agent_command (bench run)
 models: { fast: sonnet, balanced: sonnet, deep: opus } # tier -> model, the one home: init writes .claude/agents/sdlc-<tier>.md from it
 

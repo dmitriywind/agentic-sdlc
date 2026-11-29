@@ -5,14 +5,13 @@ Feature: Gate branch-names
 
   Rule: A change line inside the binding patterns is allowed
 
-    Scenario Outline: The trunk, a release line, a ticket line, a factory line or a dependency bot line is allowed
+    Scenario Outline: A ticket line, a factory line or a dependency bot line is allowed
       When the branch-names gate checks "<name>"
       Then the change line is allowed
 
       Examples:
         | name              |
         | PROJ-45/add-login |
-        | release/1.0       |
         | factory/tune      |
         | dependabot/npm/x  |
 

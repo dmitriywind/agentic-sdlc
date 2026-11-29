@@ -1,7 +1,7 @@
 # Source: src/gates.ts "review"; src/comments.ts "selectComments", "verdictOf"; templates/gates/github/agentic-sdlc-cr.yml job review-gate
 @gate:review
-Feature: Gate review (one identity)
-  With one identity, CI posts the review status from the agent's review report, so that a cloud session, which cannot
+Feature: Gate review
+  CI posts the review status from the agent's review report, so that a cloud session, which cannot
   write commit statuses, still gets a green review. The newest trusted report for the head decides.
 
   Background:

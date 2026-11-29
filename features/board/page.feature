@@ -49,7 +49,7 @@ Feature: The board page shows the owner the whole board
     Given the binding sets "priorities" to the list "P0, </script><b>"
     When the factory builds the board page on "2026-11-28T12:00:00Z"
     Then the page names the repo "o/r" and the environments "staging, production"
-    And the page maps the shipped value "In release" to the environment "staging"
+    And the page maps the shipped value "On staging" to the environment "staging"
     And the page holds no "</script><b>"
     And the page tells the connector to create a ticket with the label "feature"
     And the page may cancel tickets: "true"

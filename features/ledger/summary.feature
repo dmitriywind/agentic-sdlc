@@ -1,7 +1,7 @@
 # Source: src/ledger.ts "summarise", "clusters", "byScorer", "ticketUse", "learningState"; skills/sdlc/SKILL.md "Run one cycle"
 @cli:ledger
 Feature: The summary of the ledger
-  `agentic-sdlc ledger summary` groups the runs by step, skill, model, executor and scorer, clusters the failures that
+  `agentic-sdlc ledger summary` groups the runs by step, skill, model and scorer, clusters the failures that
   repeat, rolls the tokens up per ticket, and says whether learning is due.
 
   Background:
@@ -12,13 +12,13 @@ Feature: The summary of the ledger
 
     Background:
       Given a heartbeat by "bot" at "2026-11-08T00:00:00Z" with these runs:
-        | id | score | minutes | outcome | model | ticket | error                                                    | skill      | executor | ref   |
-        | 1  | 4     | 10      | done    | m1    |        |                                                          | build      |          |       |
-        | 2  | 2     | 5       | failed  | m1    | 7      | Fast_check red in src/x.ts at 3f9c2d1e for "PROJ-45"     | build      |          |       |
-        | 3  | 1     |         | failed  | m2    | 8      | fast_check red in lib/y.ts at 0a1b2c3d4e for "LIN-9"     | build      |          |       |
-        | 4  |       |         | failed  | m1    |        | once only                                                | plan/shape | command  | bot-1 |
+        | id | score | minutes | outcome | model | ticket | error                                                    | skill      | ref   |
+        | 1  | 4     | 10      | done    | m1    |        |                                                          | build      |       |
+        | 2  | 2     | 5       | failed  | m1    | 7      | Fast_check red in src/x.ts at 3f9c2d1e for "PROJ-45"     | build      |       |
+        | 3  | 1     |         | failed  | m2    | 8      | fast_check red in lib/y.ts at 0a1b2c3d4e for "LIN-9"     | build      |       |
+        | 4  |       |         | failed  | m1    |        | once only                                                | plan/shape | bot-1 |
 
-    Scenario: The runs are grouped by skill, model and executor
+    Scenario: The runs are grouped by skill and model
       When I run "ledger summary"
       Then the JSON result has these values:
         | path                       | value |
@@ -27,8 +27,6 @@ Feature: The summary of the ledger
         | bySkill.build.failureRate  | 0.667 |
         | bySkill.build.minutes      | 15    |
         | byModel.m2.runs            | 1     |
-        | byExecutor.harness.runs    | 3     |
-        | byExecutor.command.runs    | 1     |
 
     Scenario: Failures with the same error, once ids, paths and shas are removed, are one cluster of two runs
       When I run "ledger summary"

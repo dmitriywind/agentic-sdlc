@@ -26,7 +26,7 @@ export function personSteps(b: Binding, trunkLines: string[]): Person[] {
     { step: 'Install the Claude GitHub App on the repo', where: `https://github.com/apps/claude/installations/new (pick ${repo} only)`, verified: null },
     {
       step: 'Create the cloud routine that runs one cycle',
-      where: 'https://claude.ai/code/routines > New routine: this repo; an environment with AGENTIC_SDLC_UNATTENDED=1 and the setup script of templates/runner/claude-routine.md; model: the binding\'s models.fast',
+      where: 'https://claude.ai/code/routines > New routine: this repo; an environment with the setup script of templates/runner/claude-routine.md; model: the binding\'s models.fast',
       text: 'Prompt: the text of .agents/cycle-prompt.md below its --- line. Triggers: a Schedule (custom cron, at least 1 hour apart, e.g. 7 */2 * * *) and, where the routine offers it, a GitHub event trigger on Issues (opened, labeled) for this repo',
       verified: null,
     },

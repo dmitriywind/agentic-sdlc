@@ -4,13 +4,12 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rm
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, parseDocument } from 'yaml';
-import { ADAPTERS, BINDING_PATH, PROFILES, UNRESOLVED, bindingWarnings, loadBinding, unresolved, unresolvedValue, validateBinding } from './binding.ts';
-import { HEARTBEAT, createBoard } from './board/index.ts';
+import { BINDING_PATH, UNRESOLVED, bindingWarnings, loadBinding, unresolved, unresolvedValue, validateBinding } from './binding.ts';
+import { createBoard } from './board/index.ts';
 import { createForge } from './forge/index.ts';
 import { createVcs } from './vcs/index.ts';
-import { createLocalBoard } from './board/local.ts';
-import type { AdapterContext, Binding, PortCli } from './ports.ts';
-import { DEFAULTS, COPY_PREFIX, bindWorkflow, knownHashes, lfSha, oneIdentityRuleset, releasedHash, renameSkill, sha, skillNames, type Bound } from './pristine.ts';
+import type { Binding, PortCli } from './ports.ts';
+import { DEFAULTS, COPY_PREFIX, bindWorkflow, knownHashes, lfSha, releasedHash, renameSkill, sha, skillNames, type Bound } from './pristine.ts';
 import { readSkills, scorerTargets } from './skills.ts';
 
 const START = '<!-- agentic-sdlc:start -->';
@@ -20,9 +19,7 @@ Work lives on the board named in \`.agents/binding.yml\`. Before any work, invok
 Never duplicate the process here: the skills own it, the binding owns the project values.
 ${END}`;
 const INSTALL_LOCK = '.agents/install.lock.json';
-const LEGACY_LOCK = '.agents/skills.lock.json'; // read once, so an install from before the one lock upgrades cleanly
 const TIERS = ['fast', 'balanced', 'deep'];
-const FORGES = ['github'];
 
 /** The folder holding package.json, walking up from this file. AGENTIC_SDLC_PACKAGE overrides it (tests). */
 export function packageRoot(env: NodeJS.ProcessEnv = process.env): string {
@@ -36,7 +33,7 @@ export function packageRoot(env: NodeJS.ProcessEnv = process.env): string {
   return d;
 }
 
-const INIT_FLAGS = ['board', 'forge', 'vcs', 'harness', 'profile', 'ref', 'force', 'upgrade', 'no-plugin'];
+const INIT_FLAGS = ['ref', 'force', 'upgrade', 'no-plugin'];
 const flagsOf = (argv: string[]) => {
   const f: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
@@ -81,13 +78,11 @@ class Installer {
   bound: Bound = DEFAULTS;
   constructor(root: string, pkg: string, force: boolean, log: string[]) {
     this.root = root; this.pkg = pkg; this.force = force; this.log = log; this.known = knownHashes(pkg);
-    for (const f of [LEGACY_LOCK, INSTALL_LOCK]) {
-      const file = join(root, f);
-      if (existsSync(file)) Object.assign(this.lock, readJson(file));
-    }
+    const file = join(root, INSTALL_LOCK);
+    if (existsSync(file)) Object.assign(this.lock, readJson(file));
   }
   /** Install `data` at `rel`. `src` is the package file it comes from (named when a differing file is kept). `quiet` hides wrote/updated lines. Returns false when a differing file is kept. */
-  put(rel: string, data: string | Buffer, src?: string, quiet = false, legacy?: (text: string) => boolean): boolean {
+  put(rel: string, data: string | Buffer, src?: string, quiet = false): boolean {
     rel = posix(rel);
     this.offered.add(rel);
     const to = join(this.root, rel), want = lfSha(Buffer.from(data));
@@ -95,7 +90,7 @@ class Installer {
     if (existsSync(to)) {
       const bytes = readFileSync(to), have = lfSha(bytes);
       if (have === want) { this.lock[rel] = want; return true; }
-      if (have === this.lock[rel] || this.known.has(releasedHash(basename(rel), bytes, rel)) || (!(rel in this.lock) && legacy?.(bytes.toString('utf8')))) how = 'updated';
+      if (have === this.lock[rel] || this.known.has(releasedHash(basename(rel), bytes, rel))) how = 'updated';
       else if (this.force) how = 'overwrote';
       else {
         this.counts.kept++;
@@ -175,8 +170,6 @@ class Installer {
     const file = join(this.root, INSTALL_LOCK);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify(Object.fromEntries(Object.entries(this.lock).sort(([a], [b]) => (a < b ? -1 : 1))), null, 2) + '\n');
-    const legacy = join(this.root, LEGACY_LOCK);
-    if (existsSync(legacy)) { rmSync(legacy); this.log.push(`removed ${LEGACY_LOCK}: merged into ${INSTALL_LOCK}`); }
   }
 }
 
@@ -201,7 +194,7 @@ export function missingKeys(root: string): string[] {
 const missingKeysLine = (keys: string[]) => keys.length ? `info: binding keys in the template that this binding does not set: ${keys.join(', ')}` : undefined;
 
 /** Register the agentic-sdlc stdio server (the launcher) in the project's .mcp.json, keeping other servers. */
-function registerMcp(pkg: string, root: string, force: boolean, log: string[], upgrade: boolean) {
+function registerMcp(pkg: string, root: string, force: boolean, log: string[]) {
   const want = JSON.parse(readFileSync(need(pkg, 'templates/mcp/claude.json'), 'utf8'));
   const rel = '.mcp.json';
   const file = join(root, rel);
@@ -209,10 +202,7 @@ function registerMcp(pkg: string, root: string, force: boolean, log: string[], u
   const doc = cur.trim() ? parseJson(cur, rel) : {};
   // The project may have tuned its entry (args, env): keep it unless --force.
   const had = doc.mcpServers?.['agentic-sdlc'];
-  const old = had?.command === 'npx' && Array.isArray(had.args) && had.args.includes('agentic-sdlc'); // written by an older release
-  if (had && !force && !old) { log.push(`kept ${rel}`); return; }
-  // An upgrade writes only under paths.factory, and .mcp.json is a root file: say the fix.
-  if (upgrade && old) { log.push(`kept ${rel}: its agentic-sdlc entry runs npx; change it in a product change to {"command":"${LAUNCHER}","args":["mcp"]}`); return; }
+  if (had && !force) { log.push(`kept ${rel}`); return; }
   doc.mcpServers = { ...doc.mcpServers, ...want.mcpServers };
   const next = JSON.stringify(doc, null, 2) + '\n';
   mkdirSync(dirname(file), { recursive: true });
@@ -284,7 +274,7 @@ You run one step of the agentic-sdlc process at the ${tier} tier. Your task name
 (\`.agents/skills/sdlc-<skill>/steps/<step>.md\`, or the skill's \`SKILL.md\` for a one-step skill). Read it, follow it to
 its last Done when, and report the result and the evidence. Call the CLI as \`agentic-sdlc <group> <verb>\` (it is \`${LAUNCHER}\`).
 Do not start subagents.
-`, undefined, false, (t) => t.includes('npx --no agentic-sdlc')); // an older release wrote no hash we know: its text is the evidence
+`);
   }
   const file = join(root, 'CLAUDE.md');
   const cur = existsSync(file) ? readFileSync(file, 'utf8') : '';
@@ -350,16 +340,8 @@ function originHead(root: string): string | undefined {
 
 async function init(root: string, argv: string[], log: string[]) {
   const f = flagsOf(argv);
-  const board = f.board ?? 'github-issues', forge = f.forge ?? 'github', vcs = f.vcs ?? 'git';
-  const harness = f.harness ?? 'claude';
+  const forge = 'github';
   const force = f.force === 'true';
-  const profile = f.profile ?? 'individual';
-  if (!ADAPTERS.board.includes(board)) throw new Error(`--board must be one of ${ADAPTERS.board.join('|')}, got '${board}'`);
-  if (!PROFILES.includes(profile)) throw new Error(`--profile must be individual or organization, got '${profile}'`);
-  const org = profile === 'organization';
-  if (vcs !== 'git') throw new Error(`--vcs must be git (v2 supports git only), got '${vcs}'`);
-  if (!FORGES.includes(forge)) throw new Error(`--forge must be one of ${FORGES.join('|')}, got '${forge}'`);
-  if (harness !== 'claude') throw new Error(`--harness must be claude, got '${harness}'`);
   const pkg = packageRoot();
   const pkgJson = join(pkg, 'package.json');
   const version: string = existsSync(pkgJson) ? readJson(pkgJson).version : 'next';
@@ -378,7 +360,7 @@ async function init(root: string, argv: string[], log: string[]) {
   if (inst.copy('templates/bin/agentic-sdlc', LAUNCHER)) chmodSync(join(root, LAUNCHER), 0o755);
   ignoreCliCache(root, log);
   const upgrade = existsSync(join(root, BINDING_PATH)); // a binding means paths.factory: an upgrade writes only there
-  if (noPlugin) registerMcp(pkg, root, force, log, upgrade);
+  if (noPlugin) registerMcp(pkg, root, force, log);
   else log.push('MCP server: provided by the agentic-sdlc Claude Code plugin (use --no-plugin to write .mcp.json instead)');
   const scorers = join(pkg, 'scorers');
   if (existsSync(scorers)) {
@@ -392,29 +374,14 @@ async function init(root: string, argv: string[], log: string[]) {
   if (hadBinding) log.push(`kept ${BINDING_PATH}`);
   else {
     const doc = parseDocument(readFileSync(need(pkg, 'templates/binding.yml'), 'utf8'));
-    doc.setIn(['board', 'adapter'], board);
+    doc.setIn(['board', 'adapter'], 'github-issues');
     doc.setIn(['forge', 'adapter'], forge);
-    doc.setIn(['vcs', 'adapter'], vcs);
-    doc.set('profile', profile);
-    doc.setIn(['executors', 'default'], { kind: 'harness', sandbox: org ? 'container' : 'cloud' });
-    if (org) {
-      doc.set('traces', { uri: '.agents/runtime/traces/{run_id}.jsonl' }); // placeholder: point it at org storage
-      // Two identities: the implementer's token and the review app's token.
-      doc.setIn(['forge', 'options', 'token_env'], 'AGENTIC_FORGE_TOKEN');
-      doc.setIn(['forge', 'options', 'review_token_env'], 'AGENTIC_REVIEW_TOKEN');
-      doc.setIn(['forge', 'review_identity'], unresolvedValue('the review account or app login'));
-    }
+    doc.setIn(['vcs', 'adapter'], 'git');
     const repo = forge === 'github' ? originRepo(root) : undefined;
     if (repo) {
       doc.setIn(['forge', 'options', 'repo'], repo);
-      if (board === 'github-issues') doc.setIn(['board', 'options', 'repo'], repo);
+      doc.setIn(['board', 'options', 'repo'], repo);
       log.push(`set the repo ${repo} from git remote origin`);
-    }
-    if (board === 'local') {
-      // The local board can hold the heartbeat ticket now; Cancelled keeps it out of every route.
-      const hb = await createLocalBoard({ root } as AdapterContext).create({ ...HEARTBEAT, status: 'Cancelled' });
-      doc.setIn(['heartbeat', 'ticket'], hb.id);
-      log.push(`created heartbeat ticket ${hb.id} on the local board`);
     }
     const trunk = originHead(root);
     if (trunk) doc.setIn(['vcs', 'trunk'], trunk);
@@ -434,41 +401,24 @@ async function init(root: string, argv: string[], log: string[]) {
 
   const gates = join(pkg, 'templates', 'gates');
   const dir = need(pkg, `templates/gates/${forge}`);
-  // Continuous delivery has no release line: no release workflow, no release ruleset.
   const bound = parse(readFileSync(bindingFile, 'utf8'));
-  const continuous = bound?.product?.delivery === 'continuous';
-  const oneIdentity = !bound?.forge?.review_identity;
   const real = (v: unknown, d: string) => (typeof v === 'string' && v && !v.startsWith(UNRESOLVED) ? v : d); // a placeholder writes the default
   inst.bound = {
-    trunk: real(bound?.vcs?.trunk, DEFAULTS.trunk), releasePrefix: real(bound?.vcs?.release_prefix, DEFAULTS.releasePrefix),
-    delivery: real(bound?.product?.delivery, DEFAULTS.delivery), install: real(bound?.commands?.install, DEFAULTS.install), verify: real(bound?.commands?.verify, DEFAULTS.verify),
+    trunk: real(bound?.vcs?.trunk, DEFAULTS.trunk),
+    install: real(bound?.commands?.install, DEFAULTS.install), verify: real(bound?.commands?.verify, DEFAULTS.verify),
     ci: real(bound?.forge?.ci_workflow, DEFAULTS.ci), deployFirst: real(bound?.forge?.deploy_workflows?.[0], DEFAULTS.deployFirst), deployLast: real(bound?.forge?.deploy_workflows?.at?.(-1), DEFAULTS.deployLast),
   };
   {
     const tdir = `templates/gates/${forge}`;
-    for (const n of readdirSync(dir).filter((n) => n.endsWith('.yml'))) {
-      if (continuous && n === 'agentic-sdlc-release.yml') inst.skip(join('.github', 'workflows', n));
-      else inst.copy(`${tdir}/${n}`, join('.github', 'workflows', n));
-    }
+    for (const n of readdirSync(dir).filter((n) => n.endsWith('.yml'))) inst.copy(`${tdir}/${n}`, join('.github', 'workflows', n));
     if (existsSync(join(dir, 'ISSUE_TEMPLATE', 'signal.yml'))) inst.copy(`${tdir}/ISSUE_TEMPLATE/signal.yml`, '.github/ISSUE_TEMPLATE/signal.yml');
     if (existsSync(join(dir, 'pull_request_template.md'))) inst.copy(`${tdir}/pull_request_template.md`, '.github/pull_request_template.md');
     if (existsSync(join(dir, 'ruleset.trunk.json'))) {
-      let text = readFileSync(join(dir, 'ruleset.trunk.json'), 'utf8');
-      if (oneIdentity) {
-        // One identity: GitHub refuses an approving review from the CR's author, so the ruleset asks for none.
-        parseJson(text, 'ruleset.trunk.json');
-        text = oneIdentityRuleset(text);
-      }
+      const text = readFileSync(join(dir, 'ruleset.trunk.json'), 'utf8');
+      parseJson(text, 'ruleset.trunk.json');
       inst.put('.github/rulesets/trunk.json', text, `${tdir}/ruleset.trunk.json`); // hashed as written, patch included
       log.push('import .github/rulesets/trunk.json in the repo settings (Rules > Rulesets) to protect the trunk');
-      log.push(oneIdentity
-        ? 'one identity: the ruleset needs no approving review and pins every required check to GitHub Actions (integration_id 15368); a Full-lane CR waits on human-approval until a collaborator approves its head or you apply forge.approval_label to it'
-        : 'its CI checks are pinned to GitHub Actions (integration_id 15368); review and human-approval are posted with the review token: pin them to your review GitHub App\'s id if it is an App (a PAT cannot be pinned)');
-    }
-    if (continuous && existsSync(join(dir, 'ruleset.release.json'))) inst.skip('.github/rulesets/release.json');
-    if (!continuous && existsSync(join(dir, 'ruleset.release.json'))) {
-      inst.copy(`${tdir}/ruleset.release.json`, '.github/rulesets/release.json');
-      log.push('import .github/rulesets/release.json (Rules > Rulesets) and add the release bot (app or role) as a bypass actor; set its include to your vcs.release_prefix');
+      log.push('the ruleset needs no approving review and pins every required check to GitHub Actions (integration_id 15368); a Full-lane CR waits on human-approval until a collaborator approves its head or you apply forge.approval_label to it');
     }
   }
   if (existsSync(join(gates, 'hooks', 'pre-push'))) {
@@ -479,10 +429,8 @@ async function init(root: string, argv: string[], log: string[]) {
   const setup = join(pkg, 'templates', 'runner', 'setup.sh');
   if (existsSync(setup)) inst.copy('templates/runner/setup.sh', '.agents/runner-setup.sh');
 
-  for (const n of ['cycle-prompt.md', 'review-prompt.md']) {
-    const prompt = join(pkg, 'templates', 'runner', n);
-    if (existsSync(prompt)) inst.copy(`templates/runner/${n}`, join('.agents', n));
-  }
+  const prompt = join(pkg, 'templates', 'runner', 'cycle-prompt.md');
+  if (existsSync(prompt)) inst.copy('templates/runner/cycle-prompt.md', '.agents/cycle-prompt.md');
 
   const agents = join(root, 'AGENTS.md');
   const cur = existsSync(agents) ? readFileSync(agents, 'utf8') : '';
@@ -514,11 +462,11 @@ export function validate(root: string, warnings: string[] = []): string[] {
   const pack = readSkills(dir);
   problems.push(...pack.errors.map((m) => `skill ${m}`));
   warnings.push(...pack.warnings.map((m) => `skill ${m}`));
-  // An executors key names a step or a skill (or default); any other name only serves bench --executor.
+  // An executors key names a step or a skill (or default).
   const targets = scorerTargets(pack);
   for (const k of Object.keys(binding?.executors ?? {})) {
     if (k === 'default' || targets.has(k)) continue;
-    warnings.push(`executors.${k} names no step or skill, so no dispatch uses it (bench --executor ${k} still does)`);
+    warnings.push(`executors.${k} names no step or skill, so no dispatch uses it`);
   }
   return problems;
 }
@@ -580,27 +528,6 @@ export function implementerToken(b: any, ctx: { env?: Record<string, string | un
     : undefined;
 }
 
-/**
- * The runner variables the GitHub templates read: AGENTIC_RUNS_ON for jobs that run CR or agent code,
- * AGENTIC_RUNS_ON_TRUSTED for jobs that hold secrets. A self-hosted runner on a public repo runs a fork's
- * code on your machine; one runner for both kinds lets CR code read what the secret jobs leave behind.
- */
-export function selfHostedRunner(b: any, ctx: { exec: (c: string, a: string[], o?: any) => string }): string | undefined {
-  const repo = b.forge.options?.repo;
-  if (!repo) return undefined;
-  let vars: Record<string, string>;
-  let visibility: string;
-  try {
-    vars = Object.fromEntries((JSON.parse(ctx.exec('gh', ['variable', 'list', '-R', repo, '--json', 'name,value'])) as { name: string; value: string }[]).map((v) => [v.name, v.value]));
-    visibility = ctx.exec('gh', ['api', `repos/${repo}`, '--jq', '.visibility']).trim();
-  } catch { return undefined; } // forge.list reports access problems
-  const code = vars.AGENTIC_RUNS_ON ?? '', trusted = vars.AGENTIC_RUNS_ON_TRUSTED ?? code;
-  if (![code, trusted].some((v) => v.includes('self-hosted'))) return undefined;
-  if (visibility === 'public') return 'fail runner: a self-hosted runner on a public repo runs fork code on your machine; use GitHub-hosted runners';
-  if (code.includes('self-hosted') && trusted === code) return 'warn: runner: CR code and the secret jobs share one self-hosted runner; set AGENTIC_RUNS_ON_TRUSTED to a separate runner (see docs/platform.md, Self-hosted runners)';
-  return `ok   runner: self-hosted, code on ${code || 'ubuntu-latest'}, secrets on ${trusted || 'ubuntu-latest'}`;
-}
-
 /** A github-issues board with field_ids: every mapped id is an org issue field and the status field has every board status. */
 export function issueFields(b: any, ctx: { exec: (c: string, a: string[], o?: any) => string; env: Record<string, string | undefined> }): string[] {
   const ids: Record<string, number> | undefined = b.board?.adapter === 'github-issues' ? b.board.options?.field_ids : undefined;
@@ -626,7 +553,7 @@ export function issueFields(b: any, ctx: { exec: (c: string, a: string[], o?: an
   return [`fail board field_ids: ${bad.join('; ')}; by name the org has field_ids: { ${Object.entries(want).map(([k, v]) => `${k}: ${v}`).join(', ')} }`];
 }
 
-/** The stock delivery workflow's push branches must name this project's trunk and release lines. */
+/** The stock delivery workflow's push branches must name this project's trunk. */
 export function deliveryWorkflow(b: any, root: string): string | undefined {
   const f = join(root, '.github', 'workflows', 'agentic-sdlc-delivery.yml');
   if (!existsSync(f)) return undefined;
@@ -634,9 +561,7 @@ export function deliveryWorkflow(b: any, root: string): string | undefined {
   const br: string[] = wf?.on?.push?.branches ?? [];
   if (!br.includes(b.vcs.trunk))
     return `fail delivery workflow: push branches ${br.join(', ')} do not name trunk ${b.vcs.trunk}; edit its 'set:' lines`;
-  const delivery = b.product?.delivery ?? 'release-line';
-  const want: [string, string, string][] = [['TRUNK', 'vcs.trunk', b.vcs.trunk], ['DELIVERY', 'product.delivery', delivery]];
-  if (delivery === 'release-line') want.push(['RELEASE_PREFIX', 'vcs.release_prefix', b.vcs.release_prefix]);
+  const want: [string, string, string][] = [['TRUNK', 'vcs.trunk', b.vcs.trunk]];
   for (const [k, key, v] of want)
     if (wf?.env?.[k] !== v) return `fail delivery workflow: env.${k} is '${wf?.env?.[k] ?? ''}', not ${key} '${v}'; edit its 'set:' lines`;
   return `ok   delivery workflow: names trunk ${b.vcs.trunk}`;
@@ -725,8 +650,6 @@ export const cli: PortCli = async (argv, ctx) => {
       trunkProtection(binding, ctx).forEach(out);
       const it = implementerToken(binding, ctx);
       if (it) out(it);
-      const rn = selfHostedRunner(binding, ctx);
-      if (rn) { out(rn); if (rn.startsWith('fail')) bad++; }
       const dw = deliveryWorkflow(binding, ctx.root);
       if (dw) { out(dw); if (dw.startsWith('fail')) bad++; }
       const ua = unpinnedActions(ctx.root);
@@ -740,7 +663,7 @@ export const cli: PortCli = async (argv, ctx) => {
       }
       return bad ? 1 : 0;
     }
-    console.error('usage: agentic-sdlc init [--board ...] [--forge github] [--vcs git] [--harness claude] [--profile individual|organization] [--no-plugin] [--upgrade] [--force] | validate [--json] | doctor');
+    console.error('usage: agentic-sdlc init [--no-plugin] [--upgrade] [--force] | validate [--json] | doctor');
     return 2;
   } catch (e) {
     console.error(redact((e as Error).message, ctx.env));

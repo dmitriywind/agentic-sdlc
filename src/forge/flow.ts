@@ -26,23 +26,12 @@ export function buildReport(body: string, headSha: string, pass: boolean): { tex
   return { verdict, text: `${mark}\n${kept.join('\n').trim()}\n\nVerdict: ${verdict}\n` };
 }
 
-/** `forge verdict`: posts the report; with a review identity also the review status and, on pass, the approval. */
+/** `forge verdict`: posts the report; CI's review gate turns it into the review status. */
 export async function verdict(f: Forge, ctx: AdapterContext, n: string, pass: boolean, body: string): Promise<VerdictResult> {
-  const b = ctx.binding;
   const cr = await f.view(n);
   const { text, verdict: v } = buildReport(body, cr.headSha, pass);
-  const identity = !!b.forge.review_identity;
-  if (identity) {
-    // Before anything is posted: a report without its status would leave the CR half reviewed.
-    const name = String(ctx.options.review_token_env ?? '');
-    if (!name || !ctx.env[name]) throw new Error(`Access: the review token is not set (env var named by forge.options.review_token_env${name ? ` = ${name}` : ''}); nothing was posted`);
-  }
   const comment = await f.comment(n, text);
-  if (identity) {
-    await f.status(cr.headSha, { context: reviewContext(b), state: pass ? 'success' : 'failure', description: `review: ${v}`, ...(comment.url ? { url: comment.url } : {}) });
-    if (pass) await f.approve(n);
-  }
-  return { verdict: v, comment, status: identity ? 'posted' : 'ci' };
+  return { verdict: v, comment, status: 'ci' };
 }
 
 type Classify = (cr: CR) => Promise<{ class: string; who: string[] }>;
@@ -75,7 +64,7 @@ export async function land(f: Forge, b: Binding, n: string, waitMinutes: number 
 
 const trustedOf = (b: Binding): Set<string> => {
   const o = ownersFor(b.owners, 'forge');
-  return new Set([...o.bots, ...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance, b.forge.review_identity].filter(Boolean).map((x) => x.toLowerCase()));
+  return new Set([...o.bots, ...o.product, ...o.factory, ...o.operator, ...o.security, ...o.compliance].filter(Boolean).map((x) => x.toLowerCase()));
 };
 
 export interface Next { action: QueueAction; reason: string; reworks: number; since?: string }

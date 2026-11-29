@@ -1,7 +1,7 @@
 # Source: src/bench.ts "report", "cli" (report)
 @cli:bench
 Feature: The bench report
-  `agentic-sdlc bench report --suite <s>` groups the results of one suite by model and executor, shows the pass rate and
+  `agentic-sdlc bench report --suite <s>` groups the results of one suite by model, shows the pass rate and
   the median minutes of a case, and marks the rows that no other row beats on both.
 
   Rule: Results are grouped per model and the Pareto front is marked

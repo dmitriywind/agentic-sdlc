@@ -5,8 +5,7 @@ Follow the [contract](contract.md).
 ## Fields and labels
 
 - **Views**: Board (Signals to Done; Done shows 14 days, grouped by Shipped), Signals (by
-  `signal:<stream>`), Human (Ideas and every held ticket), Release (Done not yet On <the last
-  environment>), Roadmap (open work by milestone). A view never changes a Status.
+  `signal:<stream>`), Human (Ideas and every held ticket), Roadmap (open work by milestone). A view never changes a Status.
 - **Size** is one CR's review burden, not effort, on `sizes`. From the smallest: one behaviour in
   one place; one small behaviour in one area; one complete user path in one domain; a path across
   several areas or a new seam; a capability over many deliverables. Up to `ready_size_limit` may be
@@ -14,21 +13,20 @@ Follow the [contract](contract.md).
   Backlog.
 - **Priority** in the order of `priorities`. `plan/triage` sets it on accept, `plan/groom` sets a
   missing one and reorders, the Product owner overrides. The first priority (P0) means the last
-  environment is impacted, data, money or security is at risk, or a release is blocked; only
+  environment is impacted, or data, money or security is at risk; only
   `p0_setters` set it, with evidence. Ready order: priority, then a ticket that unblocks others,
   then oldest.
 - **Labels** are the binding's and no others: `bug` or `feature` on every open ticket, the hold
-  label, `board.labels.release` on a release request, one `signal:<stream>` per signal, and one of
+  label, one `signal:<stream>` per signal, and one of
   `board.env_labels` on a signal from a deployed environment.
 - **Moves** are explicit; the tracker's own automations are off. Read one ticket at a time (`board
   get`); `next` reads the whole board once per cycle. A step may search (`board list --search`,
-  `--label`) or `forge list` for a duplicate, a CR or a release request, never to scan the board for
+  `--label`) or `forge list` for a duplicate or a CR, never to scan the board for
   work.
 - **Milestone**: every open ticket carries one, the phase it ships in; children take the parent's.
   A due date, if any, is the only date. `board.later_milestone` holds accepted nice-to-have work:
   nothing shapes or builds it until `plan/groom` moves it to a dated milestone.
-- **Release Version**: set by `ship` before the cut, or by gate `shipped --version` under
-  continuous delivery; cleared when a release fails.
+- **Release Version**: set by gate `shipped --version`; the last environment tags it.
 
 ## Lanes
 

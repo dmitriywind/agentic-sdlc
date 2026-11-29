@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { isChangeLine, type AdapterContext, type Vcs } from '../ports.ts';
 
 export function git(ctx: AdapterContext): Vcs {
-  const { trunk, release_prefix } = ctx.binding.vcs;
+  const { trunk } = ctx.binding.vcs;
   const g = (...a: string[]) => ctx.exec('git', a, { cwd: ctx.root }).trim();
   const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
   // A rev, tag name or path reaches git argv: never an option.
@@ -57,16 +57,10 @@ export function git(ctx: AdapterContext): Vcs {
     async base() { return { sha: base() }; },
     async push() {
       const ref = g('rev-parse', '--abbrev-ref', 'HEAD');
-      // Delivery to the trunk goes through a CR; the ruleset is not on every forge or profile.
+      // Delivery to the trunk goes through a CR; the ruleset is not on every forge.
       if (ref === trunk || ref === 'HEAD') throw new Error(`vcs push: refusing to push ${ref === 'HEAD' ? 'a detached HEAD' : `the trunk '${trunk}'`}: start a change line`);
       g('push', '-u', 'origin', ref);
       return { ref, sha: g('rev-parse', 'HEAD') };
-    },
-    async cut(rev, release) {
-      plain('revision', rev); plain('release', release);
-      const ref = `refs/heads/${release_prefix}${release}`;
-      g('push', 'origin', `${rev}:${ref}`);
-      return { ref };
     },
     async tag(name, rev) {
       plain('tag name', name); plain('revision', rev);

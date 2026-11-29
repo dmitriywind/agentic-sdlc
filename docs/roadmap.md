@@ -25,12 +25,3 @@ are the history.
 
 | Item | Why it may go |
 |---|---|
-| `init --profile organization` | Two identities need a second account and a second routine; the one flow has one person. |
-| `board.scope` | Many repos on one board; the one flow has one repo. |
-| The legacy `.agents/skills.lock.json` migration | `init` reads it once and removes it; it only serves installs made before `install.lock.json`. |
-| Bench reporting by executor | `bench run --executor` and per-executor results; the one runtime is Claude Code. |
-| Release-line delivery | A second delivery mode that needs its own bot token; the one flow merges to trunk. |
-| Executor kind `command` and per-step `sandbox`/`secrets`/`mcps` | The one runtime is Claude Code, so there is one executor kind and nothing to sandbox per step. |
-| `--forge`, `--vcs`, `--harness` init flags | Each accepts one value only (`github`, `git`, `claude`). |
-| The `local` board in the user guide | Kept as a test fake; the one flow is GitHub Issues. |
-| Runner templates `local.md` and `github-actions-claude.yml` | The cloud routine is the one flow. |

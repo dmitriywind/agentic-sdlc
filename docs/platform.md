@@ -22,33 +22,11 @@ account can approve it.
 
 **Pinned actions.** Every installed workflow pins its actions by commit SHA with the version in a
 comment. Keep them fresh with Dependabot's `github-actions` ecosystem; `doctor` warns on a `uses:`
-that is not a SHA. The pinned actions run on Node 24, so a self-hosted runner needs Actions runner
-v2.327.1 or later.
+that is not a SHA.
 
-**Self-hosted runners.** Set the repo variables `AGENTIC_RUNS_ON` and `AGENTIC_RUNS_ON_TRUSTED` to a
-JSON label list (for example `["self-hosted","code"]`). Unset, jobs run on `ubuntu-latest`. Limits:
-
-- Only on a private repo: on a public repo a fork's pull request runs its code on your machine.
-  `doctor` fails this case.
-- `AGENTIC_RUNS_ON` jobs run pull request and agent code as the runner's OS user. Give that runner its
-  own user, or a container or VM, with no access to your files, credentials or other repos.
-- `AGENTIC_RUNS_ON_TRUSTED` jobs hold the tokens. Give them a second runner with a second OS user;
-  `doctor` warns when one runner takes both.
-- Register runners with `--ephemeral` where you can, so no job sees the previous one's workspace.
-
-**Release lines** (`product.delivery: release-line` only). Create the Environment `agentic-release`
-with yourself as required reviewer and deployment branches limited to the trunk, and store
-`AGENTIC_RELEASE_TOKEN` there: the release bot, a bypass actor of `.github/rulesets/release.json`. A
-required reviewer on a private repo needs GitHub Enterprise, so below it the go-ahead is not enforced.
-
-**A separate review account** (`profile: organization`). Create the Environment `agentic-review`
-(deployment branches: the trunk, `gh-readonly-queue/<trunk>/*` and the release line glob) and
-store `AGENTIC_REVIEW_TOKEN` there only. Give the implementer a fine-grained `AGENTIC_FORGE_TOKEN` with
+**The implementer's token.** Give the implementer a fine-grained `AGENTIC_FORGE_TOKEN` with
 "Commit statuses: no access" and no admin or bypass right; `doctor` warns on a classic token with
-`repo` or `repo:status`. Pin `review` and `human-approval` in the ruleset to the review app when it is
-an App. On a private repo below the Pro plan there are no Environment secrets, so the tokens become repo
-secrets any same-repo workflow can read. Running the review job as a second cloud routine is not
-proven yet.
+`repo` or `repo:status`. The shipped ruleset pins every required check to GitHub Actions, which posts them.
 
 ## Claude Code
 

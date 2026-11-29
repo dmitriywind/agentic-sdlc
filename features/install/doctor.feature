@@ -1,4 +1,4 @@
-# Source: src/install.ts "doctor", "trunkProtection", "implementerToken", "selfHostedRunner","issueFields", "deliveryWorkflow", "unpinnedActions", "cliPin", "probeFailure"
+# Source: src/install.ts "doctor", "trunkProtection", "implementerToken","issueFields", "deliveryWorkflow", "unpinnedActions", "cliPin", "probeFailure"
 @cli:doctor
 Feature: Doctor checks what the gates rely on
   `agentic-sdlc doctor` validates, then probes the board, the forge and the vcs and checks the project's setup: that
@@ -30,23 +30,6 @@ Feature: Doctor checks what the gates rely on
       When doctor checks the implementer token
       Then doctor line 1 matches "^warn: the implementer token \(IMPL\) has scope repo"
 
-  Rule: A self-hosted runner must not run a fork's code or share one runner between code and secrets
-
-    Background:
-      Given the binding sets "forge.options.repo" to "o/r"
-
-    Scenario: A self-hosted runner on a public repo fails
-      Given the repo variable "AGENTIC_RUNS_ON" is '"self-hosted"'
-      And the repo is "public"
-      When doctor checks the self-hosted runner
-      Then doctor line 1 matches "^fail runner: a self-hosted runner on a public repo"
-
-    Scenario: One self-hosted runner for the CR code and the secret jobs warns
-      Given the repo variable "AGENTIC_RUNS_ON" is '"self-hosted"'
-      And the repo is "private"
-      When doctor checks the self-hosted runner
-      Then doctor line 1 matches "^warn: runner: CR code and the secret jobs share one self-hosted runner"
-
   Rule: github-issues field_ids must name org issue fields, and the status field must hold every board status
 
     Background:
@@ -73,19 +56,16 @@ Feature: Doctor checks what the gates rely on
       When doctor checks the issue fields
       Then doctor line 1 matches "^info board field_ids: not checked in a Claude cloud session"
 
-  Rule: The delivery workflow must name the trunk and the delivery of the binding
+  Rule: The delivery workflow must name the trunk of the binding
 
     Background:
       Given the binding sets "vcs.trunk" to "main"
-      And the binding sets "vcs.release_prefix" to "release/"
 
-    Scenario: An env.DELIVERY that is not product.delivery fails
+    Scenario: An env.TRUNK that is not vcs.trunk fails
       Given the delivery workflow pushes on the branches "main" and sets the env:
-        | TRUNK    | main       |
-        | DELIVERY | continuous |
-      And the binding has no "product.delivery"
+        | TRUNK | develop |
       When doctor checks the delivery workflow
-      Then doctor line 1 matches "^fail delivery workflow: env\.DELIVERY"
+      Then doctor line 1 matches "^fail delivery workflow: env\.TRUNK"
 
   Rule: An installed workflow action should be pinned to a commit SHA
 
@@ -113,7 +93,7 @@ Feature: Doctor checks what the gates rely on
 
     Scenario: A token that cannot read checks fails doctor
       Given an installable package at version "9.9.9"
-      And I run the install command "init --board local"
+      And I run the install command "init"
       And the installed binding is the shipped template on a local board with the heartbeat ticket "1"
       And the forge lists one pull request but refuses check data
       When doctor runs against the fake forge

@@ -23,7 +23,7 @@ flowchart LR
   cli --> g[("Git")]:::board
 ```
 
-## Seven skills, one per phase
+## Six skills, one per phase
 
 A step is what runs: `dispatch plan/shape --ticket 12`. A skill with one step runs by its name. The
 cycle runs every step in a fresh context.
@@ -34,11 +34,10 @@ cycle runs every step in a fresh context.
 | `plan` | Signals, Ideas and Backlog to Ready. | `triage`, `groom`, `shape` |
 | `build` | Ready to In review: proof first, then code, then a draft pull request; every rework. | one |
 | `review` | In review to merged, or sent back. | `review`; `verify` (uses a preview as a user, for `computer-use` criteria) |
-| `ship` | Release lines (release-line delivery only). | one |
 | `escalate` | Decides whether you must act, and holds the ticket with one ask. | one, inside the calling step |
 | `learn` | The learning loop (`learning.enabled`). | `judge`, `improve` |
 
-`setup` is the eighth skill: it installs and repairs the factory and answers what waits on you. No
+`setup` is the seventh skill: it installs and repairs the factory and answers what waits on you. No
 cycle runs it. Under the plugin a skill is `agentic-sdlc:<skill>`; a copy is `sdlc-<skill>` (`sdlc`
 stays `sdlc`).
 

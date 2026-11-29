@@ -1,4 +1,4 @@
-# Source: src/bench.ts "runBench", "agentCommand", "resolveExecutor", "quote", "fill", "shell", "prompt"; learning.bench_budget
+# Source: src/bench.ts "runBench", "agentCommand", "quote", "fill", "shell", "prompt"; learning.bench_budget
 @cli:bench
 Feature: Running the bench
   `agentic-sdlc bench run` replays each case: the agent works on the base revision in a tree of its own, and verify runs
@@ -54,18 +54,8 @@ Feature: Running the bench
       Then the output matches "--cwd [^ ]*<workdir>"
       And the bench started no command
 
-  Rule: The agent command comes from the executor
+  Rule: The agent command comes from binding.agent_command
 
-    Background:
-      Given the executors:
-        | name    | kind    | run                                                        | max_turns |
-        | default | harness |                                                            | 40        |
-        | bot     | command | bot {skill} {ticket} {prompt_file} {workdir}               |           |
-
-    Scenario Outline: A harness uses binding.agent_command and a command executor its run template
-      When the agent command is built for the executor '<executor>'
-      Then the agent command is "<command>"
-
-      Examples:
-        | executor                          | command                                          |
-        | bot                               | bot <skill> <ticket> <prompt_file> <workdir>     |
+    Scenario: The placeholders are filled with the quoted values
+      When the agent command is built
+      Then the agent command is "agent --model <model> --prompt <prompt_file> --cwd <workdir>"

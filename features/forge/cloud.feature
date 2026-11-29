@@ -3,7 +3,7 @@
 Feature: In a Claude cloud session the forge is REST only
   A Claude cloud session's GitHub proxy refuses GraphQL and every path outside the attached repos, so every verb is a
   `gh api` call under repos/{owner}/{repo}/, and ready, draft and automerge use the proxy's ccr routes. An unset
-  token_env falls back to the proxy's token; the review token never falls back.
+  token_env falls back to the proxy's token.
 
   Background:
     Given the github forge without a repo option

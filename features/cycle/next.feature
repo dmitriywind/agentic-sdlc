@@ -87,5 +87,5 @@ Feature: The cycle asks the CLI what to do next and has it write the heartbeat
       Given the cycle report "report.json" with a build run on "7" that ended "done"
       When I run "ledger heartbeat --file report.json"
       Then the exit code is 0
-      And the heartbeat posted is a cycle heartbeat whose run "r1" has the tier "deep" and the executor "harness"
+      And the heartbeat posted is a cycle heartbeat whose run "r1" has the tier "deep"
       And the last comment on the heartbeat ticket is the done line of the key "1-sdlc"

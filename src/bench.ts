@@ -8,8 +8,8 @@ import { loadBinding } from './binding.ts';
 import { diffPaths, matchesAny } from './gates.ts';
 import { median } from './ledger.ts';
 import type { Exec } from './exec.ts';
-import type { AdapterContext, Binding, Board, Executor, Forge, PortCli, Vcs } from './ports.ts';
-import { limitsOf, ownersFor } from './ports.ts';
+import type { AdapterContext, Binding, Board, Forge, PortCli, Vcs } from './ports.ts';
+import { ownersFor } from './ports.ts';
 import { findStep, readSkills } from './skills.ts';
 
 /** The step the bench replays. */
@@ -26,7 +26,7 @@ export interface BenchCase {
 }
 /** scorerInput: the prompt and the agent's changed files, for learn/judge to score later. */
 export interface CaseResult { id: string; trial?: number; pass: boolean; minutes: number; error?: string; scorerInput?: string; skipped?: 'budget' /* not run: learning.bench_budget was spent; never a failure, never a pass */ }
-export interface BenchResult { model: string; executor: string; executorKind?: string; factory?: string; suite?: string; at: string; cases: CaseResult[]; passRate: number; minutes: number }
+export interface BenchResult { model: string; factory?: string; suite?: string; at: string; cases: CaseResult[]; passRate: number; minutes: number }
 export interface Suite { name: string; cases: BenchCase[] }
 
 export const CASES_FILE = '.agents/bench/cases.json';
@@ -42,22 +42,10 @@ export const suiteFile = (name: string) => {
  */
 export const PROOF_FILE = /(^|\/)(tests?|__tests__|spec|evals?|data[-_]?checks?|checks)\/|[._-](test|spec|eval|check)\.[^/]+$/i;
 
-/** `--executor`: a key of binding.executors, `harness`, or inline executor JSON. */
-export function resolveExecutor(arg: string, binding: Binding): Executor {
-  if (arg.trim().startsWith('{')) return JSON.parse(arg) as Executor;
-  const e = binding.executors?.[arg] ?? (arg === 'harness' ? { kind: 'harness' as const } : undefined);
-  if (!e) throw new Error(`no executor ${arg} in binding.executors`);
-  return e;
-}
-
-/** The headless command for one case. Only harness and command executors run on a local workdir. */
-export function agentCommand(e: Executor, binding: Binding, vars: { model: string; ticket: string; prompt_file: string; workdir: string }): string {
-  if (e.kind === 'harness') {
-    if (!binding.agent_command) throw new Error('binding.agent_command is not set');
-    return fill(binding.agent_command, vars);
-  }
-  if (e.kind === 'command') { const l = limitsOf(binding, e); return fill(e.run, { ...vars, skill: BENCH_STEP, cr: '', max_turns: String(l.max_turns ?? ''), max_tokens: String(l.max_tokens ?? ''), max_minutes: String(l.max_minutes ?? '') }); }
-  throw new Error(`executor kind ${(e as { kind: string }).kind} cannot run on the bench; use harness or command`);
+/** The headless command for one case: binding.agent_command, filled. */
+export function agentCommand(binding: Binding, vars: { model: string; ticket: string; prompt_file: string; workdir: string }): string {
+  if (!binding.agent_command) throw new Error('binding.agent_command is not set');
+  return fill(binding.agent_command, vars);
 }
 
 /** Paths a unified diff adds (old side /dev/null). */
@@ -197,14 +185,13 @@ function carry(from: string, to: string, p: string) {
  */
 export async function runBench(
   cases: BenchCase[],
-  o: { model: string; executor?: Executor; executorName?: string; factory?: string; suite?: string; root: string; binding: Binding; dryRun?: boolean; scorerDir?: string; trials?: number; allowOverBudget?: boolean },
+  o: { model: string; factory?: string; suite?: string; root: string; binding: Binding; dryRun?: boolean; scorerDir?: string; trials?: number; allowOverBudget?: boolean },
   deps: BenchDeps,
 ): Promise<BenchResult | { dryRun: { id: string; command: string }[] }> {
-  const executor = o.executor ?? { kind: 'harness' };
   const now = deps.now ?? Date.now;
   const promptFile = (scratch: string, c: BenchCase) => join(scratch, `${c.id}.md`);
   const command = (b: Binding, c: BenchCase, scratch: string, workdir: string) =>
-    agentCommand(executor, b, { model: o.model, ticket: c.ticket, prompt_file: promptFile(scratch, c), workdir });
+    agentCommand(b, { model: o.model, ticket: c.ticket, prompt_file: promptFile(scratch, c), workdir });
   if (o.dryRun) return { dryRun: cases.map((c) => ({ id: c.id, command: command(o.binding, c, '<scratch>', '<workdir>') })) };
   // learning.bench_budget of the current binding (a candidate factory never sets its own budget).
   const budget = o.binding.learning?.bench_budget ?? {};
@@ -219,7 +206,7 @@ export async function runBench(
   const results: CaseResult[] = [];
   try {
     const binding = factory ? loadBinding(factory.workdir) : o.binding;
-    if (cases[0]) command(binding, cases[0], '<scratch>', '<workdir>'); // a bad executor fails before any case starts
+    if (cases[0]) command(binding, cases[0], '<scratch>', '<workdir>'); // a missing agent_command fails before any case starts
     const skillPath = benchStepFile(factory?.workdir ?? o.root);
     const isProof = rule(binding, 'proof_pattern', PROOF_FILE);
     const isConfig = rule(binding, 'verify_config_pattern', VERIFY_CONFIG);
@@ -270,8 +257,6 @@ export async function runBench(
   const ran = results.filter((r) => !r.skipped);
   return {
     model: o.model,
-    executor: o.executorName ?? (o.executor ? 'inline' : 'harness'),
-    executorKind: executor.kind,
     ...(o.factory ? { factory: o.factory } : {}),
     ...(o.suite ? { suite: o.suite } : {}),
     at: new Date(now()).toISOString(),
@@ -298,20 +283,18 @@ function writeScorerInput(dir: string, root: string, c: BenchCase, trial: number
   return relative(root, file).replaceAll('\\', '/');
 }
 
-export interface ReportRow { model: string; executor: string; executorKind?: string; factory?: string; passRate: number; medianMinutes: number | null; n: number; pareto: boolean; incomplete?: true; skipped?: number }
+export interface ReportRow { model: string; factory?: string; passRate: number; medianMinutes: number | null; n: number; pareto: boolean; incomplete?: true; skipped?: number }
 
-/** Per model, executor and factory over every result given: pass rate and median case minutes; `pareto` marks the non-dominated set (max passRate, min minutes). */
+/** Per model and factory over every result given: pass rate and median case minutes; `pareto` marks the non-dominated set (max passRate, min minutes). */
 export function report(results: BenchResult[]): ReportRow[] {
   const g = new Map<string, { r: BenchResult; cases: CaseResult[]; skipped: number }>();
   for (const r of results) {
-    const k = JSON.stringify([r.model, r.executor, r.factory ?? null]);
+    const k = JSON.stringify([r.model, r.factory ?? null]);
     const prev = g.get(k);
     g.set(k, { r, cases: [...(prev?.cases ?? []), ...r.cases.filter((c) => !c.skipped)], skipped: (prev?.skipped ?? 0) + r.cases.filter((c) => c.skipped).length });
   }
   const rows: ReportRow[] = [...g.values()].map(({ r, cases, skipped }) => ({
     model: r.model,
-    executor: r.executor,
-    ...(r.executorKind ? { executorKind: r.executorKind } : {}),
     ...(r.factory ? { factory: r.factory } : {}),
     passRate: cases.length ? cases.filter((c) => c.pass).length / cases.length : 0,
     medianMinutes: median(cases.map((c) => c.minutes)),
@@ -350,7 +333,7 @@ export function compare(a0: BenchResult, b0: BenchResult, o: { minCases?: number
     const pass = cs.filter((c) => c.pass).length;
     const minTrials = common.length ? Math.min(...common.map((id) => cs.filter((c) => c.id === id).length)) : 0;
     const round = (x: number) => Math.round(x * 1000) / 1000;
-    return { model: r.model, executor: r.executor, factory: r.factory, passRate: cs.length ? pass / cs.length : 0, lower: round(wilsonLower(pass, cs.length)), trials: minTrials, minutes: Math.round(cs.reduce((t, c) => t + c.minutes, 0) * 100) / 100 };
+    return { model: r.model, factory: r.factory, passRate: cs.length ? pass / cs.length : 0, lower: round(wilsonLower(pass, cs.length)), trials: minTrials, minutes: Math.round(cs.reduce((t, c) => t + c.minutes, 0) * 100) / 100 };
   };
   const [sa, sb] = [side(a), side(b)];
   const d = (x: number, y: number) => Math.round((y - x) * 1000) / 1000;
@@ -374,7 +357,7 @@ export function compare(a0: BenchResult, b0: BenchResult, o: { minCases?: number
 const USAGE = [
   'usage: bench build [--suite <name>] [--paths <glob>]… [--per-size <n>] [--limit n] [--merged-limit n] [--since <date>]',
   '       bench propose --suite <name> [--n k] [--merged-limit n] [--since <date>]',
-  '       bench run [--suite <s>] --model <id> | --executor <name|json> [--model <id>] [--factory <rev>] [--cases <ids>] [--trials <n>] [--allow-over-budget] [--dry-run]',
+  '       bench run [--suite <s>] [--model <id>] [--factory <rev>] [--cases <ids>] [--trials <n>] [--allow-over-budget] [--dry-run]',
   '       bench report --suite <s> [results.json…]',
   '       bench compare <a.json> <b.json>',
 ].join('\n');
@@ -383,7 +366,7 @@ const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf8'));
 
 /** The flags `bench` takes (a verb reads the ones it needs). */
 export const OPTIONS = {
-  limit: { type: 'string' }, model: { type: 'string' }, executor: { type: 'string' }, factory: { type: 'string' }, cases: { type: 'string' }, 'dry-run': { type: 'boolean' },
+  limit: { type: 'string' }, model: { type: 'string' }, factory: { type: 'string' }, cases: { type: 'string' }, 'dry-run': { type: 'boolean' },
   'merged-limit': { type: 'string' }, since: { type: 'string' }, suite: { type: 'string' }, paths: { type: 'string', multiple: true }, 'per-size': { type: 'string' }, n: { type: 'string' }, trials: { type: 'string' }, 'allow-over-budget': { type: 'boolean' },
 } as const;
 
@@ -449,20 +432,17 @@ export const cli: PortCli = async (argv, ctx) => {
     }
     if (verb === 'run') {
       const trials = a.values.trials ? Number(a.values.trials) : binding.learning?.bench_trials ?? 3;
-      if ((!a.values.model && !a.values.executor) || !(Number.isInteger(trials) && trials > 0)) return (console.error(USAGE), 2);
-      const executor = a.values.executor ? resolveExecutor(a.values.executor, binding) : undefined;
-      // An executor run without --model uses the build tier's model; it only fills {model}.
+      if (!(Number.isInteger(trials) && trials > 0)) return (console.error(USAGE), 2);
+      // Without --model the build tier's model fills {model}.
       const model = a.values.model ?? binding.models.balanced;
-      // The --executor name groups the report; inline JSON has none.
-      const executorName = a.values.executor ? (a.values.executor.trim().startsWith('{') ? 'inline' : a.values.executor) : undefined;
-      const label = a.values.model ?? executorName!;
+      const label = model;
       const want = a.values.cases?.split(',').map((s) => s.trim());
       const cases = (suite ? suiteCases(suite) : (readJson(join(root, CASES_FILE)) as BenchCase[])).filter((c) => !want || want.includes(c.id));
       const stem = `${new Date().toISOString().replace(/[:.]/g, '-')}-${label.replace(/[^\w.-]/g, '_')}`;
       const { createVcs } = await import('./vcs/index.ts');
       const r = await runBench(
         cases,
-        { model, executor, executorName, factory: a.values.factory, suite, root, binding, dryRun: a.values['dry-run'], scorerDir: join(root, RESULTS_DIR, stem), trials, allowOverBudget: a.values['allow-over-budget'] },
+        { model, factory: a.values.factory, suite, root, binding, dryRun: a.values['dry-run'], scorerDir: join(root, RESULTS_DIR, stem), trials, allowOverBudget: a.values['allow-over-budget'] },
         { exec: ctx.exec, vcs: await createVcs(with_(binding.vcs.options)) },
       );
       if ('cases' in r) {

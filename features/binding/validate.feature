@@ -27,7 +27,7 @@ Feature: A binding is validated before anything runs
         | board.adapter       | "x"                                          | board.adapter 'x'                                                    |
         | board.options       | {"repository":"o/r"}                         | board.options.repo is required                                       |
         | board.options       | {"repo":"o/r","field_ids":{"stage":10}}      | board.options.field_ids.stage is not 'status' or a key of board.fields |
-        | executors.x         | {"kind":"command"}                           | executors.x.run is required                                          |
+        | executors.x         | {"max_turns":0}                              | executors.x.max_turns must be a positive integer                     |
         | product.slo         | {"change_failure_rate_max":1.5,"window_days":30} | change_failure_rate_max must be a number from 0 to 1             |
 
   Rule: A setup that fails at run time is warned about

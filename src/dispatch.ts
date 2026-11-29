@@ -1,11 +1,7 @@
-// agentic-sdlc dispatch <skill>[/<step>] [--ticket <id>] [--cr <n>] (at least one) [--run <id>] [--workdir <d>] [--run-model <id>] [--unattended]: start the step's executor.
-import { spawn } from 'node:child_process';
-import { chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+// agentic-sdlc dispatch <skill>[/<step>] [--ticket <id>] [--cr <n>] (at least one) [--run <id>] [--run-model <id>]: start the step.
 import { join, relative } from 'node:path';
 import { createBoard } from './board/index.ts';
-import { fill } from './bench.ts';
-import type { Binding, Board, Executor, Limits, McpServer, PortCli } from './ports.ts';
+import type { Binding, Board, Limits, PortCli } from './ports.ts';
 import { limitsOf, ownersFor } from './ports.ts';
 import { isMarked, matches, stamp } from './comments.ts';
 import { findStep, readSkills, skillOf } from './skills.ts';
@@ -26,78 +22,25 @@ export function judgeTier(b: Binding, runModel?: string): { tier: string; model:
   return { tier, model: b.models[tier] };
 }
 
-/** What a child process may inherit besides the stage's listed secrets. */
-const BASE_ENV = ['PATH', 'HOME', 'USERPROFILE', 'SystemRoot', 'TEMP', 'TMP', 'APPDATA', 'LOCALAPPDATA', 'ComSpec', 'PATHEXT', 'SystemDrive'];
-
-/** Starts the command executor's detached child. Tests swap it with setSpawn. */
-let spawnChild = spawn;
-export const setSpawn = (f: typeof spawn) => { const prev = spawnChild; spawnChild = f; return prev; };
-
-/** The stage's agent definition, resolved. Holds env var names, never their values. */
-export interface Stage {
-  mcps: Record<string, McpServer>;
-  secrets: string[];
-  sandbox?: string;
-  model?: string;
-}
-
-export function resolveStage(b: Binding, ex: Executor, skillTier?: string, judgeModel?: string): Stage {
-  const mcps: Record<string, McpServer> = {};
-  for (const n of ex.mcps ?? []) {
-    const m = b.mcps?.[n];
-    if (!m) throw new Error(`mcp '${n}' is not in the binding's mcps`);
-    mcps[n] = { ...(m.url ? { url: m.url } : {}), ...(m.command ? { command: m.command } : {}), ...(m.token_env ? { token_env: m.token_env } : {}) };
-  }
-  const tier = ex.model?.tier ?? skillTier;
-  const model = judgeModel ?? ex.model?.id ?? (tier ? (b.models as Record<string, string> | undefined)?.[tier] : undefined);
-  return { mcps, secrets: ex.secrets ?? [], sandbox: ex.sandbox ?? b.executors.default?.sandbox, model };
-}
-
-/** The review fire command runs with the cycle's environment (it holds the trigger's own token) minus the review token, which never leaves the review runtime. */
-export function passEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const out = { ...env };
-  delete out.AGENTIC_REVIEW_TOKEN;
-  return out;
-}
-
-/** The child's environment: a minimal base plus the listed secrets. */
-export function childEnv(env: NodeJS.ProcessEnv, secrets: string[]): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = {};
-  for (const k of [...BASE_ENV, ...secrets]) {
-    if (env[k] === undefined && secrets.includes(k)) throw new Error(`set the ${k} environment variable`);
-    if (env[k] !== undefined) out[k] = env[k];
-  }
-  return out;
-}
-
-/** `skill` is the step id; `file` the step file to follow, relative to the project root. */
-type Task = { skill: string; ticket: string; cr: string; file?: string; done?: string; run?: string; limits?: Limits };
-
-const subject = (t: Task) => (t.ticket ? `ticket ${t.ticket}${t.cr ? ` (change request ${t.cr})` : ''}` : `change request ${t.cr}`);
 /** The caps as one sentence for a task text, empty when none is set. */
 export const limitsText = (l: Limits = {}): string => {
   const parts = [l.max_turns && `${l.max_turns} turns`, l.max_tokens && `${l.max_tokens} tokens`, l.max_minutes && `${l.max_minutes} minutes`].filter(Boolean);
   return parts.length ? ` Limits for this run: at most ${parts.join(', ')}; stop at the first one you reach.` : '';
 };
-const taskText = (t: Task) => `Run step ${t.skill} on ${subject(t)}. Load ${t.file ?? `.agents/skills/${t.skill}/SKILL.md`} first and follow it.${limitsText(t.limits)}${t.done ? ` Put the line ${t.done} in your closing comment.` : ''}${t.run ? ` Your run id is ${t.run}: end every commit you make with the trailer Agent-Run: ${t.run}.` : ''}`;
+/** The model: the judge's, else the step's `executors` entry (id, or tier), else the step's own tier. */
+export function modelFor(b: Binding, id: string, skillTier?: string, judgeModel?: string): string | undefined {
+  const ex = b.executors?.[id] ?? b.executors?.[skillOf(id)] ?? b.executors?.default ?? {};
+  const tier = ex.model?.tier ?? skillTier;
+  return judgeModel ?? ex.model?.id ?? (tier ? (b.models as Record<string, string> | undefined)?.[tier] : undefined);
+}
 
-/** The review step: where it runs depends on the setup (see the `review/review` branch of `cli`). */
-export const REVIEW_STEP = 'review/review';
-/** The command that starts the separate review runtime's run (a trigger POST); the cycle's environment holds it. */
-export const REVIEW_FIRE_ENV = 'AGENTIC_REVIEW_FIRE_CMD';
-
-/**
- * The executor entry for a step: `executors.<skill>/<step>`, then `executors.<skill>`, then `executors.default`.
- */
-export function executorFor(b: Binding, id: string): Executor {
-  const by = new Map<string, Executor>();
-  const keys = Object.keys(b.executors).filter((k) => k !== 'default');
-  for (const k of keys) by.set(k, b.executors[k]);
-  return by.get(id) ?? by.get(skillOf(id)) ?? b.executors.default;
+/** The caps of a step: `executors.<skill>/<step>`, then `executors.<skill>`, each key falling back to `executors.default`. */
+export function stepLimits(b: Binding, id: string): Limits {
+  return limitsOf(b, b.executors?.[id] ?? b.executors?.[skillOf(id)] ?? {});
 }
 
 /** The flags `dispatch` takes. */
-export const FLAGS = ['ticket', 'cr', 'workdir', 'run', 'run-model', 'unattended'];
+export const FLAGS = ['ticket', 'cr', 'run', 'run-model'];
 
 export const cli: PortCli = async (argv, ctx) => {
   let onFail: (() => Promise<unknown>) | undefined;
@@ -110,13 +53,12 @@ export const cli: PortCli = async (argv, ctx) => {
       if (!argv[i].startsWith('--')) { pos.push(argv[i]); continue; }
       const [name, inline] = argv[i].slice(2).split(/=(.*)/s, 2) as [string, string | undefined];
       if (!KNOWN.includes(name)) { console.error(`unknown flag --${name}`); return 2; }
-      if (name === 'unattended') { f.unattended = '1'; continue; }
       const v = inline ?? argv[++i];
       if (v === undefined || (inline === undefined && v.startsWith('--'))) { console.error(`--${name} needs a value`); return 2; }
       f[name] = v;
     }
     const [arg] = pos;
-    const usage = 'usage: agentic-sdlc dispatch <skill>[/<step>] [--ticket <id>] [--cr <n>] (at least one; none for learn/improve) [--run <id>] [--workdir <d>] [--run-model <id>] [--unattended]';
+    const usage = 'usage: agentic-sdlc dispatch <skill>[/<step>] [--ticket <id>] [--cr <n>] (at least one; none for learn/improve) [--run <id>] [--run-model <id>]';
     if (!arg) { console.error(usage); return 2; }
     // The id names a step of the installed pack: `<skill>/<step>`, or the skill alone when it has one step.
     const pack = readSkills(join(ctx.root, '.agents', 'skills'));
@@ -125,17 +67,9 @@ export const cli: PortCli = async (argv, ctx) => {
     const skill = step.id;
     // learn/improve works on the factory, not a ticket: its marker lives on the heartbeat ticket.
     if (!f.ticket && !f.cr && skill !== 'learn/improve') { console.error(usage); return 2; }
-    const ticket = f.ticket ?? '', cr = f.cr ?? '', workdir = f.workdir ?? ctx.root;
+    const ticket = f.ticket ?? '', cr = f.cr ?? '';
     const b = ctx.binding;
     const file = relative(ctx.root, step.file).replaceAll('\\', '/');
-    // review/review: with a review identity the review runs in its own runtime. Outside it (AGENTIC_SDLC_ROLE is not
-    // `review`) dispatch starts nothing locally: it runs the fire command the cycle's environment holds, once, or leaves
-    // the start to the runner's job dependency, and prints kind `fire`. Inside the review runtime, and with no identity,
-    // it is an ordinary step. An executor the binding names for the step wins. The start record says which (`via`).
-    const outside = skill === REVIEW_STEP && !!b.forge?.review_identity && ctx.env.AGENTIC_SDLC_ROLE !== 'review' && !Object.keys(b.executors).some((k) => k !== 'default' && k === skill);
-    const fire = outside ? ctx.env[REVIEW_FIRE_ENV] || undefined : undefined;
-    const ex: Executor = fire ? { kind: 'command', run: fire } : executorFor(b, skill);
-    const via = skill === REVIEW_STEP ? (outside ? (fire ? 'review-runtime' : 'job-dependency') : 'executor') : undefined;
     const startedAt = new Date().toISOString();
 
     const judge = skill === 'learn/judge' ? judgeTier(b, f['run-model']) : undefined;
@@ -169,7 +103,7 @@ export const cli: PortCli = async (argv, ctx) => {
       const mine = all.filter((c) => c.body.trimStart().startsWith(matches('dispatch', key))).sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))[0];
       const at = mine ? Date.parse(mine.createdAt) : NaN;
       // Finished: a later bot comment carrying the done line for the key (every dispatched run ends with one).
-      // Finished: the run's own done line, which dispatch hands to every executor. Other runs' comments never
+      // Finished: the run's own done line, which dispatch hands to every step. Other runs' comments never
       // count. Timestamps may have whole seconds only, so a same-second comment counts.
       const later = (c: { id: string; createdAt: string }) => c.id !== mine?.id && Date.parse(c.createdAt) >= at;
       // A cycle's last act is its `kind: cycle` heartbeat (step 9), so that heartbeat ends the claim too: a cycle that
@@ -185,38 +119,29 @@ export const cli: PortCli = async (argv, ctx) => {
         return 0;
       }
     }
-    /** Prints the start record; the marker was posted before the executor started. */
+    /** Prints the start record; the marker was posted before the step started. */
     let marker: string | undefined;
     const done = async (kind: string, ref: string | null, extra: object = {}) => {
-      console.log(JSON.stringify({ kind, ref, startedAt, ...(run ? { run } : {}), key, done: stamp('done', key), ...(via ? { via } : {}), ...extra }));
+      console.log(JSON.stringify({ kind, ref, startedAt, ...(run ? { run } : {}), key, done: stamp('done', key), ...extra }));
       return 0;
     };
     const doneLine = stamp('done', key);
-    // forge.provenance on: the run id (the dispatch key, else ticket-skill-start time) goes to the executor and into the start record, for the Agent-Run trailer and the run row's id.
+    // forge.provenance on: the run id (the dispatch key, else ticket-skill-start time) goes to the step and into the start record, for the Agent-Run trailer and the run row's id.
     const run = (b.forge?.provenance ?? 'off') === 'off' ? undefined : locked ? key : [ticket || (cr ? `cr${cr}` : 'factory'), skill, startedAt.replace(/\D/g, '')].join('-');
-    // The cycle claims itself with `dispatch sdlc`: a marker only, never a run, and no executor check.
+    // The cycle claims itself with `dispatch sdlc`: a marker only, never a run, and nothing else.
     if (skill === 'sdlc') {
       if (locked) await boardOf().comment(target!, `${stamp('dispatch', key)}\nagentic-sdlc: cycle claimed`);
       return await done('claim', null);
     }
 
-    // No fire command: the runner's job dependency starts the review runtime; nothing starts here.
-    if (outside && !fire) return await done('fire', null);
     const skillTier = step.tier;
-    const stage = resolveStage(b, ex, judge?.tier ?? skillTier, judge?.model);
-    // The fire command only POSTs a trigger: the review itself runs in the review runtime, not on this machine.
-    const local = !fire && (stage.sandbox === 'local' || (!stage.sandbox && (ex.kind === 'command' || ex.kind === 'harness')));
-    // Local execution is opt-in twice: the stage names sandbox local, and the runner sets AGENTIC_SDLC_LOCAL=1.
-    const localOk = stage.sandbox === 'local' && ctx.env.AGENTIC_SDLC_LOCAL === '1';
-    if (local && !localOk && (f.unattended || ctx.env.AGENTIC_SDLC_UNATTENDED === '1')) {
-      throw new Error(`executor for ${skill} uses sandbox ${stage.sandbox ?? 'local (unset)'}; unattended runs refuse it (local execution: sandbox local and AGENTIC_SDLC_LOCAL=1)`);
-    }
-    const limits = limitsOf(b, ex);
+    const model = modelFor(b, skill, judge?.tier ?? skillTier, judge?.model);
+    const limits = stepLimits(b, skill);
     const hasLimits = Object.keys(limits).length > 0;
-    const info = { ...(judge ?? {}), model: stage.model, mcps: stage.mcps, sandbox: stage.sandbox, ...(hasLimits ? { limits } : {}) };
-    // Claim before start: a second fire sees the marker even while this executor is still starting.
+    const info = { ...(judge ?? {}), model, ...(hasLimits ? { limits } : {}) };
+    // Claim before start: a second fire sees the marker even while this step is still starting.
     if (locked) {
-      marker = (await boardOf().comment(target!, `${stamp('dispatch', key)}\nagentic-sdlc: run step ${skill} (${ex.kind})${limitsText(limits)}; close with ${stamp('done', key)}`)).id;
+      marker = (await boardOf().comment(target!, `${stamp('dispatch', key)}\nagentic-sdlc: run step ${skill}${limitsText(limits)}; close with ${stamp('done', key)}`)).id;
       const k = key;
       // Two overlapping cycles can both pass the check above. Re-read: the earliest unfinished marker inside
       // the window owns the run, any later one stands down. Its own done line is not posted: it would end the owner's block.
@@ -239,40 +164,7 @@ export const cli: PortCli = async (argv, ctx) => {
       onFail = () => (sent ? Promise.resolve() : boardOf().comment(target!, `${stamp('done', k)}\nagentic-sdlc: ${skill} did not start`));
     }
 
-    if (ex.kind === 'harness') {
-      return await done('harness', null, { instruction: `load ${file} in a subagent at tier ${judge?.tier ?? skillTier}${hasLimits ? `; ${limitsText(limits).trim()}` : ''}${doneLine ? `; the subagent puts the line ${doneLine} in its closing comment` : ''}; its dispatch key is ${key}${run ? `; its run id is ${run}` : ''}`, tier: judge?.tier ?? skillTier, ...info, secrets: stage.secrets });
-    }
-    if (ex.kind === 'command') {
-      const dir = mkdtempSync(join(tmpdir(), 'agentic-sdlc-'));
-      const promptFile = join(dir, 'prompt.md');
-      writeFileSync(promptFile, `${taskText({ skill, ticket, cr, file, done: doneLine, run, limits })}
-`);
-      const mcpsFile = join(dir, 'mcps.json');
-      writeFileSync(mcpsFile, JSON.stringify(stage.mcps, null, 2)); // env var names only
-      const vars: Record<string, string> = { skill, ticket, cr, workdir, prompt_file: promptFile, mcps_file: mcpsFile, max_turns: String(limits.max_turns ?? ''), max_tokens: String(limits.max_tokens ?? ''), max_minutes: String(limits.max_minutes ?? ''), ...(stage.model ? { model: stage.model } : {}) };
-      const line = fill(ex.run, vars);
-      const env = { ...(fire ? passEnv(ctx.env) : childEnv(ctx.env, stage.secrets)), ...(limits.max_turns ? { AGENTIC_SDLC_MAX_TURNS: String(limits.max_turns) } : {}), ...(limits.max_tokens ? { AGENTIC_SDLC_MAX_TOKENS: String(limits.max_tokens) } : {}), ...(limits.max_minutes ? { AGENTIC_SDLC_MAX_MINUTES: String(limits.max_minutes) } : {}) };
-      const logDir = join(tmpdir(), 'agentic-sdlc-runs');
-      mkdirSync(logDir, { recursive: true, mode: 0o700 });
-      // The log dir is predictable: refuse a symlink or another user's folder, keep it private.
-      const st = lstatSync(logDir);
-      if (!st.isDirectory() || st.isSymbolicLink() || (process.getuid && st.uid !== process.getuid())) throw new Error(`${logDir} is not a folder of yours; remove it and retry`);
-      if (process.platform !== 'win32') chmodSync(logDir, 0o700);
-      const log = join(logDir, `${startedAt}-${skill}-${ticket || `cr${cr}`}`.replace(/[^\w.-]/g, '_') + '.log');
-      const fd = openSync(log, 'a', 0o600);
-      try {
-        const [cmd, args, childVars] = process.platform === 'win32'
-          ? ['cmd', ['/d', '/v:off', '/c', '%AGENTIC_SDLC_CMD%'], { ...env, AGENTIC_SDLC_CMD: line }]
-          : ['sh', ['-c', line], env];
-        const child = spawnChild(cmd as string, args as string[], { cwd: workdir, env: childVars as NodeJS.ProcessEnv, detached: true, stdio: ['ignore', fd, fd], windowsHide: true });
-        child.on('error', () => {}); // a late spawn failure shows as a missing pid below, not a crash
-        child.unref();
-        if (!child.pid) throw new Error(`could not start the command executor for ${skill}; see ${log}`);
-        sent = true;
-        return await done(fire ? 'fire' : 'command', String(child.pid), { log, ...info });
-      } finally { closeSync(fd); }
-    }
-    throw new Error(`unknown executor kind '${(ex as { kind: string }).kind}' for ${skill}`);
+    return await done('harness', null, { instruction: `load ${file} in a subagent at tier ${judge?.tier ?? skillTier}${hasLimits ? `; ${limitsText(limits).trim()}` : ''}${doneLine ? `; the subagent puts the line ${doneLine} in its closing comment` : ''}; its dispatch key is ${key}${run ? `; its run id is ${run}` : ''}`, tier: judge?.tier ?? skillTier, ...info });
   } catch (e) {
     if (onFail) await onFail().catch(() => undefined);
     console.error((e as Error).message);

@@ -1,4 +1,4 @@
-/* ---------- Review and merge: swimlanes for one or two identities, Fast or Full lane (chapter 5) ---------- */
+/* ---------- Review and merge: swimlanes for the Fast or Full lane (chapter 5) ---------- */
 {
   const LANES = [
     ['impl', 'build', 'agent'],
@@ -12,30 +12,23 @@
   const KIND = Object.fromEntries(LANES.map(([k, , c]) => [k, c]));
 
   // Each step: [key, from, to, text, note]. The key stays when only the wording around it stays; a new key or text is a change.
-  function steps(ids, lane) {
+  function steps(lane) {
     const s = [
       ['open', 'impl', 'gh', 'Opens a draft change request'],
       ['run', 'gh', 'ci', 'Runs CI: Required (tests, no secrets), proofs-on-base, ticket-linkage'],
       ['ci-done', 'ci', 'gh', 'Posts Required, proofs-on-base, ticket-linkage'],
       ['read', 'rev', 'gh', 'Reads the diff, the criteria and the CI results', 'It never runs the change\'s code.'],
     ];
-    if (ids === 'one') {
-      s.push(['post', 'rev', 'gh', 'forge verdict posts the report with Verdict: PASS, and no status, no approval',
-        'GitHub refuses an approval from the change\'s author; a cloud session cannot write statuses.']);
-      s.push(['ready', 'rev', 'gh', 'forge ready marks the change request ready']);
-      s.push(['gate', 'gh', 'ci', 'The review gate reads the report']);
-      s.push(['status', 'ci', 'gh', 'Posts review = success']);
-    } else {
-      s.push(['post', 'rev', 'gh', 'forge verdict posts the report, the review status and an approving review, as the review app']);
-      s.push(['ready', 'rev', 'gh', 'forge ready marks the change request ready']);
-    }
+    s.push(['post', 'rev', 'gh', 'forge verdict posts the report with Verdict: PASS, and no status, no approval',
+      'GitHub refuses an approval from the change\'s author; a cloud session cannot write statuses.']);
+    s.push(['ready', 'rev', 'gh', 'forge ready marks the change request ready']);
+    s.push(['gate', 'gh', 'ci', 'The review gate reads the report']);
+    s.push(['status', 'ci', 'gh', 'Posts review = success']);
     if (lane === 'full') {
       s.push(['wait', 'ci', 'gh', 'human-approval waits for a human']);
       s.push(['land', 'rev', 'gh', 'forge land: only human-approval is missing, so it reports who must approve',
         'escalate asks that person and holds the ticket.']);
-      s.push(ids === 'one'
-        ? ['human', 'you', 'gh', 'An owner outside owners.bots adds the approval label after the latest push, or a collaborator approves the head']
-        : ['human', 'you', 'gh', 'A human owner approves the head']);
+      s.push(['human', 'you', 'gh', 'An owner outside owners.bots adds the approval label after the latest push, or a collaborator approves the head']);
       s.push(['ha', 'ci', 'gh', 'Posts human-approval = success']);
       s.push(['merge', 'gh', 'gh', 'The next cycle\'s forge land merges: all six checks are green']);
     } else {
@@ -46,20 +39,17 @@
     }
     return s;
   }
-  function checks(ids, lane) {
+  function checks(lane) {
     return [
       ['Required', 'CI job, no secrets'],
       ['proofs-on-base', 'CI gate'],
       ['ticket-linkage', 'CI gate'],
-      ['review', ids === 'one' ? 'CI review gate, from the report' : 'forge verdict, as the review app'],
+      ['review', 'CI review gate, from the report'],
       ['human-approval', 'approval gate, ' + (lane === 'full' ? 'after a human approves' : 'no human needed')],
       ['skill-regression', 'CI gate'],
     ];
   }
-  const PROVES = {
-    one: 'The review is a separate agent context. Your account does everything, so GitHub cannot prove that no agent posted its own review status.',
-    two: 'No implementer can post the review status or approve its own change: only the review app holds that token.',
-  };
+  const PROVES = 'The review is a separate agent context. Your account does everything, so GitHub cannot prove that no agent posted its own review status.';
 
   VIZ.review = function review(el) {
     addStyle('review', `
@@ -111,7 +101,7 @@
     el.className = 'panel';
     const radio = (name, v, t, on) => '<label><input type="radio" id="rv-' + name + '-' + v + '" name="rv-' + name + '" value="' + v + '"' + (on ? ' checked' : '') + '><span>' + t + '</span></label>';
     el.innerHTML = '<div class="rv">'
-      + '<form class="rv-ctl" id="rv-ctl"><fieldset><legend>Identities</legend><div class="seg">' + radio('ids', 'one', 'One', true) + radio('ids', 'two', 'Two') + '</div></fieldset>'
+      + '<form class="rv-ctl" id="rv-ctl">'
       + '<fieldset><legend>Lane</legend><div class="seg">' + radio('lane', 'fast', 'Fast', true) + radio('lane', 'full', 'Full') + '</div></fieldset></form>'
       + '<ul class="rv-lanes" id="rv-lanes" aria-label="Lanes"></ul>'
       + '<ol class="rv-steps" id="rv-steps"></ol>'
@@ -123,10 +113,10 @@
     form.addEventListener('submit', (e) => e.preventDefault());
     form.addEventListener('change', draw);
     function draw() {
-      const ids = form.elements['rv-ids'].value, lane = form.elements['rv-lane'].value;
+      const lane = form.elements['rv-lane'].value;
       $('#rv-lanes', el).innerHTML = LANES.map(([k, n, c]) => '<li><span class="actor ' + c + '">' + esc(n) + '</span>'
-        + (k === 'rev' ? '<small>' + (ids === 'one' ? 'in the cycle' : 'separate review run, holds the review token') + '</small>' : '') + '</li>').join('');
-      const list = steps(ids, lane);
+        + (k === 'rev' ? '<small>in the cycle</small>' : '') + '</li>').join('');
+      const list = steps(lane);
       $('#rv-steps', el).innerHTML = list.map(([key, from, to, text, note], i) => {
         const a = COL[from], b = COL[to], lo = Math.min(a, b), hi = Math.max(a, b), self = a === b;
         const start = self ? 4 : lo + 1, end = self ? 6 : hi + 2;
@@ -139,8 +129,8 @@
           + esc(text) + (note ? '<small>' + esc(note) + '</small>' : '') + '</div></li>';
       }).join('');
       prevSteps = new Map(list.map(([key, , , text, note]) => [key, text + note]));
-      $('#rv-proves', el).innerHTML = '<b>What this proves.</b> ' + esc(PROVES[ids]);
-      const cs = checks(ids, lane);
+      $('#rv-proves', el).innerHTML = '<b>What this proves.</b> ' + esc(PROVES);
+      const cs = checks(lane);
       $('#rv-checks', el).innerHTML = cs.map(([n, who]) => '<li class="' + (prevChecks && prevChecks.get(n) !== who && !reduced ? 'rv-new' : '') + '"><span class="dot pass"></span><code>' + esc(n) + '</code><span class="rv-who2">' + esc(who) + '</span></li>').join('');
       prevChecks = new Map(cs);
     }

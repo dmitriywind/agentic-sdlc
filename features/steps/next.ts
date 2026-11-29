@@ -23,9 +23,9 @@ const item = (id: string, status: string, labels: string[] = [], fields: Record<
 Given('a cycle on the local board', (w) => {
   w.binding({
     owners: { product: 'po', factory: 'fo', bots: ['bot'] }, heartbeat: { ticket: '1' }, parallel_agents: 3,
-    board: { labels: { human: 'needs-human', bug: 'bug', feature: 'feature', release: 'release' }, done_statuses: ['Done', 'Cancelled'], env_labels: ['env:staging', 'env:production'] },
+    board: { labels: { human: 'needs-human', bug: 'bug', feature: 'feature' }, done_statuses: ['Done', 'Cancelled'], env_labels: ['env:staging', 'env:production'] },
     priorities: ['P0', 'High', 'Default', 'Low'], cycle: { max_implementations: 1, min_ready: 2, failure_limit: 2 },
-    models: { fast: 'f', balanced: 'b', deep: 'd' }, product: { environments: ['staging', 'production'] }, forge: { review_identity: '', required_checks: ['ci'] },
+    models: { fast: 'f', balanced: 'b', deep: 'd' }, product: { environments: ['staging', 'production'] }, forge: { required_checks: ['ci'] },
   });
   mkdirSync(w.path('.agents'), { recursive: true });
   save(w, { items: [item('1', 'Cancelled')], comments: {} });
@@ -69,11 +69,11 @@ Then('the later work is:', (w, t: DataTable) => assert.deepEqual(rows(w.state.ne
 Then('the holds to release are {string}', (w, ids: string) => assert.deepEqual(w.state.next.holds, ids.split(',').map((x) => x.trim())));
 
 const hbComments = (w: World) => (load(w).comments['1'] ?? []) as { body: string }[];
-Then('the heartbeat posted is a cycle heartbeat whose run {string} has the tier {string} and the executor {string}', (w, id: string, tier: string, executor: string) => {
+Then('the heartbeat posted is a cycle heartbeat whose run {string} has the tier {string}', (w, id: string, tier: string) => {
   const hb = hbComments(w).map((c) => parseHeartbeat(c.body)).find(Boolean);
   assert.ok(hb, 'no heartbeat was posted');
   const run = hb.runs.find((r: { id: string }) => r.id === id);
-  assert.deepEqual([hb.kind, run?.tier, run?.executor, run?.model], ['cycle', tier, executor, 'd']);
+  assert.deepEqual([hb.kind, run?.tier, run?.model], ['cycle', tier, 'd']);
 });
 Then('the last comment on the heartbeat ticket is the done line of the key {string}', (w, key: string) => {
   assert.equal(String(hbComments(w).at(-1)?.body).split('\n')[0], stamp('done', key));

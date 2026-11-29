@@ -51,7 +51,7 @@ The CLI ships from Git only. The npm package named `agentic-sdlc` is a different
   interactive work and are refused at the usage limit. A routine runs at most once an hour, and
   routines are a research preview.
 - **GitHub:** the gates run in GitHub Actions. Public repos are free. Private repos use the plan's
-  included minutes (2,000 Linux minutes a month on Free); a self-hosted runner bills none.
+  included minutes (2,000 Linux minutes a month on Free).
 
 ## Read more
 

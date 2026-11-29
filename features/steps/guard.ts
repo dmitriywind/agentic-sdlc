@@ -18,8 +18,8 @@ const expand = (w: World, command: string) => command.replace(/\{\{([^}]+)\}\}/g
 const hook = (w: World, tool: string, input: Record<string, unknown>) => {
   const payload: Record<string, unknown> = { cwd: w.state.cwd ?? w.root, tool_name: tool, tool_input: input };
   if (w.state.agentType) payload.agent_type = w.state.agentType;
-  // No role and no status opt-in unless the scenario sets them.
-  w.env = { AGENTIC_SDLC_ROLE: '', AGENTIC_SDLC_ALLOW_STATUS: '', ...w.env };
+  // No status opt-in unless the scenario sets it.
+  w.env = { AGENTIC_SDLC_ALLOW_STATUS: '', ...w.env };
   w.last = w.spawn([GUARD], JSON.stringify(payload));
 };
 
