@@ -1,4 +1,4 @@
-# The navigator's routing as data. `agentic-sdlc next` reads this file and applies it; the CLI holds no route.
+# The router's routing as data. `agentic-sdlc next` reads this file and applies it; the CLI holds no route.
 # `{$a.b}` is a binding value (a negative list index counts from the end: -1 is the last), `{id}` the ticket's id.
 # A condition whose binding value is unset does not hold.
 
@@ -9,53 +9,58 @@
 # by-person: one a person opened); no_open_title (no open ticket has this title); not (a condition that must fail);
 # any other key is a field or `milestone`: set, unset, or the value it must equal.
 tickets:
-  - { status: Ideas }                                                          # humans only
-  - { status: Signals, step: plan/triage, group: triage }
-  - { status: Backlog, label: "{$board.labels.release}", step: ship, group: release }
-  - { status: Backlog, children: all-closed, step: plan/groom, group: groom }  # it closes the initiative
-  - { status: Backlog, children: some }                                        # an initiative is never shaped or built
+  - { label: "{$board.labels.release}", step: ship/cut, group: release }          # a release issue: off the board, listed by `next`
+  - { status: Ideas, label: "{$forge.approval_label}", step: plan/groom, group: groom } # the owner approved the idea: to Backlog
+  - { status: Ideas }                                                            # waits for the owner
+  - { status: Signals, step: intake/triage, group: triage }
+  - { status: Backlog, children: all-closed, step: plan/groom, group: groom }    # it closes the initiative
+  - { status: Backlog, children: some }                                          # an initiative is never shaped or built
   - { status: Backlog, priority: unset, step: plan/groom, group: groom }
   - { status: Backlog, blocked: false, not: { milestone: "{$board.later_milestone}" }, step: plan/shape, group: shape }
   - { status: Backlog }
-  - { status: [Ready, In progress], cr: by-person, step: build, group: handoff } # it hands the ticket to review
-  - { status: Ready, step: build, group: ready }
-  - { status: In progress, step: build, group: in-progress }
-  - { status: In review, cr: none, step: build, group: in-review }
+  - { status: [Ready, In progress], cr: open, step: build/open-pr, group: handoff } # an open CR closes it: In review
+  - { status: Ready, step: build/build, group: ready }
+  - { status: In progress, step: build/build, group: in-progress }
+  - { status: In review, cr: none, step: build/feedback, group: in-review }      # the CR closed unmerged: the step asks the owner
   - { status: In review, cr: open, step: queue }
-  - { status: Done, priority: "{$priorities.0}", shipped: "On {$product.environments.-2}", no_open_title: "Release for P0 #{id}", step: ship, group: release }
-  - { status: [Done, Cancelled] }                                              # gates write Shipped
+  - { status: [Done, Cancelled] }
 
 # CRs: what a `forge queue` action becomes, for a ticket at In review that is not held and for a CR with no ticket.
 # no_ticket: false skips a CR with no ticket. by_person: the step instead for a CR a person opened, once per head.
+# `rework` is a trusted fail verdict, the owner's `rework` label or a red required check; `red` (a red required check on a
+# ready CR) takes steward/pr first, which hands to build/feedback in the same run.
 crs:
   review: { step: review/review, group: review }
-  rework: { step: build, group: in-review, no_ticket: false }                  # with no ticket the verdict is the answer
-  land: { step: land, group: in-review }
+  rework: { step: build/feedback, group: in-review, no_ticket: false }           # with no ticket the verdict is the answer
+  red: { step: steward/pr, group: steward-pr, no_ticket: false }
+  land: { step: merge/land, group: in-review }
   sync: { step: sync, group: in-review, by_person: note }
   escalate: { step: escalate, group: in-review }
   wait: {}
 
-# The order the navigator acts in. from: unscored-runs (learning.judge) or learning-due (learning.due) take their
-# entries from the ledger. sort: label (carries it first), priority, unblocks (named by an open blocker line first),
-# oldest. cap: at most this many. fill: until the tickets at `status` plus these entries reach `to`.
-# skip_when_budget_exhausted: no ticket with this label while the error budget is exhausted.
+# The order the navigator acts in. scope: the router calls (`next --scope`) whose work holds this group; the cycle (no
+# scope) holds them all. from: learning-due (learning.due) or every-run (one entry, no subject, every run of a scope that
+# holds it) take their entries from no ticket. sort: label (carries it first), priority, unblocks, oldest. cap: at most
+# this many. fill: until the tickets at `status` plus these entries reach `to`.
 groups:
-  - { name: judge, step: learn/judge, from: unscored-runs }
-  - { name: learn, step: learn/improve, from: learning-due }
-  - { name: triage, sort: [{ label: "signal:security" }, { label: "{$board.env_labels.-1}" }, oldest] }
-  - { name: release }
-  - { name: handoff }
-  - { name: in-review }
-  - { name: in-progress }
-  - { name: ready, sort: [priority, unblocks, oldest], cap: "{$cycle.max_implementations}", skip_when_budget_exhausted: "{$board.labels.feature}" }
-  - { name: groom }
-  - { name: shape, fill: { status: Ready, to: "{$cycle.min_ready}" } }
-  - { name: review }
+  - { name: triage, scope: [issues, cycle], sort: [oldest] }
+  - { name: release, scope: [issues, cycle] }
+  - { name: steward-production, scope: [releases, cycle], step: steward/production, from: every-run }
+  - { name: steward-staging, scope: [cycle], step: steward/staging, from: every-run }
+  - { name: steward-pr, scope: [cycle] }
+  - { name: handoff, scope: [cycle] }
+  - { name: in-review, scope: [prs, cycle] }
+  - { name: review, scope: [prs, cycle] }
+  - { name: in-progress, scope: [cycle] }
+  - { name: ready, scope: [cycle], sort: [priority, unblocks, oldest], cap: "{$cycle.max_implementations}" }
+  - { name: groom, scope: [issues, cycle] }
+  - { name: shape, scope: [cycle], fill: { status: Ready, to: "{$cycle.min_ready}" } }
+  - { name: learn, scope: [cycle], step: learn/propose, from: learning-due }
 
-# Steps the navigator runs itself: never dispatched, outside the parallel_agents cap and the guards.
-navigator: [land, sync, note, escalate, ask]
+# Steps the router runs itself, inline: never started as a subagent, outside the parallel_agents cap and the guards.
+navigator: [merge/land, build/open-pr, review/ready, sync, note, escalate, ask]
 
-# Instead of a dispatch: over_budget for a ticket `ledger summary` marks overBudget; repeat for a step that failed in
+# Instead of a start: over_budget for a ticket `ledger summary` marks overBudget; repeat for a step that failed in
 # each of the last cycle.failure_limit heartbeats with this factory sha (no_ticket: the step for one with no ticket).
 guards:
   over_budget: { step: escalate, trigger: Money }
