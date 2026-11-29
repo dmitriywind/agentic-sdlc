@@ -48,11 +48,7 @@ Off until you set `learning.enabled: true`. Then:
    cause, the exact change and how to measure it.
 3. You label the idea `approved`, or close it. `plan/groom` turns an approved idea into a ticket, and it is
    built like any other. A closed idea is a target you declined; it is not proposed again.
-4. With `agent_command` set, the bench replays cases built from your merged tickets, and `bench compare` checks
-   that a change does not lower the pass rate. With the defaults (20 cases, 3 trials) that is 60 replays per side,
-   inside your subscription's limits; `learning.bench_budget` caps it.
 
-The behaviour is in [the bench features](../../features/bench/) and
-[the record feature](../../features/ledger/record.feature).
+The behaviour is in [the record feature](../../features/ledger/record.feature).
 
 Next: [9. The parts](9-parts.md).

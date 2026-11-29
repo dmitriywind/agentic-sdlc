@@ -13,19 +13,19 @@ flowchart LR
 
 ## Staging and production
 
-Your CD deploys the trunk to the `staging` environment on every merge and records a GitHub deployment. Each
+Your CD deploys the trunk to the first environment of `product.environments` (staging-like; `staging` here) on every merge and records a GitHub deployment. Each
 hour `steward/staging` runs `agentic-sdlc steward staging`: every Done ticket merged at or before the newest
 successful deployment becomes `On staging`. It also reads the end-to-end and smoke runs after the deploy and files
 one Signal when they are red. Nothing is posted when it is green
 ([the steward feature](../../features/gates/steward.feature)).
 
 Production deploys from the `release/*` branch or from the published Release, as your CD sets it up.
-`steward/production` runs when a Release is published, and again each hour until the deploy ends: a green
+`steward/production` runs when a Release is published, and in the hourly run only while a deployment needs attention: a green
 deployment sets `On production` on the tickets of the release.
 
 ## The Release button
 
-The board page offers the newest merged commit whose Done tickets are all on staging, with its tickets and the
+The board page offers the newest merged commit whose Done tickets are all on the first environment (staging), with its tickets and the
 next version. The button is blocked, and the page names why, while:
 
 - a closed ticket is not yet deployed to staging;

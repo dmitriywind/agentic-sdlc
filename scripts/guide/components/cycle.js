@@ -90,7 +90,7 @@ VIZ.cycle = function cycle(el) {
     'In review: each PR\'s queue action (rework, land, sync), except review', 'Tickets In progress',
     'Ready from the top, at most <code>cycle.max_implementations</code> new', 'Backlog: grooming for no Priority, then shaping while fewer than <code>cycle.min_ready</code> are Ready'];
   const COLS = ['Signals', 'Backlog', 'Ready', 'In progress', 'In review', 'Done'];
-  const TIER = { 'intake/triage': 'fast', 'ship/cut': 'fast', 'steward/staging': 'fast', 'steward/pr': 'fast', 'build/build': 'balanced', 'build/feedback': 'balanced', 'plan/groom': 'balanced', 'plan/shape': 'deep', 'review/review': 'balanced' };
+  const TIER = { 'intake/triage': 'fast', 'ship/cut': 'fast', 'steward/staging': 'fast', 'steward/pr': 'fast', 'steward/production': 'fast', 'build/open-pr': 'fast', 'review/ready': 'fast', 'merge/land': 'fast', 'build/build': 'balanced', 'build/feedback': 'balanced', 'plan/groom': 'balanced', 'plan/shape': 'deep', 'review/review': 'balanced' };
   const BOARD = [
     ['24', 'Signals', 'User report: upload hangs', ['signal']],
     ['20', 'Backlog', 'Release: 2026.11.2', ['release (off the board)']],
@@ -110,7 +110,7 @@ VIZ.cycle = function cycle(el) {
   ];
   const IDLE_BOARD = [
     ['7', 'Backlog', 'Let users export their data', ['needs-you', 'no reply']],
-    ['10', 'In review', 'Audit log', ['waits for approved']],
+    ['10', 'In review', 'Audit log', ['waits for your approval']],
     ['9', 'Done', 'Add a farewell message', ['On production']],
     ['14', 'Done', 'Fix: sign-in fails on Safari', ['P0', 'On production']],
   ];

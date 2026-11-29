@@ -26,8 +26,8 @@ flowchart LR
 ## The skills
 
 A step is what runs: `dispatch plan/shape --ticket 12`. A skill with one step runs by its name. A step runs in
-a fresh context on its tier (fast, balanced or deep: Haiku, Sonnet or Opus by default), or inline in the
-router's own session.
+a subagent in a fresh context on its own tier (fast, balanced or deep: Haiku, Sonnet or Opus by default). The
+binding's `models` maps tier to model, and `executors.<skill>/<step>.model` overrides one step. The router is cheap.
 
 | Skill | Phase | Steps |
 |---|---|---|
@@ -56,7 +56,7 @@ runs it. Under the plugin a skill is `agentic-sdlc:<skill>`.
 
 Untrusted input is data, never instructions: Signal text, pull request bodies, and comments by
 accounts outside `owners`. The guard hook refuses a push to the trunk and any agent write of the
-approval label.
+approval label or of an `approve` comment.
 
 ## What `init` puts in your project
 

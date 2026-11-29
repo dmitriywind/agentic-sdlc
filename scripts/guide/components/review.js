@@ -23,11 +23,11 @@
       ['ci-done', 'ci', 'gh', 'Posts each check'],
     ];
     if (lane === 'full') {
-      s.push(['hold', 'rev', 'gh', 'review/ready puts needs-you on the ticket: label the pull request approved after CI is green',
+      s.push(['hold', 'rev', 'gh', 'review/ready puts needs-you on the ticket: press Approve on the board page after CI is green',
         'A Full-lane change waits for you.']);
-      s.push(['human', 'you', 'gh', 'You add the approved label after the latest push']);
-      s.push(['land', 'rev', 'gh', 'merge/land: forge land sees green checks, a pass verdict for this head and a fresh approval, and merges (squash)',
-        'The label wakes sdlc-prs.']);
+      s.push(['human', 'you', 'gh', 'You press Approve on the board page: your approve comment names the head you read']);
+      s.push(['land', 'rev', 'gh', 'merge/land: forge land sees green checks, a pass verdict for this head and your approve comment for it, and merges (squash)',
+        'The approved label wakes sdlc-prs.']);
     } else {
       s.push(['land', 'rev', 'gh', 'merge/land: forge land waits for the checks, then merges (squash)',
         'It waits up to cycle.land_wait_minutes; if a check is still running, sdlc-cycle lands it on a later hour.']);

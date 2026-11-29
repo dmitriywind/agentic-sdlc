@@ -17,7 +17,7 @@ meaning when you point at it.
 | idea | A factory improvement that learn/propose opens, with its evidence. You label it approved or close it. |
 | skill | One phase of the process, written for agents: sdlc, intake, plan, build, review, merge, steward, ship, learn, escalate and setup. |
 | step | The unit that runs, named skill/step, such as plan/shape or review/review. A skill with one step runs by its name. |
-| inline | A step the router runs in its own session, with no subagent: build/open-pr, review/ready and merge/land. |
+| glue | `sync`, `note` and `ask`: CLI calls the router runs itself with no model. Every other step is a subagent of its tier. |
 | binding | The file .agents/binding.yml: every value of your project. The only file in your product. |
 | change request | A pull request. Its short-lived branch is the change line. |
 | trunk | The one long-lived branch every change merges into. |
@@ -25,8 +25,8 @@ meaning when you point at it.
 | verdict | The pass or fail that forge verdict publishes for the latest commit, with the review report. A new commit needs a new verdict. |
 | queue | The output of forge queue: every open pull request with its one next action. |
 | land | What forge land does: merge only when the head is ready, checks are green, the verdict passes and any approval is fresh. The only way a change merges. |
-| lane | Fast (small, low risk: merges when the review passes and CI is green) or Full (also needs your approved label). |
-| approval label | The label (approved by default) you add to a pull request to approve its latest commit. A push makes it stale. |
+| lane | Fast (small, low risk, opened by the factory's own account: merges when the review passes and CI is green) or Full (also needs your approval). |
+| approval | Your `approve` comment for a pull request's head, posted by the board page's Approve button beside the `approved` label. A push makes it stale. |
 | proof | How a criterion is shown done: a test, an eval, a visual check, a data check, computer-use or manual. |
 | hold | The needs-you label with one ask: every step skips the ticket until an owner replies. |
 | heartbeat | One comment per hourly run on the ledger issue: what ran, on which model, what failed. |

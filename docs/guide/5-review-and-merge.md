@@ -37,7 +37,7 @@ whoever merges.
 | Not a draft | `review/ready` marked the pull request ready. |
 | Required checks | Every entry of `forge.required_checks` (your product's CI checks) is green. `land` waits for running ones, up to `cycle.land_wait_minutes`; a red one is `blocked`. |
 | Verdict | The newest trusted verdict for this head passes. A new commit needs a new verdict. |
-| Approval | When the lane needs you: your `approved` label came after the head's last push. |
+| Approval | When the lane needs you: your `approve` comment names this head. The label alone does not count. |
 
 The states are `merged`, `waiting` (checks still running: `sdlc-cycle` lands it on a later hour) and `blocked`
 ([the land feature](../../features/forge/land.feature), [the verdict feature](../../features/forge/verdict.feature)).
@@ -47,12 +47,13 @@ The states are `merged`, `waiting` (checks still running: `sdlc-cycle` lands it 
 
 | Lane | Is | Needs |
 |---|---|---|
-| Fast | A ticket whose Lane is Fast: Size at or below `fast_lane_max_size`, no risk trigger, no path in `paths.lane_areas`. | Nothing more, unless `forge.human_approval: always`. |
-| Full | Everything else: a Full ticket, a change with no ticket, one that touches `paths.lane_areas`, or one whose diff cannot be read. | Your `approved` label, unless `forge.human_approval: never`. |
+| Fast | A pull request opened by the factory's own account (`owners.bots`) for a ticket whose Lane is Fast: Size at or below `fast_lane_max_size`, no risk trigger, no path in `paths.lane_areas`. | Nothing more, unless `forge.human_approval: always`. |
+| Full | Everything else: a pull request a person or a stranger opened (an untrusted issue author's lane and size are ignored), a Full ticket, a change with no ticket, one that touches `paths.lane_areas`, or one whose diff cannot be read. | Your approval on the board page, unless `forge.human_approval: never`. |
 
-On a Full lane, `review/ready` puts `needs-you` on the ticket and asks you to label the pull request `approved`
-after CI is green. A push removes the approval: the router removes a stale label before the next review, and
-`land` ignores one older than the head. Who may add the label, and what that means with one account, is in
+On a Full lane, `review/ready` puts `needs-you` on the ticket and asks you to press **Approve** on the board page
+after CI is green. The button adds the `approved` label and posts your `approve` comment for the head you read.
+Only that comment counts, and `forge land` counts it only for the current head, so a push makes it stale. Without
+it, `land` is blocked with "approve on the board page". Agents cannot post it. What that means with one account is in
 [3. Your part](3-your-part.md).
 
 ## When review says no
@@ -66,7 +67,7 @@ after CI is green. A push removes the approval: the router removes a stale label
 | A red required check | `steward/pr` names the failed check in a note, then `build/feedback`. A cause in the change: `build` fixes it. A cause elsewhere becomes a Signal, and the pull request waits until it closes. |
 | Behind the trunk | `sync`: brought up to date, then reviewed again. |
 | A check pending past `stall_minutes` | `escalate`: you are asked. |
-| You close it without a merge | The next hourly run does not rebuild it: it holds the ticket and asks what you want. |
+| You close it without a merge | The next hourly run does not rebuild it: it holds the ticket and asks what you want. Each closed pull request counts as a rework. |
 
 A private repo on GitHub Free has no draft pull requests and no enforced ruleset: a draft is a pull
 request with the `draft` label, and the merge happens once every required check is green, with no

@@ -23,14 +23,15 @@ sequenceDiagram
 |---|---|
 | An ask on a ticket (`needs-you`) | Reply in a comment. The next hourly run releases the hold. |
 | An idea from `learn/propose` | Label it `approved` to build it, or close it. |
-| A Full-lane pull request waiting for approval (`needs-you`) | Look at the change, then add the `approved` label to the pull request. |
+| A Full-lane pull request waiting for approval (`needs-you`) | Look at the change, then press **Approve** on the board page. |
 | A pull request you want changed | Comment, then add the `rework` label. The agent fixes it and pushes. |
 | A `manual` criterion to confirm | Reply that you checked it on this version. |
 | A release to cut | Press **Release** on the board page. It opens one issue with the `release` label. |
 
-The approval label counts only for the commit you looked at: a label applied before the latest push is stale,
-and `forge land` treats a stale label as absent. The agent cannot add it: the guard hook and both `label`
-verbs refuse. It counts only when you, an owner, applied it
+Your approval binds to the commit you looked at. The board page's Approve button adds the `approved` label and
+posts your `approve` comment with the head sha. `forge land` counts only that comment, for the current head, so a
+push makes it stale; the label alone blocks. Agents cannot post it: the CLI refuses, and the guard hook refuses it
+for Bash, `gh`, `curl` and the MCP comment tools. It counts only when you, an owner, posted it
 ([the land feature](../../features/forge/land.feature), [the guard feature](../../features/guard/push-guard.feature)).
 
 ## Who you are
@@ -46,10 +47,9 @@ The binding names you in three roles:
 <div class="callout warn">
 
 **One account in every role.** Your replies still count, since a reply carries no factory marker.
-GitHub refuses your review of a pull request your account opened, so you approve with the `approved`
-label. `forge land` takes your label although the factory acts as your account: the guard hook and the
-CLI stop the agent from adding it. This is a deliberate act outside the agent's tools, not a second
-person: an agent that got past the guard with a direct API call could add the label itself. For a
+GitHub refuses your review of a pull request your account opened, so you approve on the board page.
+`owners.bots` may name your account (`validate` warns), and then the guard hook is the only check between your
+approval and the agent's: an agent that got past it with a direct API call could post the comment itself. For a
 harder wall, run the factory as a second GitHub account and leave yours out of `owners.bots`.
 
 </div>
@@ -68,15 +68,13 @@ without them those asks come to you.
   milestone and press Release. The connector cannot clear a milestone or create or delete one: the page queues
   those as "waiting" and the `setup` skill applies them at the next board update
   ([the board page feature](../../features/board/page.feature), [the outbox feature](../../features/board/outbox.feature)).
-  Checked on a desktop browser; not yet tried against GitHub.
 - **A question.** GitHub notifications show new asks. Filter the issues on `needs-you`; reply to each.
-- **A pull request waits.** Open it in the GitHub app, read the diff and the review comment, add `approved`,
+- **A pull request waits.** Read the diff and the review comment, then press **Approve** on the board page,
   or comment and add `rework`.
 - **An idea or a bug.** Open an issue with the `signal` label. The Issue event starts triage.
 - **What is going on?** In a Claude Code session on the repo, ask what waits on you. The `setup` skill
   answers from `agentic-sdlc status`: holds, approvals, the next pass, the last heartbeat, what is
-  broken ([the status feature](../../features/cycle/status.feature)). Not yet tried in a cloud session
-  from a phone.
+  broken ([the status feature](../../features/cycle/status.feature)).
 - **Silence.** If the last heartbeat is old, `status` and the board page say so: the `sdlc-cycle` task is
   not running.
 

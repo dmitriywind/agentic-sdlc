@@ -4,16 +4,16 @@
 Four Claude cloud tasks run the factory. A task is a wake-up: it is not told which issue, pull request or
 label woke it. Its prompt names a scope, and the `sdlc` skill, the **router**, runs `agentic-sdlc next` with
 that scope. `next` reads the board and the pull requests once and prints the steps that are due, so the
-decision costs no model call. The router then starts each step in a fresh context on the step's model, or runs
-it itself when the step is inline. When a step ends it names the next, and the router runs that in the same
-session.
+decision costs no model call. The router then starts each step as a subagent in a fresh context on that step's own
+model tier. Only `sync`, `note` and `ask` are CLI glue the router runs itself. When a step ends it names the
+next, and the router runs that in the same session.
 
 | Task | Wakes on | Scope and what it starts |
 |---|---|---|
 | `sdlc-issues` | an Issue opened or labeled | `next --scope issues`: `intake/triage`, `plan/groom` (a new Backlog ticket, an approved idea), `ship/cut` for a release issue |
-| `sdlc-prs` | a Pull request opened, synchronized or labeled, head branch starts with `feature/` | `next --scope prs --head <branch>`: `review/review`, `review/ready`, `merge/land`, `build/feedback`, on that pull request only |
+| `sdlc-prs` | a Pull request opened, synchronized or labeled, head branch starts with `feature/` | `next --scope prs`: `review/review`, `review/ready`, `merge/land`, `build/feedback`. With `--head <branch>` (the checked-out branch, when it is not the trunk) it works on that pull request only; without it, on every open pull request |
 | `sdlc-releases` | a Release published | `next --scope releases`: `steward/production` |
-| `sdlc-cycle` | every hour | `next`, everything: `steward/pr`, `steward/staging`, `plan/shape`, `build/build`, `learn/propose`, replies to `needs-you`, and any step whose event was missed |
+| `sdlc-cycle` | every hour | `next --idle-exit`, everything: `steward/pr`, `steward/staging` and `steward/production` (only when a deployment needs attention), `plan/shape`, `build/build`, `learn/propose`, replies to `needs-you`, and any step whose event was missed |
 
 Only `sdlc-cycle` takes the global lock and writes the heartbeat. An event task claims each step on its own
 subject, so two events never start the same step twice. The tasks are created by `setup` with `/schedule`
@@ -48,6 +48,6 @@ sent back `cycle.max_rework` times). The routes, their order and the caps are da
 | A ticket over `cycle.max_tokens_per_ticket` gets no further run and goes to you. | One ticket cannot spend without limit. |
 | A failed step goes into the heartbeat's `errors`; the run goes on. | One failure does not stop other work. |
 | A step that failed in the last `cycle.failure_limit` heartbeats on the same trunk commit is held for you. | No endless retries. |
-| A pull request is sent back at most `cycle.max_rework` times, then it is held for you. | No endless rework. |
+| A ticket is sent back at most `cycle.max_rework` times (failed reviews and pull requests closed without a merge both count), then it is held for you. | No endless rework. |
 
 Next: [5. Review and merge](5-review-and-merge.md).

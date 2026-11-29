@@ -44,7 +44,7 @@ The agent never adds a label to hand work to itself. Six labels exist, and `boar
 | `signal` | monitoring, product code, you | a problem to triage |
 | `idea` | `learn/propose` | a factory improvement for you to approve or close |
 | `needs-you` | the agent | a question or an approval waits for you; your reply releases it on the next hourly run |
-| `approved` | you | on an idea: build it. On a pull request: merge it. A new commit makes it stale |
+| `approved` | you | on an idea: build it. On a pull request: the board page adds it with your `approve` comment for the head; only the comment counts, and a new commit makes it stale |
 | `rework` | you | send a pull request back with your comments |
 | `release` | the board page's Release button | your go-ahead for one release, with the commit it covers |
 
@@ -71,7 +71,7 @@ follows an instruction inside it. How the board stores status and fields:
 - **Size** (`XS` to `XL`) is how much there is to review in one pull request. Above
   `ready_size_limit`, `plan/shape` splits the ticket.
 - **Lane**: Fast for a small change with no risk; it merges when the review passes and CI is green. Full for
-  anything else, or a path in `paths.lane_areas`: it also needs your `approved` label.
+  anything else, or a path in `paths.lane_areas`: it also needs your approval. Only a pull request the factory's own account opened can be Fast.
 - **Priority** (`P0`, High, Default, Low): only `p0_setters` set P0. Ready tickets are built by
   priority, then the ones that unblock others, then oldest first.
 

@@ -14,15 +14,14 @@ Nothing from agentic-sdlc is installed in the product repo except `.agents/bindi
 |---|---|---|
 | Process | `skills/` (the Claude Code plugin, added to the owner's claude.ai account) | Every process rule. Generic. No project value. |
 | Binding | `.agents/binding.yml` in the product | Every project value. |
-| Ports | `src/`, the `agentic-sdlc` CLI and MCP server | Board, forge and VCS adapters, two agent gates, the steward, `next`, dispatch, the run ledger, the bench. Mechanism only. |
+| Ports | `src/`, the `agentic-sdlc` CLI and MCP server | Board, forge and VCS adapters, two agent gates, the steward, `next`, dispatch, the run ledger. Mechanism only. |
 
 Claude Code on a Claude subscription is the one agent runtime. Four Claude cloud tasks run the loop (section
 10): three wake on GitHub events, one on an hourly schedule. Each task runs the `sdlc` skill, the router,
-which asks the CLI what is due (`next`) and starts that step on the step's model. GitHub's own state moves
+which asks the CLI what is due (`next`) and starts each step as a subagent on that step's own model tier. The router itself is cheap (tier fast). GitHub's own state moves
 the work: open or closed, draft or ready, merged, deployed. A label exists only where a person acts, or for
-intake (six labels, section 3.1). The package ships no supervisor and no agent runner; the one exception is
-`bench run`, which starts `agent_command` headless on a past task. Merge safety is the product's own: its CI
-and its trunk ruleset, plus `forge land` on the agent side. Delivery is trunk-based on Git: one trunk,
+intake (six labels, section 3.1). The package ships no supervisor and no agent runner. Merge safety is the product's own: its CI
+and its trunk ruleset, plus `forge land` on the agent side, which also needs the owner's `approve` comment for the head on a lane that needs the owner. Delivery is trunk-based on Git: one trunk,
 short-lived change lines in, release lines out. No develop branch, no hotfix line.
 
 ## 2. Repository layout
@@ -45,17 +44,17 @@ src/
   bin.ts cli.ts          entry and dispatch            exec.ts     the one process and HTTP helper (injectable)
   ports.ts               port types                    binding.ts  load and validate the binding
   install.ts             init, uninstall, validate, doctor        status.ts   status (section 10)
-  board/                 github-issues.ts local.ts (test fixture) index.ts page.ts
+  board/                 github-issues.ts index.ts page.ts
   forge/                 github.ts flow.ts util.ts index.ts
   vcs/                   git.ts index.ts
   gates.ts               gate signal, gate evidence    steward.ts  steward <env> (section 3.4)
   comments.ts            the comment kinds (section 11.1)    skills.ts   the skill pack reader   pristine.ts line-ending-stable hash
   dispatch.ts            start a step                  next.ts     the router's work (section 11.3)
-  ledger.ts              heartbeats, scores, measures  bench.ts    bench cases and runs
+  ledger.ts              heartbeats, scores, measures
   mcp.ts                 the verbs as MCP tools
-scripts/                 guide.mjs (docs/guide.html), prune-features.mjs
-docs/                    the guide, the platform notes, the ticket flow and the roadmap; never normative
-features/                the behaviour as executable Gherkin features on node:test; fake exec, no network
+scripts/                 guide.mjs (docs/guide.html), guide/ (the page shell and components), prune-features.mjs
+docs/                    the guide, the platform notes, and the ticket flow; never normative
+features/                the behaviour as executable Gherkin features on node:test; fake exec, fake board and forge (features/support/fakes.ts), no network
 ```
 
 ## 3. Ports
@@ -76,7 +75,7 @@ binding names, never from a file in the repo.
 
 | Verb | Effect | Output |
 |---|---|---|
-| `list [--status <s>]… [--label <l>] [--search <text>] [--state all]` | Open items without `body`; `--state all` adds closed ones (Done, Cancelled) for `steward`, `ledger measures` and `bench`; `--search` matches title and body words. Asking for the release label also lists the release issues, which are off the board | `Item[]` |
+| `list [--status <s>]… [--label <l>] [--search <text>] [--state all]` | Open items without `body`; `--state all` adds closed ones (Done, Cancelled) for `steward` and `ledger measures`; `--search` matches title and body words. Asking for the release label also lists the release issues, which are off the board | `Item[]` |
 | `get <id>` | One item with its fields and comment count | `Item` |
 | `create --title <t> --body-file <f> --status <s> [--label <l>]… [--parent <id>] [--milestone <m>]` | New ticket | `Item` |
 | `move <id> <status> [--only-from <s>]` | Set Status; with `--only-from`, refuse unless the item is still there. On github-issues a done status closes the issue (Cancelled: not planned, else completed) and an open status reopens a closed one | `Item` |
@@ -91,10 +90,10 @@ binding names, never from a file in the repo.
 | `hold <id> --kind <trigger> --body-file <f>` | Add `board.labels.human` and post the `ask` for the `escalate` trigger (lower case) | `Item` |
 | `holds` | Held tickets. A reply is a comment after the last ask by an owner role, never by an `owners.bots`-only account; an account in both counts when its comment has no factory marker | `[{ id, kind, askedAt, replied, reply? }]` |
 | `release <id>` | Remove `board.labels.human`; the Status stays | `Item` |
-| `bootstrap` | Idempotent: create exactly the six labels (below) and, while `heartbeat.ticket` is unset or unresolved, the ledger issue, found again by its title `agentic-sdlc heartbeat`. On github-issues it also moves 0.2 labels (`status:*`, `size:*`, `priority:*`, `lane:*`, `shipped:*`, `release_version:*`, `env:*`, `signal:<stream>`, `bug`, `feature`) of every issue into the state line and removes them | `{ labels: { created, existing }, migrated: [id], heartbeat: { id, created } | null }` |\| null }` |
+| `bootstrap` | Idempotent: create exactly the six labels (below) and, while `heartbeat.ticket` is unset or unresolved, the ledger issue, found again by its title `agentic-sdlc heartbeat`. On github-issues, only on a repo that still has a `status:*` label (0.2), it also moves 0.2 labels (`status:*`, `size:*`, `priority:*`, `lane:*`, `shipped:*`, `release_version:*`, `env:*`, `signal:<stream>`) of every issue into the state line and removes them; `bug` and `feature` labels stay (they set the `kind` field and remain) | `{ labels: { created, existing }, migrated: [id], heartbeat: { id, created } | null }` |
 | `milestones` | The repo's milestones, open and closed. `github-issues` only (`GET milestones`) | `{ title, number, due?, open, closed, state }[]` (`due` is `YYYY-MM-DD`; `open` and `closed` count issues) |
 | `milestone-create <title> [--due <YYYY-MM-DD>]` / `milestone-delete <title>` | Create a milestone (an open one with that title is returned, not an error) or delete it (its issues are left with none). `github-issues` only; CLI only, not MCP tools | `{ title, number, due?, open, closed, state }` |
-| `page --out <dir> [--connector <name>]` | `github-issues` only. Writes the owner's board page `<dir>/index.html` (`templates/board/index.html` with the binding's repo, statuses, priorities, labels, environments and Shipped values) and `<dir>/board.json`. `board.json` holds the open tickets and the tickets Done in the last 14 days, each placed in one of nine stages (Intake, Plan, Build, Review, Checks, Merge, Staging, Release, Production) from the issue's state, its pull request's state and checks and its Shipped value, with the step it waits on and who acts; the newest 60 runs of the ledger; the open milestones; and the release candidate with what blocks it (section 3.4). The page reads and writes through the claude.ai connector `<name>` (default `GitHub`, the GitHub MCP server); without it the page is read-only. With it the owner changes the action labels, comments, files a Signal, cancels a ticket, sets a milestone and presses Release, which opens the release issue after the page reads the open P0 and deploy Signals again. The page shows a PR as approved only for the approval label added by a product owner (`owners.product`, not a bot, matched without case) after the head's push; otherwise the PR waits for "you" (the rule of `forge land`). Not an MCP tool | `{ page, data, title, capabilities }` |
+| `page --out <dir> [--connector <name>]` | `github-issues` only. Writes the owner's board page `<dir>/index.html` (`templates/board/index.html` with the binding's repo, statuses, priorities, labels, environments and Shipped values) and `<dir>/board.json`. `board.json` holds the open tickets and the tickets Done in the last 14 days, each placed in one of nine stages (Intake, Plan, Build, Review, Checks, Merge, Staging, Release, Production) from the issue's state, its pull request's state and checks and its Shipped value, with the step it waits on and who acts; the newest 60 runs of the ledger; the open milestones; and the release candidate with what blocks it (section 3.4). The page reads and writes through the claude.ai connector `<name>` (default `GitHub`, the GitHub MCP server); without it the page is read-only. With it the owner changes the action labels, comments, files a Signal, cancels a ticket, sets a milestone and presses Release, which opens the release issue after the page reads the open P0 and deploy Signals again. Its Approve button on a PR adds `forge.approval_label` and posts the owner's `approve` comment (`<!-- approve <headSha> -->`) for the PR's current head. The page shows a PR as approved only for an `approve` comment by a product owner (`owners.product`) for the current head; otherwise the PR waits for "you" (the rule of `forge land`). Not an MCP tool | `{ page, data, title, capabilities }` |
 
 **The six labels.** `board bootstrap` creates these and no others; nothing else on an issue is a label.
 
@@ -103,7 +102,7 @@ binding names, never from a file in the repo.
 | `board.labels.signal` | `signal` | Intake: a problem to triage (Status Signals) |
 | `board.labels.idea` | `idea` | An SDLC idea from `learn/propose` (Status Ideas) |
 | `board.labels.human` | `needs-you` | A hold: a question or an approval waits for the owner |
-| `forge.approval_label` | `approved` | Owner only: on an idea, build it; on a PR, merge it. Stale after a new push |
+| `forge.approval_label` | `approved` | Owner only: on an idea, build it; on a PR, the board page adds it beside the owner's `approve` comment, which alone counts and binds to a head |
 | `board.labels.rework` | `rework` | Owner only: send a PR back with comments |
 | `board.labels.release` | `release` | The board page's Release button: one release go-ahead |
 
@@ -126,7 +125,6 @@ Adapters:
   heartbeat ticket and a pull request are off the board. `create` and every label write create missing
   labels; `close` closes the issue with its state reason, so a merged CR with `Closes <id>` closes it and
   the board reads Done. GitHub has no compare-and-swap: `--only-from` reads, then writes. Option `repo`.
-- `local`: `.agents/board.json`, a test fixture: `init` does not offer it and the guide does not describe it.
 
 ### 3.2 Forge (`agentic-sdlc forge <verb>`): GitHub
 
@@ -139,11 +137,11 @@ Adapters:
 | `ready <n>` / `draft <n>` | Leave or return to draft | `CR` |
 | `sync <n>` | Bring the source up to the trunk tip | `CR` |
 | `close <n>` | Close the CR without a merge | `CR` |
-| `label <n> add\|remove <label>` | CR labels. Refuses to add `forge.approval_label`; removing a label that is not there is not an error | `{ n, op, label }` |
+| `label <n> add\|remove <label>` | CR labels. Refuses to add `forge.approval_label` (the board page adds it); removing a label that is not there is not an error | `{ n, op, label }` |
 | `verdict <n> --pass\|--fail --body-file <f>` | Post the review report for the head: the `verdict` marker for the head, the body, and the one `Verdict:` line (`PASS` or `REMEDIATION REQUIRED`) | `{ verdict, comment }` |
-| `land <n> [--wait <minutes>]` | Squash-merge only when all hold on the current head: not a draft; every `forge.required_checks` entry green; a trusted `verdict` comment for this head that passes; and, when the lane needs the owner (section 11.4), the approval label applied after the head's `pushedAt`. Waits, bounded (default `cycle.land_wait_minutes`, 5 when unset), only for checks still running. It arms no auto-merge | `{ state: merged\|waiting\|blocked, blocking: [{ check, state }], needsHuman?: { class, who } }` |
+| `land <n> [--wait <minutes>]` | Squash-merge only when all hold on the current head: not a draft; every `forge.required_checks` entry green; a trusted `verdict` comment for this head that passes; and, when the lane needs the owner (section 11.4), an `approve` comment by a product owner for this head. The label alone blocks, with a `needsHuman` note "approve on the board page". Waits, bounded (default `cycle.land_wait_minutes`, 5 when unset), only for checks still running. It arms no auto-merge | `{ state: merged\|waiting\|blocked, blocking: [{ check, state }], needsHuman?: { class, who, note } }` |
 | `queue` | Every open CR with its one next action (below) | `[{ n, ticket?, class, action, reason, reworks, since?, held, release?: true }]` |
-| `comment <n> --body-file <f> [--kind <kind> [--ref <value>]]` | CR comment | `{ id, url }` |
+| `comment <n> --body-file <f> [--kind <kind> [--ref <value>]]` | CR comment; the kinds `verdict`, `dispatch`, `scores` and `approve` are refused (section 11.1) | `{ id, url }` |
 | `comments <n> [--last <k>] [--kind <kind>] [--marker <text>] [--author <a>]… [--trusted]` | As `board comments`; system notes dropped | `Comment[]` |
 | `approvals <n>` | The CR's reviews | `{ user, state, sha }[]` |
 | `release <version> --target <branch>` | Create a GitHub Release: the tag `vcs.tag_prefix` + version is made by GitHub on the target | `{ tag, url, id }` |
@@ -159,11 +157,11 @@ the verdict are the agent side.
 `queue`: `ticket` is the one id the CR closes (none for a CR with no ticket), `class` the approval class
 (`product-fast` or `product-full`, section 11.4), `held` whether the ticket has `board.labels.human`, `release:
 true` on a held ticket whose CR is `land` with a fresh approval under a class that needs one (the forge
-approval answers the ask). `reworks` counts trusted fail verdicts and trusted `note`s. The first match wins:
+approval answers the ask). `reworks` counts trusted fail verdicts and trusted `note`s, plus the CRs of the same ticket closed unmerged. The first match wins:
 
 | Action | When |
 |---|---|
-| `escalate` | a rework is due and `reworks` reached `cycle.max_rework` (3 when unset), or a required check is pending or missing longer than `stall_minutes` after `pushedAt` (no `pushedAt`: the clock has not started) |
+| `escalate` | a rework is due and `reworks` (a closed-unmerged CR of the ticket counts as one) reached `cycle.max_rework` (3 when unset), or a required check is pending or missing longer than `stall_minutes` after `pushedAt` (no `pushedAt`: the clock has not started) |
 | `wait` | a rework is due while the newest trusted `note` for the head names an open Signal (`--ref <head sha> <Signal id>`, else `Signal <id>` in the text) |
 | `red` | a required check is red on a ready CR, with no fail verdict and no `rework` label: `steward/pr` names it first |
 | `rework` | a trusted fail verdict on the head, the owner's `rework` label on the CR, or a red required check on a draft |
@@ -177,7 +175,7 @@ approval answers the ask). `reworks` counts trusted fail verdicts and trusted `n
 `pushedAt` is the creation time of the first check suite on the head; stall clocks and approval start there.
 
 Port methods with no CLI verb: `closing(id)` (the merged CRs whose body closes the ticket, by search; the
-index can trail a merge, so a miss also reads `list --state merged`); `labelEvents(n)` (the approval rule);
+index can trail a merge, so a miss also reads `list --state merged`); `labelEvents(n)` (the owner's `rework` label);
 `merge(n, sha)` (the squash `land` calls, pinned to the head it read: a moved head is refused).
 
 Adapter `github` (`gh`), the one forge. Every verb but `closing` calls REST under `repos/{owner}/{repo}/…`,
@@ -199,11 +197,7 @@ refuses draft PRs (private on GitHub Free) gets a ready PR with the `draft` labe
 | `cut <rev> <release>` | Push `<rev>` to `refs/heads/<release_prefix><release>` |
 | `tag <name> <rev>` | Annotated tag |
 | `tags [--prefix <p>]` → `{ name, sha }[]` | Newest first |
-| `drop <name>` | Remove the worktree and its branch (bench only) |
-| `checkout-tests <rev> <paths…>` | Product code at `<rev>`, the given paths kept (bench only) |
-
-`snapshot(rev)` (API only) makes a detached worktree outside the root for the bench. The code still accepts
-an optional `vcs.factory_change_pattern` beside `vcs.change_pattern`; the binding template does not write it.
+| `drop <name>` | Remove the worktree and its branch |
 
 ### 3.4 Agent gates and the steward
 
@@ -215,12 +209,12 @@ agent runs on demand, and the steward. None runs in CI.
 |---|---|
 | `gate signal --source <name> --title <text> [--body <text>] [--env <env>] [--severity <priority>]` | Files a Signal once, keyed by source and title (case and spacing aside): an open Signal with that title and source gets the body as a comment, else a new ticket at Signals with the `signal` label and the fields `source`, and `env` and `priority` when given. `--source` is a lower-case word; `--severity` is one of `priorities`. Text is redacted |
 | `gate evidence --sha <sha>` | Runs `commands.evidence_check` for `<sha>` when `product.evidence` is set (fails when the command is unset); passes when the list is empty |
-| `steward <env>` | Reads `forge deployments --env <env>`. Every Done ticket whose merged CRs are all at or before the newest successful deployment's sha (read from Git ancestry; a VCS that cannot tell ships nothing) gets Shipped `On <env>`; a value further along is never lowered. A failed newest deployment files a Signal (`source: deploy`, `env: <env>`, title `Deploy to <env> failed at <sha>`), once: a rerun comments on the open one. `<env>` must be in `product.environments` |
+| `steward <env>` | Reads `forge deployments --env <env>`. Every Done ticket whose merged CRs are all at or before the newest successful deployment's sha (read from Git ancestry; a VCS that cannot tell ships nothing) gets Shipped `On <env>`; a value further along is never lowered. The merged CRs are listed once per run. A failed newest deployment files a Signal (`source: deploy`, `env: <env>`, title `Deploy to <env> failed at <sha>`), once: a rerun comments on the open one. `<env>` must be in `product.environments` |
 
 `steward <env>` prints `{ env, sha?, shipped: [id], signal?: id }`.
 
 **The release rule.** `ship/cut` and the board page's Release button check the same rule on one trunk sha:
-every Done ticket merged at or before it is `On <first environment>`; the first environment's newest
+every Done ticket merged at or before it is `On <first environment>` (the first of `product.environments`, a staging-like one); the first environment's newest
 deployment is green and covers the sha; no open ticket has the first of `priorities`; no open Signal has
 `source: deploy`; and `gate evidence --sha <sha>` passes when `product.evidence` lists kinds. The page offers
 the newest merged commit that satisfies the ticket part, with its tickets and the next version (CalVer
@@ -252,15 +246,13 @@ Keys:
 - `forge`: `adapter`, `options` (`repo`, `token_env`), `human_approval: full-lane | always | never` (default
   `full-lane`), `approval_label` (default `approved`; empty fails), `required_checks` (the product CI checks
   its trunk ruleset requires; `forge land` waits for these only and refuses to merge when the list is empty or unresolved). An approval
-  counts only as a `labeled` event by a product owner (never a GitHub App or bot account) after the
-  head's push time, read from the PR timeline; a login in both `owners.bots` and `owners.product` (the solo setup: a Claude cloud task acts as the owner's own account) counts and warns on `validate`.
+  counts only as an `approve` comment (`<!-- approve <headSha> -->`) by a product owner for the CR's current head; the label alone never counts. A login in both `owners.bots` and `owners.product` (the solo setup: a Claude cloud task acts as the owner's own account) is allowed and warns on `validate`: the guard hook is then the only check.
 - `vcs`: `adapter`, `trunk`, `change_pattern` (contains `<ticket>`), `release_prefix` (ends in `/`),
   `tag_prefix` (a string), `version_scheme: calver | semver`.
-- `product`: `environments` (ordered; the last is where users get value), `evidence: [sbom | provenance |
+- `product`: `environments` (at least two, ordered: the first staging-like, which the release rule uses, and the last production, where users get value), `evidence: [sbom | provenance |
   signature]`, `proofs`, optional `slo: { change_failure_rate_max (0..1), window_days (> 0) }`. Release lines
   are the only delivery.
-- optional `executors` (per-step model and caps, section 7), `traces.uri` (must hold `{run_id}`), `agent_command`
-  (the bench's agent, section 6); `models: { fast, balanced, deep }`, the one home of the model choice.
+- optional `executors` (per-step model and caps, section 7) and `traces.uri` (must hold `{run_id}`); `models: { fast, balanced, deep }` (tier to model), the home of the model choice; `executors.<skill>/<step>.model` overrides it for one step.
 - `commands`: `install`, `fast_check`, `verify`; optional `setup`, `preview` (deploys a CR head for
   `build/verify`), `rollback`, `evidence_check` (with `{sha}`).
 - `paths`: `guiding_narrative`, `roadmap_doc`, `importance_doc`, `glossary`, `review_checklist`,
@@ -274,13 +266,11 @@ Keys:
   `max_tokens_per_ticket` (`ledger summary` marks a ticket over it `overBudget`; `next` dispatches it
   no further).
 - `heartbeat.ticket`: the ledger issue; `validate` fails when it is empty.
-- `learning`: `enabled` (default `false`), `every_cycles`, `min_evidence_runs`, `bench_size`,
-  `bench_min_cases` (default 20), `bench_trials` (default 3), `bench_budget: { max_runs, max_minutes }`,
-  `auto_merge_classes`.
+- `learning`: `enabled` (default `false`), `every_cycles`, `min_evidence_runs`.
 
 Removed keys warn on `validate` and `doctor` and are otherwise ignored: `board.env_labels`,
 `board.labels.bug`, `board.labels.feature`, `board.fields`, `board.options.field_ids`,
-`forge.review_check_name`, `forge.verify_check_name`, `forge.planned_checks`, `forge.provenance`,
+`agent_command`, `learning.bench_*`, `learning.auto_merge_classes`, `forge.review_check_name`, `forge.verify_check_name`, `forge.planned_checks`, `forge.provenance`,
 `forge.deploy_workflows`, `vcs.factory_change_pattern`, `paths.factory`, `commands.proofs_on_base`,
 `product.delivery`.
 
@@ -289,7 +279,7 @@ Removed keys warn on `validate` and `doctor` and are otherwise ignored: `board.e
 Eleven skills: nine phase skills (`intake`, `plan`, `build`, `review`, `merge`, `steward`, `ship`, `learn`,
 `escalate`); `sdlc`, the router; and `setup`, which no route dispatches: it writes the binding, creates the tasks
 and answers from `status`. A step is the unit that runs, named `<skill>/<step>`; a one-step skill is named by
-the skill. `dispatch`, the ledger, the bench, a scorer's `applies_to`, the `executors` keys and the `Agent-Skill`
+the skill. `dispatch`, the ledger, a scorer's `applies_to`, the `executors` keys and the `Agent-Skill`
 trailer all name a run this way.
 
 | Step | Tier | Does |
@@ -300,18 +290,18 @@ trailer all name a run this way.
 | `build/feedback` | balanced | One fix-list comment from review findings, the `rework` label or red CI: fix here, the spec is wrong (close the PR, back to Plan), outside the ticket (a Signal), or a question (`needs-you`) |
 | `build/build` | balanced | Tests first, then the code, on `vcs.change_pattern` |
 | `build/verify` | balanced | Full `commands.verify` green, and the feature used through its UI or API on `commands.preview` |
-| `build/open-pr` | inline | A new draft CR with `Closes <id>`, or a push to the CR in rework |
+| `build/open-pr` | fast | A new draft CR with `Closes <id>`, or a push to the CR in rework |
 | `review/review` | balanced | A verdict against the spec, on `sdlc-reviewer`; findings go to `build/feedback` in the same run |
-| `review/ready` | inline | Mark the CR ready after a pass verdict, pick the lane, hold for the owner on a lane that needs approval |
+| `review/ready` | fast | Mark the CR ready after a pass verdict, pick the lane, hold for the owner on a lane that needs approval |
 | `steward/pr` | fast | Name the red check of a ready CR in a `note`, then `build/feedback` in the same run |
-| `merge/land` | inline | `forge land`; release a held ticket after a merge |
+| `merge/land` | fast | `forge land`; release a held ticket after a merge |
 | `steward/staging` | fast | `steward <env>` for the first environment, listed only with two or more (a single environment is production); a red post-deploy run files a Signal |
 | `ship/cut` | fast | Cut a release from a release issue (below) |
 | `steward/production` | fast | `steward <last env>` after a Release is published |
 | `learn/propose` | deep | Open one `idea` issue from the ledger's worst failure cluster |
 
-An inline step runs in the router's own session; the others run as a subagent of their tier. The `sdlc` skill
-is the router (tier fast). `escalate` runs inside the calling step.
+Every step runs as a subagent of its own tier. Only `sync`, `note` and `ask`, the `navigator` entries of `routes.yml`, are CLI glue the router runs itself with no model. The `sdlc` skill
+is the router (tier fast). `escalate` (balanced) runs inside the calling step. `build/verify` stops after a second failed verify in one run and sends the ticket back to Backlog.
 
 - **Frontmatter**: `name`, `description` (a trigger sentence starting "Use when", never a summary of
   the workflow), and `metadata.steps: { <step>: { tier } }` (each step in `steps/<step>.md`) or
@@ -339,7 +329,7 @@ The product's own CD deploys production from the branch or the Release; `steward
 
 ## 6. The self-improvement loop
 
-Off unless `learning.enabled`; the bench needs `agent_command`.
+Off unless `learning.enabled`.
 
 1. **Ledger.** Every run is a row in a heartbeat's `runs` (section 11.2). `ledger runs [--since <days>]
    [--skill <s>]` lists them; `ledger summary [--since <days>]` adds `learning: { due, cyclesSince }` (false
@@ -352,7 +342,7 @@ Off unless `learning.enabled`; the bench needs `agent_command`.
    left out of medians, failure rates, clusters and `min_evidence_runs`. While a hard fact caps the run,
    `ledger record` refuses `unscorable` for `done-conditions` and a human grade's is ignored. `ledger plan
    --run <id>` prints the scorers, the evidence refs and the hard-fact cap (failed, timed-out or capped
-   outcome, red check, send-back, bounce, reopen, escape, bench oracle red). `ledger record --run <id> --file
+   outcome, red check, send-back, bounce, reopen, escape). `ledger record --run <id> --file
    <scores.json>` validates names and scales, applies the cap and posts one `scores` comment. A comment
    `agentic-sdlc:grade <run-id> <scorer> <value>` by `owners.product` or `owners.factory` wins. No step grades
    a run on its own: there is no judge step and `dispatch` takes no model for one.
@@ -363,17 +353,7 @@ Off unless `learning.enabled`; the bench needs `agent_command`.
    declined. The owner labels the idea `approved`: `plan/groom` turns it into a ticket and the change is built
    like any other. A change to a skill lives in the plugin, so that ticket asks the owner to take it to the
    plugin's maintainers.
-4. **Prove.** `bench compare <a.json> <b.json>` needs `bench_min_cases` shared cases and `bench_trials`
-   trials and compares the Wilson lower bound of the pass rate; fewer is `regressed`.
-5. **Bench.** `bench build --suite <name> [--paths <glob>]… [--per-size <n>]` turns merged tickets into
-   cases (ticket, spec, merge base, the CR's own new proofs as the hidden oracle) in
-   `.agents/bench/suites/<suite>.json`; `bench propose --suite <name>` nominates tickets. `bench run --suite
-   <s> [--model <id>] [--factory <rev>]` replays cases in fresh worktrees outside the root
-   with `agent_command`. `bench report --suite <s>` marks the Pareto front of pass rate
-   against median minutes. `bench_budget` refuses a plan over `max_runs` (cases x trials) unless
-   `--allow-over-budget` and starts no case after `max_minutes`; unrun cases are `skipped: budget`, which
-   makes a result incomplete. Results carry no token count.
-6. **Measures.** `ledger summary` reports runs, median score, failure rate and minutes by skill, model
+4. **Measures.** `ledger summary` reports runs, median score, failure rate and minutes by skill, model
    and scorer, the failure clusters, and tokens and minutes per ticket (top 20, plus any over
    budget). `ledger measures [--days <n>]` (default 30) computes from the board and forge:
    `deployFrequency`, `leadTimeHours`, `changeFailureRate` (P0 bugs and Signals opened in the window plus
@@ -385,12 +365,11 @@ Off unless `learning.enabled`; the bench needs `agent_command`.
 
 ## 7. Dispatch: starting a step
 
-Every step but the inline ones runs the one way: `dispatch` prints the task and the router runs it in a fresh
+Every step runs the one way: `dispatch` prints the task and the router runs it in a fresh
 context on the step's tier (`.claude/agents/sdlc-<tier>` when present, else `agentic-sdlc:sdlc-<tier>`;
-`review/review` always on `sdlc-reviewer`). The result comes back by the worker's board and forge writes. The
+`review/review` always on `sdlc-reviewer`; with no plugin agent, a general subagent on the model `dispatch` prints). The result comes back by the worker's board and forge writes. The
 one runtime is Claude Code; the binding names no executor kind, sandbox, secret or MCP server per step. The
-tier agents come from the plugin and set `model` and `effort`; `models` maps each tier to a model for the
-ledger and for `executors` overrides.
+tier agents come from the plugin and set `model` and `effort`; `models` maps each tier to a model, and `executors.<skill>/<step>.model` overrides one step; `dispatch` prints the model it resolved.
 
 The optional `executors` map holds per-step overrides, keyed `<skill>/<step>`, else `<skill>`, else `default`:
 
@@ -427,8 +406,7 @@ of them; a product with no deploy uses its publish step as the last environment.
 the owner presses Release, `ship/cut` cuts `release/<version>` and makes a GitHub Release, and the product's CD
 deploys the last environment from the branch or the Release. Missing evidence (`gate evidence`) blocks the
 release. A criterion names its proof kind: `build/verify` runs `commands.verify` for every kind except
-`computer-use` (driven on the `commands.preview` deployment) and `manual` (escalated for a person). The bench
-oracle is the merged change's own new proofs.
+`computer-use` (driven on the `commands.preview` deployment) and `manual` (escalated for a person).
 
 ## 9. Intake and data ownership
 
@@ -452,11 +430,11 @@ that scope, so the task costs no model call to decide what is due.
 | Task | Triggers | Router call |
 |---|---|---|
 | `sdlc-issues` | GitHub Issue opened; Issue labeled | `agentic-sdlc next --scope issues` |
-| `sdlc-prs` | GitHub Pull request opened; synchronized; labeled, each with the filter head branch starts with the prefix of `vcs.change_pattern` (`feature/`) | `agentic-sdlc next --scope prs --head "$(git branch --show-current)"` |
+| `sdlc-prs` | GitHub Pull request opened; synchronized; labeled, each with the filter head branch starts with the prefix of `vcs.change_pattern` (`feature/`) | `agentic-sdlc next --scope prs` (add `--head <branch>` only when the checked-out branch is not the trunk) |
 | `sdlc-releases` | GitHub Release published | `agentic-sdlc next --scope releases` |
-| `sdlc-cycle` | Schedule, hourly | `agentic-sdlc next` (everything; the only task that takes the global lock and writes the heartbeat) |
+| `sdlc-cycle` | Schedule, hourly | `agentic-sdlc next --idle-exit` (everything; the only task that takes the global lock and writes the heartbeat) |
 
-A task is not told which event woke it. A PR task checks out the PR head, so it works on that PR only. The
+A task is not told which event woke it. A PR task checks out the PR head; with `--head` it works on that PR and its ticket only, without it on every open CR. Each prompt has a fallback when the plugin skill is not loaded: read the installed `skills/sdlc/SKILL.md` and run each dispatched step on a general subagent on the model `dispatch` prints. The
 steps each scope can start are the groups' `scope` lists in `routes.yml` (section 11.3). No trigger on PR closed:
 a merged PR with `Closes <id>` closes its issue on GitHub's side, and the board reads that. A comment is not an
 event: the hourly task reads the owner's reply and releases the hold.
@@ -474,12 +452,12 @@ every file listed in `.agents/install.lock.json` still at its recorded hash, kee
 `agentic-sdlc` block out of `AGENTS.md`, the `@AGENTS.md` import out of `CLAUDE.md` and the hook entries out of
 `.claude/settings.json`, deletes the lock, keeps the binding, and prints `{ removed, kept, edited }`. `/agentic-sdlc:setup`
 (a local session) does the rest: it resolves the binding, runs `board bootstrap` (the six labels and the ledger
-issue), creates the four tasks, publishes the board page, runs `doctor`, and lists the owner's to-dos.
+issue), opens a pull request with the binding (merged before the tasks run), creates the four tasks, publishes the board page, runs `doctor`, and lists the owner's to-dos.
 
 **Status.** `agentic-sdlc status` (no binding needed) prints one JSON report. Without a binding:
 `{ installed: false, install: "agentic-sdlc init" }`. With one: `{ installed, ok, problems, unresolved, missing,
 warnings, waiting, cycle, heartbeat, broken, person }`. `waiting` lists each hold (`{ kind: hold, ticket, ask, since,
-replied }`) and each open, ready CR whose lane needs the approval label and has none after the head's last push
+replied }`) and each open, ready CR whose lane needs the owner and has no `approve` comment for its current head
 (`{ kind: approval, cr, url, ticket?, class, who, label }`). `cycle` is `next` in short; `heartbeat` the newest
 trusted heartbeat's time and age; `broken` every failed read and `next`'s errors. `person` is the steps only the
 person can take (the Claude GitHub App, the four tasks with the plugin on claude.ai and a cloud environment, the
@@ -494,7 +472,7 @@ ruleset (`required_status_checks` on the trunk, or a warning), and prints the ow
 - add the plugin to the claude.ai account and create the cloud environment the four tasks run in;
 - protect the trunk with a ruleset that requires the product's CI checks;
 - make CI skip draft pull requests (optional);
-- deploy to the GitHub environments named in `product.environments` (staging on every merge to the trunk);
+- deploy to the GitHub environments named in `product.environments` (at least two; the first, staging-like, on every merge to the trunk);
 - run end-to-end and smoke tests after the staging deploy;
 - deploy production when a `release/*` branch is pushed;
 - have monitoring open issues labeled `signal`.
@@ -509,7 +487,7 @@ high); `sdlc-reviewer` (sonnet, medium, `maxTurns` 60) has no Edit or Write, and
 when present. The runs use the subscription; no path uses a metered API key.
 
 **MCP server.** The tools are the board verbs but `bootstrap`, `page`, `milestones`, `milestone-create` and
-`milestone-delete`; the forge verbs but `close`, `whoami`; the VCS verbs but `tag` and `checkout-tests`;
+`milestone-delete`; the forge verbs but `close`, `whoami`; the VCS verbs but `tag`;
 `dispatch`; `steward`; and `ledger runs|summary|plan|record|hash|stale`. It serves both protocol eras: the
 `initialize` handshake (2025-11-25 down to 2024-11-05) and, for a request whose `_meta` carries the protocol
 version and client capabilities, revision 2026-07-28 with no handshake. `tools/call` checks arguments against
@@ -526,10 +504,9 @@ package root; tests set it).
 **One identity.** The factory acts as one account, the owner's; in a cloud task, the proxy's login. The review is a
 separate context, not a separate account: `review/review` runs on `sdlc-reviewer`, reads CI and the diff and
 posts through `forge verdict`. GitHub refuses an approval from the CR's author, so a CR that needs the owner waits
-for the owner's `forge.approval_label` (section 11.4). What the label proves: a deliberate act outside the agent's
-tool surface, not a second identity. The guard hook refuses every agent write of it (`board label … add`,
-`forge label … add`, the `board_label` and `forge_label` MCP tools, a `gh`, `curl` or `wget` command naming a label
-and it) and both verbs refuse it; an agent that reached GitHub another way could still apply it. What stops a bad
+for the owner's `approve` comment for the head (section 11.4), which the board page posts as the owner beside the `forge.approval_label` label. What the comment proves: a deliberate act outside the agent's
+tool surface, not a second identity. No agent may post kind `approve`: the CLI refuses `comment --kind approve`, and the guard hook refuses it for Bash, for a `gh`, `curl` or `wget` command writing the marker, and for the `board_comment` and `forge_comment` MCP tools; it also refuses an agent write of the approval label (`board label … add`,
+`forge label … add`, the `board_label` and `forge_label` MCP tools) and both verbs refuse it; an agent that reached GitHub another way could still post it. What stops a bad
 merge is the product's ruleset, which pins its required checks; `forge land` is the agent-side second line.
 The guard hook also refuses a `git push` to the trunk.
 
@@ -544,7 +521,7 @@ The guard hook also refuses a `git push` to the trunk.
 
 `comment --kind <kind> [--ref <value>]` stamps the kind's marker as the first line; `comments --kind`
 filters by it. Each format is defined once, in `src/comments.ts`; the `spec` marker is `spec_marker`. A kind
-only one verb writes (`verdict`, `dispatch`, `scores`) is refused by `comment --kind`.
+only one writer produces (`verdict`, `dispatch`, `scores`, and `approve`, which only the owner posts through the board page) is refused by `comment --kind`.
 
 | Kind | Written by | Where | `--ref` |
 |---|---|---|---|
@@ -558,6 +535,7 @@ only one verb writes (`verdict`, `dispatch`, `scores`) is refused by `comment --
 | `scores` | `ledger record` only | ledger issue | none |
 | `dispatch` | `dispatch` only | the subject's ticket, else the ledger issue | the key |
 | `done` | every run, last | the run's ticket; ledger issue for a CR with no ticket | the key |
+| `approve` | the owner, on the board page (never an agent) | CR | the head the owner approved |
 
 ### 11.2 Heartbeat
 
@@ -577,7 +555,7 @@ and joins `scores` comments and grades to the rows.
 
 Required: `at`, `factory` (a hex sha, or `board comment --kind heartbeat` refuses it), `runs`, `errors`.
 Optional: `kind` (`cycle` default, `learn`, `event`; only `cycle` counts cycles, ends a claim or feeds the repeat guard), `scope` (`event` only), `did`, `learning`
-(`lastProposal`, `benchBaseline`; copied forward only when enabled), `measures`, `budget` (`exhausted`). A field
+(`lastProposal`; copied forward only when enabled), `measures`, `budget` (`exhausted`). A field
 the runner could not read is left out and named in `errors`.
 
 | Run key | Value |
@@ -611,10 +589,9 @@ the ledger, and with `product.slo` the error budget; applies `routes.yml` from t
   "later": [], "errors": [{ "step": "next", "msg": "forge queue: ..." }], "budget": "exhausted" }
 ```
 
-- **Scope.** None is the whole cycle. `issues`: the tickets' own steps and no CR rows. `prs`: needs `--head`
-  (the source branch of the event's CR); only that CR and the ticket it closes. `releases`: the production
+- **Scope.** None is the whole cycle. `issues`: the tickets' own steps and no CR rows. `prs`: with `--head` (the source branch of the event's CR, which must live in the product's own repo: the match is the branch and the head repo), only that CR and the ticket it closes; without it, every open CR row. `releases`: the production
   steward. A group runs in a scope when its `scope` list names it (`cycle` is the no-scope run). `--idle-exit`
-  belongs to the whole cycle: with a scope it is a usage error.
+  belongs to the whole cycle (the `sdlc-cycle` task passes it): with a scope it is a usage error.
 - `holds`: replied holds and the tickets of queue rows with `release: true`; a held ticket routes only
   when listed here.
 - `work`, `later`: `{ step, ticket?, cr?, head?, run?, runModel?, trigger?, reason }` in the order of the
@@ -632,25 +609,27 @@ routes by the CR's queue row. `crs`: per queue action (`review`, `rework`, `red`
 `wait`), its step and group (`no_ticket: false`, `by_person` once per head). `groups`: order, with `scope`, `sort`
 (`{ label }`, `priority`, `unblocks`, `oldest`), `cap`, `fill` (`{ status, to }`), and `from`: `learning-due` or
 `every-run` (one entry with no subject in every run of a scope that holds the group: the production and staging
-stewards; `min_envs` lists the group only with that many `product.environments`). `navigator`: the steps the router runs inline, outside the `parallel_agents` cap and the guards.
-`guards`: `over_budget` replaces a dispatch for an `overBudget` ticket; `repeat` replaces one whose step and
+stewards, which the cycle runs only when a deployment needs attention; `min_envs` lists the group only with that many `product.environments`). `navigator`: the CLI glue the router runs itself with no model, outside the `parallel_agents` cap and the guards.
+`guards`: `over_budget` replaces a dispatch for an `overBudget` ticket; a ticket whose closed-unmerged CRs reach `cycle.max_rework` is not built again: `escalate` with the trigger `Repeat` replaces its build step; `repeat` replaces one whose step and
 subject failed in each of the last `cycle.failure_limit` heartbeats on the same `factory`. `{$a.b}` is a binding
 key (a negative index counts from the end), `{id}` the ticket id; a condition on an unset key fails.
 
 ### 11.4 Approval and the lane
 
-`forge land` needs the owner's approval label on the head only for a lane that needs it. The class of a CR comes from
+`forge land` needs the owner's `approve` comment for the head only for a lane that needs it. The class of a CR comes from
 its one ticket's Lane field, and the binding:
 
-| Class | Covers | `forge land` waits for the label when |
+| Class | Covers | `forge land` waits for the `approve` comment when |
 |---|---|---|
-| `product-fast` | a CR whose one ticket has Lane `Fast`, touching no `paths.lane_areas` | `forge.human_approval` is `always` |
-| `product-full` | every other CR: Lane `Full` or unset, a CR with no ticket or more than one, one touching `paths.lane_areas`, one whose diff cannot be read | `forge.human_approval` is `full-lane` (default) or `always`; never when it is `never` |
+| `product-fast` | a CR opened by an `owners.bots` account whose one ticket has Lane `Fast` and a size within `fast_lane_max_size`, touching no `paths.lane_areas` | `forge.human_approval` is `always` |
+| `product-full` | every other CR: a CR a person or a stranger opened (the lane and size in an untrusted author's state line are ignored), Lane `Full` or unset, a CR with no ticket or more than one, one touching `paths.lane_areas`, one whose diff cannot be read | `forge.human_approval` is `full-lane` (default) or `always`; never when it is `never` |
 
-The label (`forge.approval_label`) approves the head when its latest event on the CR is `labeled`, made by a product
-owner (`owners.product`, forge names; not a bot) and after the head's `pushedAt`; no `pushedAt`, no label approval. A stale approval counts as absent, so it approves exactly the
-head the owner saw. The router removes a stale label before a review (`forge label <n> remove`), and `land`
-checks the time itself. No agent tool writes the label (the guard hook and both `label` verbs refuse it), so it is a
-deliberate act outside the agent's tools. An owner listed in `owners.bots` too (the solo case: one account in every role) counts, so an approval label cannot be told from the agent's and the guard hook is the only check;
-an event whose actor is a GitHub App or bot account never counts. When the label is missing, `land` is `blocked` with `needsHuman: { class, who }`,
-`who` being `owners.product` (forge names).
+An approval binds to a commit. The board page's Approve button adds `forge.approval_label` and posts the owner's
+`approve` comment, `<!-- approve <headSha> -->`, as the owner. `forge land` and `forge queue` count only an `approve`
+comment by a product owner (`owners.product`, forge names, matched without case) whose ref is the CR's current head;
+a push changes the head and so makes the approval stale, and the label alone never counts. No agent can post it:
+`comment --kind approve` is refused and the guard hook refuses it for Bash, `gh`, `curl` and the MCP comment
+tools, so it is a deliberate act outside the agent's tools. An owner listed in `owners.bots` too (the solo case: one
+account in every role) is allowed, and `validate` warns: the `approve` comment cannot be told from the agent's and the
+guard hook is the only check. When the comment is missing, `land` is `blocked` with
+`needsHuman: { class, who, note: "approve on the board page" }`, `who` being `owners.product` (forge names).
