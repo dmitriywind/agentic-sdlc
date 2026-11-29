@@ -232,7 +232,7 @@ the newest merged commit that satisfies the ticket part, with its tickets and th
 optional ones per group; this section and `validate` hold their meaning.
 
 **Unresolved values.** A value `init` cannot know is the string `unresolved: <hint>` (owners, `vcs.trunk`
-unless `origin/HEAD` names it, `forge.required_checks`, `forge.ci_workflow`, `commands.*`,
+unless `origin/HEAD` names it, `forge.required_checks`, `commands.*`,
 `heartbeat.ticket`). `validate` fails on each (`<key> is unresolved: <hint>`); `validate --json` prints `{ ok,
 problems, warnings, unresolved: [{ key, hint }], missing }`, exit 1 while a problem is left. `init` leaves out
 each `paths.*` file key whose file is missing, and `init` and `validate` print an `info:` line naming template
@@ -251,9 +251,9 @@ Keys:
   field), optional `later_milestone`, `page` (the URL of the published board page; `status` shows it).
 - `forge`: `adapter`, `options` (`repo`, `token_env`), `human_approval: full-lane | always | never` (default
   `full-lane`), `approval_label` (default `approved`; empty fails), `required_checks` (the product CI checks
-  its trunk ruleset requires; `forge land` waits for these only and refuses to merge when the list is empty), `ci_workflow` (the name of the product's
-  trunk CI workflow; setup records it, no verb reads it). Workflow names take only letters, digits, spaces and
-  `. & ( ) + , / : # - _`.
+  its trunk ruleset requires; `forge land` waits for these only and refuses to merge when the list is empty or unresolved). An approval
+  counts only as a `labeled` event by a product owner (never a bot or an `owners.bots` login) after the
+  head's push time, read from the PR timeline; a login that is both a bot and a product owner fails `validate`.
 - `vcs`: `adapter`, `trunk`, `change_pattern` (contains `<ticket>`), `release_prefix` (ends in `/`),
   `tag_prefix` (a string), `version_scheme: calver | semver`.
 - `product`: `environments` (ordered; the last is where users get value), `evidence: [sbom | provenance |
@@ -265,7 +265,7 @@ Keys:
   `build/verify`), `rollback`, `evidence_check` (with `{sha}`).
 - `paths`: `guiding_narrative`, `roadmap_doc`, `importance_doc`, `glossary`, `review_checklist`,
   `test_standard`, `security_policy`, `pr_template`, `sources_before_question`, `lane_areas` (force the Full
-  lane), `no_proof` (kept in the template; no verb reads it).
+  lane). A ticket whose size is unset or over `fast_lane_max_size` is Full lane too.
 - Sizing and flow: `sizes`, `ready_size_limit`, `fast_lane_max_size`, `priorities`, `p0_setters`,
   `max_subissue_depth`, `spec_marker` (the `spec` kind's marker), `stall_minutes` (above the longest
   step run), `parallel_agents`.

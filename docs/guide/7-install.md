@@ -23,8 +23,8 @@ Open the repo in Claude Code and ask it to set up the factory. The `setup` skill
 
 1. runs `agentic-sdlc init`, which writes `.agents/binding.yml` from the git origin and never overwrites one;
 2. reads the project and `agentic-sdlc forge whoami`, and replaces each `unresolved: <hint>` in the binding with
-   what the project states, leaving the rest on your list (`forge.required_checks` and `forge.ci_workflow` come
-   from the repo's workflow names);
+   what the project states, leaving the rest on your list (`forge.required_checks` comes from the checks
+   the trunk ruleset requires);
 3. runs `agentic-sdlc board bootstrap`: the six labels and the ledger issue
    ([the bootstrap feature](../../features/board/bootstrap.feature));
 4. creates the four tasks with `/schedule`, in a cloud environment of this repo whose setup script is

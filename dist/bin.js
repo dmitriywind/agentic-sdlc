@@ -7443,6 +7443,12 @@ function validateBinding(b) {
   for (const k of ["product", "operator", "security", "compliance"]) if (x.owners?.[k] !== void 0) role(k);
   if (Array.isArray(x.owners?.bots) && !x.owners.bots.every(who)) p.push("owners.bots entries must be names, or { board, forge }");
   if (!Array.isArray(x.owners?.bots) || !x.owners.bots.length) p.push("owners.bots must list the accounts the factory runs as");
+  if (x.owners && Array.isArray(x.owners.bots)) {
+    for (const side of ["forge", "board"]) {
+      const r = ownersFor(x.owners, side);
+      for (const l of r.bots) if (r.product.some((q) => q.toLowerCase() === l.toLowerCase())) p.push(`owners.bots lists '${l}' (${side}), which is also a product owner: the owner's approval must come from a person, not a bot`);
+    }
+  }
   for (const k of REQUIRED) if (x[k] === void 0 || x[k] === null) p.push(`missing key: ${k}`);
   for (const port of ["board", "forge", "vcs"]) {
     const a = x[port]?.adapter;
@@ -7490,8 +7496,6 @@ function validateBinding(b) {
       else if (tier !== void 0 && !TIERS.includes(tier)) p.push(`executors.${k}.model.tier '${tier}' is not one of ${TIERS.join("|")}`);
     }
   }
-  const wfName = (v) => typeof v === "string" && (v.startsWith(UNRESOLVED) || /^[\w .&()+,/:#-]+$/.test(v));
-  if (x.forge?.ci_workflow !== void 0 && !wfName(x.forge.ci_workflow)) p.push("forge.ci_workflow must be a workflow name (letters, digits, spaces and . & ( ) + , / : # - _)");
   const ha = x.forge?.human_approval;
   if (ha !== void 0 && !HUMAN_APPROVAL.includes(ha)) p.push(`forge.human_approval '${ha}' is not one of ${HUMAN_APPROVAL.join("|")}`);
   const al = x.forge?.approval_label;
@@ -7526,6 +7530,7 @@ function bindingWarnings(b) {
   const w = [];
   const x = b;
   for (const k of Object.keys(x?.owners ?? {})) if (!["product", "factory", "operator", "security", "compliance", "bots"].includes(k)) w.push(`owners.${k} is not a known owner role (product, factory, operator, security, compliance, bots); remove it`);
+  if (Array.isArray(x?.forge?.required_checks) && !x.forge.required_checks.length) w.push("forge.required_checks is empty: forge land merges nothing until it names the checks the trunk ruleset requires");
   if (x?.product?.kind !== void 0) w.push("product.kind is unused; remove it");
   if (x?.board?.milestone !== void 0) w.push("board.milestone is unused; remove it");
   const hb = String(x?.heartbeat?.ticket ?? "");
@@ -7607,6 +7612,8 @@ var init_binding = __esm({
       ["forge.deploy_workflows", (x) => x.forge?.deploy_workflows],
       ["vcs.factory_change_pattern", (x) => x.vcs?.factory_change_pattern],
       ["paths.factory", (x) => x.paths?.factory],
+      ["forge.ci_workflow", (x) => x.forge?.ci_workflow],
+      ["paths.no_proof", (x) => x.paths?.no_proof],
       ["commands.proofs_on_base", (x) => x.commands?.proofs_on_base],
       ["product.delivery", (x) => x.product?.delivery],
       ["learning.judge_tier", (x) => x.learning?.judge_tier]
@@ -7872,7 +7879,7 @@ var init_comments = __esm({
   "src/comments.ts"() {
     "use strict";
     init_util();
-    KINDS = ["spec", "verdict", "note", "verify", "manual-check", "ask", "heartbeat", "scores", "release-proposal", "release-cut", "dispatch", "done"];
+    KINDS = ["spec", "verdict", "note", "verify", "manual-check", "ask", "heartbeat", "scores", "dispatch", "done"];
     html = (name, ref) => ({ ref, style: "html", open: () => `<!-- ${name}` });
     REGISTRY = {
       spec: { ref: "none", style: "text", open: (c) => c.specMarker ?? "spec.md" },
@@ -7886,10 +7893,6 @@ var init_comments = __esm({
       // ref: the trigger
       heartbeat: html("heartbeat", "none"),
       scores: html("scores", "none"),
-      "release-proposal": html("release-proposal", "required"),
-      // ref: the revision
-      "release-cut": html("release-cut", "required"),
-      // ref: the version
       dispatch: html("agentic-sdlc:dispatch", "required"),
       // ref: the run key
       done: html("agentic-sdlc:done", "required")
@@ -7931,7 +7934,12 @@ function createGithubIssuesBoard(ctx) {
   const has = (i, label) => names(i).some((l) => l.toLowerCase() === label);
   const heartbeat = (i) => String(i.number) === String(ctx.binding?.heartbeat?.ticket) || i.title === HEARTBEAT.title;
   const boarded = (i) => !i.pull_request && !has(i, releaseLabel) && !heartbeat(i);
-  const statusOf = (i) => i.state === "closed" ? i.state_reason === "not_planned" ? "Cancelled" : "Done" : parseState(i.body)?.status ?? (has(i, signalLabel) ? "Signals" : has(i, ideaLabel) ? "Ideas" : "Backlog");
+  const done = ctx.binding?.board?.done_statuses ?? ["Done", "Cancelled"];
+  const openStatus = (i) => {
+    const s = parseState(i.body)?.status;
+    return s && !done.includes(s) ? s : void 0;
+  };
+  const statusOf = (i) => i.state === "closed" ? i.state_reason === "not_planned" ? "Cancelled" : "Done" : openStatus(i) ?? (has(i, signalLabel) ? "Signals" : has(i, ideaLabel) ? "Ideas" : "Backlog");
   const toItem = (i, withBody = true) => {
     const st = parseState(i.body) ?? {}, status = statusOf(i);
     const fields = {};
@@ -7973,7 +7981,7 @@ function createGithubIssuesBoard(ctx) {
   };
   const get = async (id) => {
     const raw = await issue(id);
-    if (!boarded(raw)) throw new Error(`#${id} is not on the board`);
+    if (raw.pull_request || heartbeat(raw)) throw new Error(`#${id} is not on the board`);
     const out = toItem(raw);
     try {
       out.children = (await all(`issues/${id}/sub_issues`)).map((s) => String(s.number));
@@ -8090,16 +8098,16 @@ var init_github_issues = __esm({
     LOGICAL = ["size", "priority", "lane", "shipped", "release_version", "kind", "source", "env"];
     PAGE = 100;
     HEARTBEAT = { title: "agentic-sdlc heartbeat", body: "agentic-sdlc heartbeat comments. Not a ticket." };
-    STATE = /\n*<!-- agentic-sdlc:state (\{.*\}) -->[ \t\r\n]*$/;
+    STATE = /\n*<!-- agentic-sdlc:state (\{.*?\}) -->[ \t]*/g;
     parseState = (body) => {
-      const m = STATE.exec(body ?? "");
+      const m = [...(body ?? "").matchAll(STATE)].pop();
       try {
         return m ? JSON.parse(m[1]) : void 0;
       } catch {
         return void 0;
       }
     };
-    stripState = (body) => (body ?? "").replace(STATE, "");
+    stripState = (body) => (body ?? "").replace(STATE, "").replace(/\s+$/, "");
     withState = (body, st) => `${stripState(body)}
 
 <!-- agentic-sdlc:state ${JSON.stringify(st)} -->`;
@@ -9069,7 +9077,7 @@ var init_dispatch = __esm({
           f[name] = v;
         }
         const [arg] = pos;
-        const usage = "usage: agentic-sdlc dispatch <skill>[/<step>] [--ticket <id>] [--cr <n>] (at least one; none for learn/propose and steward/*) [--run <id>]";
+        const usage = "usage: agentic-sdlc dispatch <skill>[/<step>] [--ticket <id>] [--cr <n>] (at least one; none for learn/propose, steward/staging and steward/production) [--run <id>]";
         if (!arg) {
           console.error(usage);
           return 2;
@@ -9082,7 +9090,7 @@ ${usage}`);
           return 2;
         }
         const skill = step.id;
-        if (!f.ticket && !f.cr && skill !== "learn/propose" && !skill.startsWith("steward/")) {
+        if (!f.ticket && !f.cr && !["learn/propose", "steward/staging", "steward/production"].includes(skill)) {
           console.error(usage);
           return 2;
         }
@@ -9306,13 +9314,25 @@ function depsOf(base) {
     vcs: createVcs(ctxOf(b.vcs.options ?? {}))
   };
   const git2 = (args) => base.exec("git", args, { cwd: base.root });
-  d.isAncestor = (x, y) => {
+  const test = (x, y) => {
     try {
       git2(["merge-base", "--is-ancestor", x, y]);
       return true;
     } catch (e) {
       return e.status === 1 ? false : void 0;
     }
+  };
+  const fetched = /* @__PURE__ */ new Set();
+  d.isAncestor = (x, y) => {
+    const r = test(x, y);
+    if (r !== void 0 || fetched.has(y) || !/^[0-9a-f]{7,40}$/i.test(y)) return r;
+    fetched.add(y);
+    try {
+      git2(["fetch", "origin", y]);
+    } catch {
+      return void 0;
+    }
+    return test(x, y);
   };
   return d;
 }
@@ -9386,6 +9406,8 @@ async function approvalWho(d, cr) {
   const b = d.binding;
   const item = cr.closes.length === 1 ? await d.board.get(cr.closes[0]).catch(() => void 0) : void 0;
   let fast = String(item?.fields?.lane ?? "").toLowerCase() === "fast";
+  const size = b.sizes?.indexOf(String(item?.fields?.size ?? "")) ?? -1, cap = b.sizes?.indexOf(b.fast_lane_max_size) ?? -1;
+  if (fast && cap >= 0 && (size < 0 || size > cap)) fast = false;
   const areas = [b.paths?.lane_areas ?? []].flat();
   if (fast && areas.length) {
     const diff = await d.forge.diff(cr.n).catch(() => void 0);
@@ -9395,14 +9417,21 @@ async function approvalWho(d, cr) {
   const klass = fast ? "product-fast" : "product-full";
   return { class: klass, who: needsApproval(b, klass) ? ownersFor(b.owners, "forge").product : [] };
 }
+async function ownerLabel(f, b, cr, name) {
+  const o = ownersFor(b.owners, "forge"), low = (x) => x.toLowerCase();
+  const ev = (await f.labelEvents(cr.n)).filter((e) => low(e.label) === low(name)).at(-1);
+  const who = low(ev?.actor ?? "");
+  if (ev?.action !== "labeled" || ev.bot || !o.product.map(low).includes(who) || o.bots.map(low).includes(who)) return void 0;
+  return { at: Date.parse(ev.at) };
+}
 async function approved(f, b, cr) {
-  const label = (b.forge.approval_label || "approved").toLowerCase();
-  const ev = (await f.labelEvents(cr.n)).filter((e) => e.label.toLowerCase() === label).at(-1);
-  return ev?.action === "labeled" && !!cr.pushedAt && Date.parse(ev.at) > Date.parse(cr.pushedAt);
+  const ev = await ownerLabel(f, b, cr, b.forge.approval_label || "approved");
+  return !!ev && !!cr.pushedAt && ev.at > Date.parse(cr.pushedAt);
 }
 async function land(f, b, n, waitMinutes, classOf, step = 3e4) {
   const budget = (waitMinutes ?? b.cycle?.land_wait_minutes ?? 5) * 6e4;
-  const required = b.forge.required_checks ?? [];
+  const required = b.forge.required_checks;
+  if (!Array.isArray(required) || !required.length) return { state: "blocked", blocking: [{ check: "forge.required_checks", state: "unset" }] };
   for (let waited = 0; ; waited += step) {
     const cr = await f.view(n);
     if (cr.state === "merged") return { state: "merged", blocking: [] };
@@ -9469,8 +9498,9 @@ async function queue(f, b, classOf, now = Date.now(), signalOpen = async () => f
     const sig = signalOfHead(cr, comments, b);
     const next2 = nextAction(cr, comments, b, now, sig ? await signalOpen(sig).catch(() => false) : false);
     const who = await classOf(cr).catch(() => ({ class: "product-full", who: [] }));
-    const held = cr.closes[0] ? await heldOf(cr.closes[0]).catch(() => false) : false;
-    const release = held && next2.action === "land" && needsApproval(b, who.class) && await approved(f, b, cr).catch(() => false);
+    const asked2 = cr.closes[0] ? await heldOf(cr.closes[0]).catch(() => false) : false;
+    const held = !!asked2;
+    const release = held && (next2.action === "land" && needsApproval(b, who.class) && await approved(f, b, cr).catch(() => false) || next2.action === "rework" && await reworkAsked(f, b, cr, typeof asked2 === "string" ? asked2 : (/* @__PURE__ */ new Date(0)).toISOString()).catch(() => false));
     rows.push({
       n: cr.n,
       ...cr.closes[0] ? { ticket: cr.closes[0] } : {},
@@ -9485,7 +9515,7 @@ async function queue(f, b, classOf, now = Date.now(), signalOpen = async () => f
   }
   return rows;
 }
-var needsApproval, verdictFor, trustedOf, noteSignal;
+var needsApproval, reworkAsked, verdictFor, trustedOf, noteSignal;
 var init_flow = __esm({
   "src/forge/flow.ts"() {
     "use strict";
@@ -9497,6 +9527,10 @@ var init_flow = __esm({
     needsApproval = (b, klass) => {
       const m = b.forge.human_approval ?? "full-lane";
       return m === "always" || m === "full-lane" && klass === "product-full";
+    };
+    reworkAsked = async (f, b, cr, since) => {
+      const ev = await ownerLabel(f, b, cr, b.board?.labels?.rework ?? "rework");
+      return !!ev && ev.at > Date.parse(since);
     };
     verdictFor = (cr, comments, b) => {
       const trusted = trustedOf(b);
@@ -9543,10 +9577,11 @@ function github(ctx) {
     const statuses = lines(await gh(["api", "--paginate", `${api}/commits/${p.head.sha}/status?per_page=100`, "--jq", ".statuses[]"]));
     let pushedAt;
     try {
-      pushedAt = (await gh(["api", `${api}/commits/${p.head.sha}/check-suites`, "--jq", "[.check_suites[].created_at] | min // empty"])).trim() || void 0;
+      const events = JSON.parse(await gh(["api", "--paginate", "--slurp", `${api}/issues/${n}/timeline?per_page=100`])).flat();
+      const times = events.filter((e) => (e.event === "committed" ? e.sha : e.event === "head_ref_force_pushed" ? e.commit_id : void 0) === p.head.sha).map((e) => Date.parse(e.created_at ?? e.committer?.date ?? e.author?.date)).filter((t) => !Number.isNaN(t));
+      if (times.length) pushedAt = new Date(Math.max(...times)).toISOString();
     } catch {
     }
-    if (pushedAt && Number.isNaN(Date.parse(pushedAt))) pushedAt = void 0;
     return {
       n: String(p.number),
       url: p.html_url,
@@ -9694,17 +9729,6 @@ function github(ctx) {
         return { id: String(d.id), sha: d.sha, ref: d.ref, state: s?.state ?? "pending", createdAt: d.created_at, url: s?.target_url || s?.log_url || "" };
       }));
     },
-    async cut(revision, version3) {
-      const list = async () => JSON.parse(await gh(["run", "list", "--workflow", "agentic-sdlc-release.yml", "--event", "workflow_dispatch", "-L", "5", "--json", "databaseId,url"]) || "[]");
-      const before = Math.max(0, ...(await list()).map((r) => r.databaseId));
-      await gh(["workflow", "run", "agentic-sdlc-release.yml", "-f", `revision=${revision}`, "-f", `version=${version3}`]);
-      for (let i = 0; i < 10; i++) {
-        const run = (await list()).filter((r) => r.databaseId > before).sort((a, b) => a.databaseId - b.databaseId)[0];
-        if (run) return { requested: true, run: String(run.databaseId), url: run.url };
-        if (i < 9) await new Promise((r) => setTimeout(r, 2e3));
-      }
-      return { requested: true };
-    },
     async comment(n, body) {
       n = num(n);
       const c = await post(`issues/${n}/comments`, { body });
@@ -9807,7 +9831,6 @@ var init_forge = __esm({
       ready: {},
       draft: {},
       sync: {},
-      cut: {},
       close: {},
       label: {},
       release: { value: ["target"] },
@@ -9853,10 +9876,6 @@ var init_forge = __esm({
           return f.sync(n());
         case "close":
           return f.close(n());
-        case "cut": {
-          if (!a.pos[1]) throw new UsageError("forge cut <revision> <version>");
-          return f.cut(a.pos[0] ?? "", a.pos[1]);
-        }
         case "comment": {
           if (a.has("ref") && !a.has("kind")) throw new UsageError("forge comment: --ref needs --kind");
           const text = a.has("kind") ? stampBody(body(), parseWritableKind(a.get("kind")), a.get("ref"), { specMarker: ctx.binding.spec_marker }) : body();
@@ -10202,8 +10221,10 @@ async function writeHeartbeat(o) {
   if (!o.factory) errors.push({ step: "heartbeat", msg: "vcs head gave no sha: factory left out" });
   const learning = b.learning?.enabled ? o.comments.map((c) => parseHeartbeat(c.body)).find((hb2) => hb2?.learning)?.learning : void 0;
   const did = o.report?.did ?? [];
+  const event = !!o.scope;
   const hb = {
-    kind: "cycle",
+    kind: event ? "event" : "cycle",
+    ...event ? { scope: o.scope } : {},
     at: new Date(o.now ?? Date.now()).toISOString(),
     ...o.factory ? { factory: o.factory } : {},
     runs,
@@ -10215,6 +10236,7 @@ async function writeHeartbeat(o) {
   const beat = await o.board.comment(ticket, `${HEARTBEAT_MARKER}
 ${JSON.stringify(hb, null, 2)}
 `);
+  if (event) return { heartbeat: beat.id, ...hb };
   const key = o.key ?? `${ticket}-sdlc`;
   const done = await o.board.comment(ticket, `${stamp("done", key)}
 agentic-sdlc: cycle done: ${runs.length} run(s), ${errors.length} error(s)
@@ -10306,9 +10328,9 @@ var init_ledger = __esm({
     USAGE2 = [
       "usage: ledger runs [--since <days>] [--skill <s>] | ledger summary [--since <days>] | ledger measures [--days <n>] | ledger hash <skill-dir>",
       "       ledger plan --run <id> | ledger record --run <id> --file <scores.json> | ledger stale --max-hours <h>",
-      "       ledger heartbeat [--file <report.json>] [--next <next.json>] [--key <claim key>]"
+      "       ledger heartbeat [--scope issues|prs|releases] [--file <report.json>] [--next <next.json>] [--key <claim key>]"
     ].join("\n");
-    OPTIONS3 = { since: { type: "string" }, skill: { type: "string" }, run: { type: "string" }, file: { type: "string" }, days: { type: "string" }, "max-hours": { type: "string" }, next: { type: "string" }, key: { type: "string" } };
+    OPTIONS3 = { since: { type: "string" }, skill: { type: "string" }, run: { type: "string" }, file: { type: "string" }, days: { type: "string" }, "max-hours": { type: "string" }, next: { type: "string" }, key: { type: "string" }, scope: { type: "string" } };
     cli6 = async (argv, ctx) => {
       const [verb, ...rest] = argv;
       let a;
@@ -10356,8 +10378,9 @@ var init_ledger = __esm({
           }
         };
         if (verb === "heartbeat") {
+          if (a.values.scope !== void 0 && !["issues", "prs", "releases"].includes(a.values.scope)) return console.error(USAGE2), 2;
           const json = (f) => f ? JSON.parse(readFileSync7(resolve4(ctx.root, f), "utf8")) : void 0;
-          const out = await writeHeartbeat({ board, b, root: ctx.root, comments, factory: await headSha(ctx), report: json(a.values.file), next: json(a.values.next), key: a.values.key });
+          const out = await writeHeartbeat({ board, b, root: ctx.root, comments, factory: await headSha(ctx), report: json(a.values.file), next: json(a.values.next), key: a.values.key, scope: a.values.scope });
           console.log(JSON.stringify(out, null, 2));
           return 0;
         }
@@ -10421,9 +10444,13 @@ async function boardPage(d) {
         let approved2 = false, held = false;
         try {
           const ev = await d.forge.labelEvents(c.n);
-          const on = (l) => ev.filter((e) => e.label === l).at(-1)?.action === "labeled";
-          approved2 = on(approvedLabel);
-          held = on(human);
+          const latest = (l) => ev.filter((e) => e.label.toLowerCase() === l.toLowerCase()).at(-1);
+          held = latest(human)?.action === "labeled";
+          const a = latest(approvedLabel), po = ownersFor(b.owners, "forge").product.map((x) => x.toLowerCase());
+          if (a?.action === "labeled" && !a.bot && po.includes(a.actor?.toLowerCase())) {
+            const pushed = c.pushedAt ?? (await d.forge.view(c.n)).pushedAt;
+            approved2 = !!pushed && Date.parse(a.at) > Date.parse(pushed);
+          }
         } catch {
         }
         prs.set(c.n, { ...c, approved: approved2, held });
@@ -10959,7 +10986,7 @@ function init(root, argv, log) {
     const paths = doc.get("paths");
     for (const it of [...paths?.items ?? []]) {
       const k = String(it.key?.value ?? it.key), v = it.value?.toJSON?.() ?? it.value?.value;
-      if (["factory", "lane_areas", "no_proof", "importance_doc"].includes(k)) continue;
+      if (["lane_areas", "no_proof", "importance_doc"].includes(k)) continue;
       const kept = [v].flat().filter((f) => typeof f === "string" && existsSync7(join9(root, f)));
       if (!kept.length) paths.delete(k);
       else if (Array.isArray(v) && kept.length < v.length) paths.set(k, kept);
@@ -11074,7 +11101,7 @@ function labelNames(b) {
 }
 function pathWarnings(root, b) {
   const paths = b?.paths ?? {};
-  return Object.entries(paths).filter(([k, v]) => !["factory", "lane_areas", "no_proof"].includes(k) && typeof v === "string" && v && !existsSync7(join9(root, v))).map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
+  return Object.entries(paths).filter(([k, v]) => !["lane_areas", "no_proof"].includes(k) && typeof v === "string" && v && !existsSync7(join9(root, v))).map(([k, v]) => `paths.${k} names ${v}, which does not exist in the project; the skills will read nothing there`);
 }
 var import_yaml4, START, END, INSTALL_LOCK, missingKeysLine, isFactoryHook, envNames, redact2, firstLines, probeFailure, OWNER_TODOS, cli8;
 var init_install = __esm({
@@ -11321,7 +11348,7 @@ async function next(d) {
         d.classOf ?? (async () => ({ class: "guardrail", who: [] })),
         now,
         async (id) => !(b.board.done_statuses ?? []).includes((await ticket(id)).status),
-        async (id) => !!human && (await ticket(id)).labels.includes(human)
+        async (id) => !!human && (await ticket(id)).labels.includes(human) && (holds2.find((h) => h.id === id)?.askedAt ?? true)
       )) ?? [];
       for (const r of rows) if (r.release && r.ticket) released.add(r.ticket);
     }
@@ -11417,7 +11444,7 @@ async function next(d) {
   const work = [], later = [];
   const mine = (w) => scope !== "prs" || !!subject && (w.cr === subject.n || !!w.ticket && subject.closes.includes(w.ticket));
   for (const w of guarded.filter(mine)) (navigator.has(w.step) || work.filter((x) => !navigator.has(x.step)).length < cap ? work : later).push(w);
-  const release = [...released].filter((id) => !scope || scope === "issues" || scope === "prs" && !!subject?.closes.includes(id));
+  const release = scope ? [] : [...released];
   return { idle: !work.length && !later.length && !release.length && !errors.length, holds: release, work, later, errors, ...exhausted ? { budget: "exhausted" } : {} };
 }
 var import_yaml5, valueAt, blockers, closed, byPerson, describe, USAGE4, cli9;
@@ -11664,7 +11691,10 @@ async function steward(d, env) {
   const out = { env, shipped: [] };
   const newest = deployments[0];
   if (newest && ["failure", "error"].includes(newest.state)) {
-    out.signal = (await signal(d, "deploy", `Deploy to ${env} failed at ${newest.sha.slice(0, 12)}`, `Deploy to ${env} failed.
+    const tag = `(deployment ${newest.id})`;
+    const label = d.binding.board.labels.signal ?? "signal";
+    const filed = (await d.board.list({ label, state: "all" })).find((x) => x.title.includes(tag));
+    out.signal = filed ? filed.id : (await signal(d, "deploy", `Deploy to ${env} failed at ${newest.sha.slice(0, 12)} ${tag}`, `Deploy to ${env} failed.
 sha: ${newest.sha}
 url: ${newest.url}`, { env })).id;
   }
@@ -11672,7 +11702,7 @@ url: ${newest.url}`, { env })).id;
   if (!ok) return out;
   out.sha = ok.sha;
   const isAnc = d.isAncestor;
-  if (!isAnc) return out;
+  if (!isAnc) return { ...out, unknown: true };
   const opts = shippedOptions(envs);
   const rank = (s) => opts.indexOf(s || opts[0]);
   const target = `On ${env}`;
@@ -11680,6 +11710,7 @@ url: ${newest.url}`, { env })).id;
   const byId = await mergeShas(d, todo.map((x) => x.id));
   for (const x of todo) {
     const anc = (byId.get(x.id) ?? []).map((s) => s ? isAnc(s, ok.sha) : void 0);
+    if (anc.includes(void 0)) out.unknown = true;
     if (!anc.length || !anc.every((v) => v === true)) continue;
     if (rank((await d.board.get(x.id)).fields.shipped) >= rank(target)) continue;
     await d.board.set(x.id, "shipped", target);
@@ -11880,7 +11911,6 @@ var init_mcp = __esm({
       forge_label: S("forge", "label", ["n", "op", "label"], {}, "Add or remove a label on a change request (op: add|remove). Refuses to add forge.approval_label: only the owner approves."),
       forge_release: S("forge", "release", ["version"], { target: "string" }, "Create a GitHub Release: the tag (vcs.tag_prefix + version) is made on the target branch. Returns tag, url, id.", ["target"]),
       forge_deployments: S("forge", "deployments", [], { env: "string", limit: "integer" }, "GitHub deployments of an environment, newest first, each with its latest status: id, sha, ref, state, createdAt, url.", ["env"]),
-      forge_cut: S("forge", "cut", ["revision", "version"], {}, "Ask the release workflow to cut a release line."),
       forge_approvals: S("forge", "approvals", ["n"], {}, "Reviews of a change request: user, state, sha."),
       forge_comment: S("forge", "comment", ["n"], { kind: "string", ref: "string" }, "Comment on a change request; kind stamps the marker first line (ref is its value).", [], true),
       forge_comments: S("forge", "comments", ["n"], { last: "integer", marker: "string", kind: "string", ref: "string", author: "strings", trusted: "boolean" }, "Read change request comments, newest first; kind (with ref) filters by marker; trusted keeps the binding bots and owners."),
@@ -12076,7 +12106,7 @@ var init_cli = __esm({
       doctor: [() => Promise.resolve().then(() => (init_install(), install_exports)), false, "validate, then probe board, forge and vcs"],
       status: [() => Promise.resolve().then(() => (init_status(), status_exports)), false, "what waits on you (holds, approvals), what the next cycle does, what is broken, the steps only you can take"],
       board: [() => Promise.resolve().then(() => (init_board(), board_exports)), true, "list get create move set label assign milestone comment comments hold holds release close child bootstrap page milestones milestone-create milestone-delete"],
-      forge: [() => Promise.resolve().then(() => (init_forge(), forge_exports)), true, "open view diff list ready draft sync close cut label release deployments approvals comment comments verdict land queue runs run whoami"],
+      forge: [() => Promise.resolve().then(() => (init_forge(), forge_exports)), true, "open view diff list ready draft sync close label release deployments approvals comment comments verdict land queue runs run whoami"],
       vcs: [() => Promise.resolve().then(() => (init_vcs(), vcs_exports)), true, "start head changed base push cut tag tags drop checkout-tests"],
       dispatch: [() => Promise.resolve().then(() => (init_dispatch(), dispatch_exports)), true, "dispatch <skill>[/<step>] --ticket <id> | --cr <n> (none for learn/propose and steward/*) [--run <id>]: start the step"],
       gate: [() => Promise.resolve().then(() => (init_gates(), gates_exports)), true, "evidence signal"],
