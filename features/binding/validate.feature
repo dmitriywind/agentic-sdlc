@@ -56,13 +56,15 @@ Feature: A binding is validated before anything runs
         | product.delivery           | "continuous"                       |
         | forge.ci_workflow          | "CI"                               |
         | paths.no_proof             | ["docs/**"]                        |
+        | learning.judge_tier        | "fast"                             |
 
-  Rule: A bot that is also a product owner is refused
+  Rule: A bot that is also a product owner is the solo setup, and warns
 
-    Scenario: The owner's approval must come from a person
+    Scenario: A cloud task acts as the owner's own account
       Given the binding value "owners.bots" is '["a"]'
       When the binding is validated
-      Then the problems mention "owners.bots lists 'a' (forge), which is also a product owner"
+      Then validation finds no problems
+      And the warnings mention "owners.bots lists 'a' (forge), which is also a product owner: solo identity: an approval label cannot be told from the agent's; the guard hook is the only check"
 
   Rule: An empty list of required checks is a warning
 

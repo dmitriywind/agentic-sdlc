@@ -163,6 +163,7 @@ Given('gh fails {int} times with {string} before it answers', (w, times: number,
 When('the factory gets the ticket {string}', (w, id: string) => attempt(w, (b) => b.get(id)));
 When('the factory lists the tickets in the status {string}', (w, status: string) => attempt(w, (b) => b.list({ status: [status] })));
 When('the factory lists every ticket, closed ones too', (w) => attempt(w, (b) => b.list({ state: 'all' })));
+When('the factory moves the ticket {string} to {string}', (w, id: string, status: string) => attempt(w, (b) => b.move(id, status)));
 When('the factory moves the ticket {string} to {string} only from {string}', (w, id: string, status: string, from: string) => attempt(w, (b) => b.move(id, status, from)));
 When('the factory reads the comments of the ticket {string} with the marker {string}', (w, id: string, marker: string) => attempt(w, (b) => b.comments(id, { marker })));
 When('the factory assigns the ticket {string} to {string}', (w, id: string, login: string) => attempt(w, (b) => b.assign(id, login)));
@@ -229,6 +230,7 @@ Then('every write is a PATCH of the issue, never a field call or a label call', 
   for (const c of writes) assert.ok(c.args[3] === 'PATCH' && /^repos\/o\/r\/issues\/\d+$/.test(c.args[4]), c.args.join(' '));
 });
 Then('the repo has the labels exactly {string}', (w, labels: string) => assert.equal(w.state.repoLabels.join(', '), labels));
+Then('the issue {int} is open', (w, n: number) => assert.equal(issueOf(w, n).state ?? 'open', 'open'));
 Then('the issue {int} is closed with the reason {string}', (w, n: number, reason: string) => { assert.equal(issueOf(w, n).state, 'closed'); assert.equal(issueOf(w, n).state_reason, reason); });
 Then('the one patch sets the assignees to {string}', (w, logins: string) => {
   assert.equal(rest(w).find((c) => c.args[3] === 'PATCH')!.input.assignees.join(', '), logins);
@@ -262,6 +264,8 @@ When('the factory bootstraps the board', async (w) => {
   assert.ok(!w.state.error, String(w.state.error));
 });
 Then('the bootstrap created the labels {string}', (w, labels: string) => assert.equal(w.state.result.labels.created.join(', '), labels));
+Then('the bootstrap found the labels {string}', (w, labels: string) => assert.equal(w.state.result.labels.existing.join(', '), labels));
+Then('the bootstrap migrated the issues {string}', (w, ids: string) => assert.equal(w.state.result.migrated.join(', '), ids));
 Then('the bootstrap created a heartbeat ticket', (w) => {
   const hb = w.state.result.heartbeat;
   assert.equal(hb.created, true);

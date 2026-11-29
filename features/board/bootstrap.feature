@@ -24,3 +24,31 @@ Feature: Board bootstrap creates what the board needs, once
     And the binding sets "heartbeat.ticket" to "unresolved: the heartbeat ticket id"
     When the factory bootstraps the board
     Then the repo has the labels exactly "signal, idea, needs-you, approved, rework, release"
+
+  Scenario: Existing labels are reported beside the created ones
+    Given the github-issues board adapter
+    And the binding sets "heartbeat.ticket" to "unresolved: the heartbeat ticket id"
+    And the repo has the labels "idea, rework"
+    When the factory bootstraps the board
+    Then the bootstrap created the labels "signal, needs-you, approved, release"
+    And the bootstrap found the labels "idea, rework"
+
+  Scenario: Old 0.2 labels move into the state line once, on open and closed issues
+    Given the github-issues board adapter
+    And the binding sets "heartbeat.ticket" to "unresolved: the heartbeat ticket id"
+    And the repo has these issues:
+      | number | labels                                                               | state  | state reason | state line   |
+      | 5      | status:Ready, size:M, priority:High, lane:Fast, signal:deploy, bug, env:staging, needs-you | | | |
+      | 6      | status:Done, shipped:On staging, release_version:2026.11.1, feature  | closed | completed    | status=Done  |
+      | 7      | size:S, rework                                                       |        |              | status=Ready |
+      | 8      | needs-you                                                            |        |              |              |
+    When the factory bootstraps the board
+    Then the bootstrap migrated the issues "5, 6, 7"
+    And the issue 5 has the labels "needs-you, signal"
+    And the issue 5 has the state "status=Ready, size=M, priority=High, lane=Fast, source=deploy, kind=bug, env=staging"
+    And the issue 6 has the labels ""
+    And the issue 6 has the state "status=Done, shipped=On staging, release_version=2026.11.1, kind=feature"
+    And the issue 7 has the labels "rework"
+    And the issue 7 has the state "status=Ready, size=S"
+    When the factory bootstraps the board
+    Then the bootstrap migrated the issues ""

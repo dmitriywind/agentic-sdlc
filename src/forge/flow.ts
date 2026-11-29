@@ -56,12 +56,12 @@ export async function approvalWho(d: { binding: Binding; board: Board; forge: Fo
   return { class: klass, who: needsApproval(b, klass) ? ownersFor(b.owners, 'forge').product : [] };
 }
 
-/** The latest event of a label when it is a `labeled` by a product owner (never a bot): anyone else's label is not the owner's say. */
+/** The latest event of a label when it is a `labeled` by a product owner (never a GitHub App or bot account): anyone else's label is not the owner's say. */
 async function ownerLabel(f: Forge, b: Binding, cr: CR, name: string): Promise<{ at: number } | undefined> {
   const o = ownersFor(b.owners, 'forge'), low = (x: string) => x.toLowerCase();
   const ev = (await f.labelEvents(cr.n)).filter((e) => low(e.label) === low(name)).at(-1);
   const who = low(ev?.actor ?? '');
-  if (ev?.action !== 'labeled' || ev.bot || !o.product.map(low).includes(who) || o.bots.map(low).includes(who)) return undefined;
+  if (ev?.action !== 'labeled' || ev.bot || !o.product.map(low).includes(who)) return undefined;
   return { at: Date.parse(ev.at) };
 }
 

@@ -317,6 +317,7 @@ Given('the ticket {string} is held', (w, id: string) => { flow(w).held.add(id); 
 Given('the ticket {string} is held since {int} minutes ago', (w, id: string, ago: number) => { flow(w).held.add(id); flow(w).askedAt[id] = iso(ago); });
 Given('the label {string} was applied by {string} {int} minutes ago on the CR {string}', (w, label: string, actor: string, ago: number, n: string) => { (flow(w).events[n] ??= []).push({ label, action: 'labeled', actor, bot: actor === 'bot', at: iso(ago) }); });
 Given('the CR {string} has the comments {string}', (w, n: string, comments: string) => { flow(w).comments[n] = commentsOf(comments); });
+Given('the label {string} was applied by the app {string} {int} minutes ago on the CR {string}', (w, label: string, actor: string, ago: number, n: string) => { (flow(w).events[n] ??= []).push({ label, action: 'labeled', actor, bot: true, at: iso(ago) }); });
 Given('the approval label was applied {int} minutes ago on the CR {string}', (w, ago: number, n: string) => { (flow(w).events[n] ??= []).push({ label: 'approved', action: 'labeled', actor: 'po', at: iso(ago) }); });
 Given('the approval label was removed {int} minutes ago on the CR {string}', (w, ago: number, n: string) => { (flow(w).events[n] ??= []).push({ label: 'approved', action: 'unlabeled', actor: 'po', at: iso(ago) }); });
 Given('the Signal {string} is open', (w, id: string) => { flow(w).open.add(id); });

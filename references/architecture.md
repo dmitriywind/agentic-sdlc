@@ -79,7 +79,7 @@ binding names, never from a file in the repo.
 | `list [--status <s>]… [--label <l>] [--search <text>] [--state all]` | Open items without `body`; `--state all` adds closed ones (Done, Cancelled) for `steward`, `ledger measures` and `bench`; `--search` matches title and body words. Asking for the release label also lists the release issues, which are off the board | `Item[]` |
 | `get <id>` | One item with its fields and comment count | `Item` |
 | `create --title <t> --body-file <f> --status <s> [--label <l>]… [--parent <id>] [--milestone <m>]` | New ticket | `Item` |
-| `move <id> <status> [--only-from <s>]` | Set Status; with `--only-from`, refuse unless the item is still there | `Item` |
+| `move <id> <status> [--only-from <s>]` | Set Status; with `--only-from`, refuse unless the item is still there. On github-issues a done status closes the issue (Cancelled: not planned, else completed) and an open status reopens a closed one | `Item` |
 | `set <id> <field> <value>` / `set <id> <field> --clear` | Set or clear a logical field | `Item` |
 | `label <id> add\|remove <label>` | Add or remove a label. Refuses to add `forge.approval_label` | `Item` |
 | `assign <id> <user\|--none>` | Set or clear the assignee | `Item` |
@@ -91,7 +91,7 @@ binding names, never from a file in the repo.
 | `hold <id> --kind <trigger> --body-file <f>` | Add `board.labels.human` and post the `ask` for the `escalate` trigger (lower case) | `Item` |
 | `holds` | Held tickets. A reply is a comment after the last ask by an owner role, never by an `owners.bots`-only account; an account in both counts when its comment has no factory marker | `[{ id, kind, askedAt, replied, reply? }]` |
 | `release <id>` | Remove `board.labels.human`; the Status stays | `Item` |
-| `bootstrap` | Idempotent: create exactly the six labels (below) and, while `heartbeat.ticket` is unset or unresolved, the ledger issue, found again by its title `agentic-sdlc heartbeat` | `{ labels: { created }, heartbeat: { id, created } \| null }` |
+| `bootstrap` | Idempotent: create exactly the six labels (below) and, while `heartbeat.ticket` is unset or unresolved, the ledger issue, found again by its title `agentic-sdlc heartbeat`. On github-issues it also moves 0.2 labels (`status:*`, `size:*`, `priority:*`, `lane:*`, `shipped:*`, `release_version:*`, `env:*`, `signal:<stream>`, `bug`, `feature`) of every issue into the state line and removes them | `{ labels: { created, existing }, migrated: [id], heartbeat: { id, created } | null }` |\| null }` |
 | `milestones` | The repo's milestones, open and closed. `github-issues` only (`GET milestones`) | `{ title, number, due?, open, closed, state }[]` (`due` is `YYYY-MM-DD`; `open` and `closed` count issues) |
 | `milestone-create <title> [--due <YYYY-MM-DD>]` / `milestone-delete <title>` | Create a milestone (an open one with that title is returned, not an error) or delete it (its issues are left with none). `github-issues` only; CLI only, not MCP tools | `{ title, number, due?, open, closed, state }` |
 | `page --out <dir> [--connector <name>]` | `github-issues` only. Writes the owner's board page `<dir>/index.html` (`templates/board/index.html` with the binding's repo, statuses, priorities, labels, environments and Shipped values) and `<dir>/board.json`. `board.json` holds the open tickets and the tickets Done in the last 14 days, each placed in one of nine stages (Intake, Plan, Build, Review, Checks, Merge, Staging, Release, Production) from the issue's state, its pull request's state and checks and its Shipped value, with the step it waits on and who acts; the newest 60 runs of the ledger; the open milestones; and the release candidate with what blocks it (section 3.4). The page reads and writes through the claude.ai connector `<name>` (default `GitHub`, the GitHub MCP server); without it the page is read-only. With it the owner changes the action labels, comments, files a Signal, cancels a ticket, sets a milestone and presses Release, which opens the release issue after the page reads the open P0 and deploy Signals again. The page shows a PR as approved only for the approval label added by a product owner (`owners.product`, not a bot, matched without case) after the head's push; otherwise the PR waits for "you" (the rule of `forge land`). Not an MCP tool | `{ page, data, title, capabilities }` |
@@ -252,8 +252,8 @@ Keys:
 - `forge`: `adapter`, `options` (`repo`, `token_env`), `human_approval: full-lane | always | never` (default
   `full-lane`), `approval_label` (default `approved`; empty fails), `required_checks` (the product CI checks
   its trunk ruleset requires; `forge land` waits for these only and refuses to merge when the list is empty or unresolved). An approval
-  counts only as a `labeled` event by a product owner (never a bot or an `owners.bots` login) after the
-  head's push time, read from the PR timeline; a login that is both a bot and a product owner fails `validate`.
+  counts only as a `labeled` event by a product owner (never a GitHub App or bot account) after the
+  head's push time, read from the PR timeline; a login in both `owners.bots` and `owners.product` (the solo setup: a Claude cloud task acts as the owner's own account) counts and warns on `validate`.
 - `vcs`: `adapter`, `trunk`, `change_pattern` (contains `<ticket>`), `release_prefix` (ends in `/`),
   `tag_prefix` (a string), `version_scheme: calver | semver`.
 - `product`: `environments` (ordered; the last is where users get value), `evidence: [sbom | provenance |
@@ -276,7 +276,7 @@ Keys:
 - `heartbeat.ticket`: the ledger issue; `validate` fails when it is empty.
 - `learning`: `enabled` (default `false`), `every_cycles`, `min_evidence_runs`, `bench_size`,
   `bench_min_cases` (default 20), `bench_trials` (default 3), `bench_budget: { max_runs, max_minutes }`,
-  `auto_merge_classes`, `judge_tier` (validated; no verb reads it).
+  `auto_merge_classes`.
 
 Removed keys warn on `validate` and `doctor` and are otherwise ignored: `board.env_labels`,
 `board.labels.bug`, `board.labels.feature`, `board.fields`, `board.options.field_ids`,
@@ -305,7 +305,7 @@ trailer all name a run this way.
 | `review/ready` | inline | Mark the CR ready after a pass verdict, pick the lane, hold for the owner on a lane that needs approval |
 | `steward/pr` | fast | Name the red check of a ready CR in a `note`, then `build/feedback` in the same run |
 | `merge/land` | inline | `forge land`; release a held ticket after a merge |
-| `steward/staging` | fast | `steward <env>` for every environment before the last; a red post-deploy run files a Signal |
+| `steward/staging` | fast | `steward <env>` for the first environment, listed only with two or more (a single environment is production); a red post-deploy run files a Signal |
 | `ship/cut` | fast | Cut a release from a release issue (below) |
 | `steward/production` | fast | `steward <last env>` after a Release is published |
 | `learn/propose` | deep | Open one `idea` issue from the ledger's worst failure cluster |
@@ -632,7 +632,7 @@ routes by the CR's queue row. `crs`: per queue action (`review`, `rework`, `red`
 `wait`), its step and group (`no_ticket: false`, `by_person` once per head). `groups`: order, with `scope`, `sort`
 (`{ label }`, `priority`, `unblocks`, `oldest`), `cap`, `fill` (`{ status, to }`), and `from`: `learning-due` or
 `every-run` (one entry with no subject in every run of a scope that holds the group: the production and staging
-stewards). `navigator`: the steps the router runs inline, outside the `parallel_agents` cap and the guards.
+stewards; `min_envs` lists the group only with that many `product.environments`). `navigator`: the steps the router runs inline, outside the `parallel_agents` cap and the guards.
 `guards`: `over_budget` replaces a dispatch for an `overBudget` ticket; `repeat` replaces one whose step and
 subject failed in each of the last `cycle.failure_limit` heartbeats on the same `factory`. `{$a.b}` is a binding
 key (a negative index counts from the end), `{id}` the ticket id; a condition on an unset key fails.
@@ -651,6 +651,6 @@ The label (`forge.approval_label`) approves the head when its latest event on th
 owner (`owners.product`, forge names; not a bot) and after the head's `pushedAt`; no `pushedAt`, no label approval. A stale approval counts as absent, so it approves exactly the
 head the owner saw. The router removes a stale label before a review (`forge label <n> remove`), and `land`
 checks the time itself. No agent tool writes the label (the guard hook and both `label` verbs refuse it), so it is a
-deliberate act outside the agent's tools. An owner listed in `owners.bots` too (one account in every role) counts:
-it is not proof of a second person. When the label is missing, `land` is `blocked` with `needsHuman: { class, who }`,
+deliberate act outside the agent's tools. An owner listed in `owners.bots` too (the solo case: one account in every role) counts, so an approval label cannot be told from the agent's and the guard hook is the only check;
+an event whose actor is a GitHub App or bot account never counts. When the label is missing, `land` is `blocked` with `needsHuman: { class, who }`,
 `who` being `owners.product` (forge names).

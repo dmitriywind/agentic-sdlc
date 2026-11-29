@@ -96,7 +96,7 @@ export async function bootstrap(board: Board, b: Binding) {
   const hb = String(b.heartbeat?.ticket ?? '').trim();
   const known = hb && !hb.startsWith(UNRESOLVED) ? hb : undefined;
   const r = board.bootstrap ? await board.bootstrap(labels, known ? undefined : HEARTBEAT) : { created: [] };
-  return { labels: { created: r.created }, heartbeat: known ? { id: known, created: false } : r.heartbeat ?? null };
+  return { labels: { created: r.created, existing: r.existing ?? [] }, migrated: r.migrated ?? [], heartbeat: known ? { id: known, created: false } : r.heartbeat ?? null };
 }
 
 /** The flags each verb accepts; anything else is a usage error. */
