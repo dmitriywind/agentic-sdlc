@@ -1,7 +1,7 @@
 # 9. Glossary
 <!-- group: Reference -->
 
-The words the guide uses. On the guide page, the first use of each word in a chapter shows its meaning when you point at it.
+The words the guide uses. On desktop, the first use of each word in a chapter also shows its meaning when you point at it. This table is the source on every device.
 
 | Term | Means |
 |---|---|
@@ -14,9 +14,7 @@ The words the guide uses. On the guide page, the first use of each word in a cha
 | state line | The hidden last line of an issue body that holds the ticket's status and fields. |
 | Signal | Raw input at the Signals status, with the signal label: a report, an alert, a red run or a failed deploy. intake/triage decides on it. |
 | hold | A ticket that waits for you: the needs-you label and a Needs human comment with the ask. Every route skips it until you reply. |
-| lane | The path a change takes to merge: Fast or Full. |
-| Fast lane | A small change by the factory's own account that touches no lane area. It merges when the review passes and CI is green, with no approval from you. |
-| Full lane | Every other change. It also needs your approve comment for its head. |
+| lane | Fast or Full: the path a change takes to merge. The rules are in [a ticket's journey](3-a-ticket.md#the-lanes). |
 | verdict | The pass or fail that forge verdict publishes for the latest commit, with the review report. A new commit needs a new verdict. |
 | approve comment | Your approval of a pull request's head: a comment whose first line is approve and the head sha. The board page posts it. A push makes it stale. |
 | ledger | The run rows and heartbeats kept as comments on one issue, the heartbeat ticket. The board page and ledger summary read them. |

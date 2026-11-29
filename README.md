@@ -4,14 +4,14 @@ agentic-sdlc delivers a product with Claude Code agents, and your GitHub issues 
 
 ## Install
 
-You need Claude Code 2.1.225 or later and Node 22.18 or later. The full steps are in [Set it up](docs/guide/2-set-it-up.md).
+You need Claude Code 2.1.225 or later and Node 22.18 or later.
 
-1. Add the plugin: `/plugin marketplace add dmitriywind/agentic-sdlc`, then `/plugin install agentic-sdlc@agentic-sdlc`.
-2. In the product repo, ask Claude Code to run `/agentic-sdlc:setup`. It writes the binding and opens a pull request with it, creates the labels and the ledger issue, creates the four tasks, publishes the board page and ends with your to-dos.
-3. Do your to-dos: install the Claude GitHub App on the repo, make a cloud environment (its setup script is [`templates/runner/environment-setup.sh`](templates/runner/environment-setup.sh)), require your CI checks in the trunk ruleset, and deploy to at least two GitHub environments.
-4. Merge the binding pull request, then run `/agentic-sdlc:setup` again to create the tasks and check with `agentic-sdlc doctor`.
+1. Install the plugin in Claude Code (`/plugin marketplace add dmitriywind/agentic-sdlc`, then `/plugin install agentic-sdlc@agentic-sdlc`) and on claude.ai.
+2. Install the Claude GitHub App on the repo.
+3. Create a Claude cloud environment whose setup script installs the CLI: `npm install -g "github:dmitriywind/agentic-sdlc#v0.3.2"` (the full script is in the guide).
+4. In the product repo, run `/agentic-sdlc:setup`. It writes the binding, creates the labels and the ledger issue, opens a pull request with the binding and ends with your to-dos. You merge that pull request, then setup creates the four tasks.
 
-The CLI ships from Git only. The npm package named `agentic-sdlc` is a different project.
+The full path, with what your product needs, is [Set it up](docs/guide/2-set-it-up.md). The CLI ships from the repository only. The npm package named `agentic-sdlc` is a different project.
 
 ## Read more
 

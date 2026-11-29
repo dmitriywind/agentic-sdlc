@@ -108,7 +108,7 @@ Without `--ticket` and `--cr` it is a usage error, except for `learn/propose`, `
 | `doctor` | Runs `validate`, checks the trunk ruleset, probes the board and the forge, and lists your to-dos. Exits 1 on any `fail` line. | Text |
 | `status` | The state for a person or a skill: what is installed, what is unresolved, what waits for you, the last cycle and your to-dos. Exits 1 on problems. | JSON |
 
-`doctor` probes `board.list`, `forge.list`, `vcs.head`, each of the six labels and the ledger issue, and prints `ok` or `fail` for each. A trunk with no enforced ruleset is a warning, not a failure. Features: [`install/doctor`](../../features/install/doctor.feature), [`cycle/status`](../../features/cycle/status.feature).
+`doctor` probes `board.list`, `forge.list`, `vcs.head`, each of the six labels and the ledger issue, and prints `ok` or `fail` for each. A trunk with no ruleset or branch protection is a warning. A ruleset with no required checks is a failure and exits 1. Features: [`install/doctor`](../../features/install/doctor.feature), [`cycle/status`](../../features/cycle/status.feature).
 
 ## mcp
 

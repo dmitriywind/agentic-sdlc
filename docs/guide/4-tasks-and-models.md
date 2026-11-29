@@ -13,7 +13,7 @@ Four tasks run the factory. Each runs one pass and stops. A task is not told whi
 | `sdlc-cycle` | Every hour | `next --idle-exit` | every step |
 
 - `sdlc-prs` adds `--head <branch>` when the checked-out branch is not the trunk. The pass then works only on the pull request from that branch, and only if it comes from your own repo and not a fork.
-- Only the hourly task starts `plan/shape`, `build/build`, `steward/staging` and `steward/pr`. It also picks up work an event task missed.
+- Only the hourly task starts `plan/shape`, `build/open-pr`, `build/build`, `steward/staging`, `steward/pr` and `learn/propose`. It also picks up work an event task missed.
 - If the plugin and its guard hook are not loaded, a task makes no writes and stops with one line.
 - On a fresh runner, a pass first runs `commands.install`.
 
@@ -25,7 +25,7 @@ Four tasks run the factory. Each runs one pass and stops. A task is not told whi
 - A held ticket (label `needs-you`) is skipped until you reply. Only the hourly task releases holds.
 - A ticket over `cycle.max_tokens_per_ticket` goes to `escalate` with trigger `Money`.
 - A step that failed in each of the last `cycle.failure_limit` hourly runs on the same factory version goes to `escalate` with trigger `Repeat`.
-- A ticket with `cycle.max_rework` closed, unmerged factory pull requests goes to `escalate` instead of `build`.
+- Rework counts a failing verdict, a note on a red check, and each closed, unmerged pull request of the ticket. At `cycle.max_rework` the ticket goes to `escalate` with trigger `Repeat`, not to `build`.
 - Only pull requests by bot accounts or product owners attach to a ticket. A stranger's `Closes #N` does nothing.
 
 ## Every step is a subagent on its tier
@@ -47,7 +47,7 @@ Change a model in the binding:
 
 ## Claims
 
-A step posts a claim marker on its ticket before it runs, so two starters do not do the same work. A claim younger than `cycle.dedupe_minutes` with no done line makes the second starter skip. The hourly task claims once for the whole pass, on the ledger issue. Every run ends with a done comment.
+A step posts a claim marker on its ticket before it runs, so two starters do not do the same work. A claim with no done line makes the second starter skip until a done line appears or the claim is older than `stall_minutes` (for the cycle, `cycle.time_budget_minutes`). A claim younger than `cycle.dedupe_minutes` is skipped even with a done line. The hourly task claims once for the whole pass, on the ledger issue. Every run ends with a done comment.
 
 ## The ledger
 

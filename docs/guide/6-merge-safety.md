@@ -29,17 +29,7 @@ The result is `merged`, `waiting` or `blocked`, with the list of blocking checks
 
 ## Which lane
 
-A change is in the Fast lane only when all of these hold. Otherwise it is in the Full lane.
-
-| Rule | Meaning |
-|---|---|
-| One ticket | It closes exactly one ticket, and the ticket is readable. |
-| Factory author | The author is in `owners.bots` (forge side). A person's or a stranger's change is always Full. |
-| Lane field | The ticket's `lane` is `Fast`. `plan/shape` sets it. |
-| Size | The ticket's size is within `fast_lane_max_size`. No size means Full. |
-| Paths | When `paths.lane_areas` is set, the diff touches none of its globs. A diff that cannot be read counts as inside them. |
-
-A change with no ticket is Full. `build/build` or `review/review` can promote Fast to Full. Nothing demotes.
+Fast or Full is decided by the rules in [a ticket's journey](3-a-ticket.md#the-lanes).
 
 Who needs your approval, by `forge.human_approval`:
 
@@ -48,8 +38,6 @@ Who needs your approval, by `forge.human_approval`:
 | `full-lane` (default) | Full-lane changes |
 | `always` | Every change |
 | `never` | None |
-
-Review and CI run in both lanes. Fast means no approval step, not no checks.
 
 ## Who is trusted
 

@@ -8,13 +8,11 @@ If the button is missing, open an issue titled "security contact request" with n
 
 ## Trust model
 
-The factory hands tokens to agents that read untrusted text. The rules are these. [Trust and merge safety](docs/guide/6-merge-safety.md) states them in full, and `references/architecture.md` is the contract.
+The factory hands tokens to agents that read untrusted text. [Trust and merge safety](docs/guide/6-merge-safety.md) states the rules in full, and `references/architecture.md` is the contract. In short:
 
-- **Your ruleset decides what merges.** The trunk ruleset requires your own CI checks. `forge land` is the second line: it squash-merges only a ready change whose required checks are green on the current head and that has a passing `verdict` comment for that head.
-- **You approve, bound to a commit.** A change that needs you waits for an `approve` comment by a product owner (`owners.product`) that names its current head. The board page posts it as you. The label alone is not an approval, and a push makes the approval stale.
-- **The guard hook keeps agents from approving.** It refuses an agent's `comment --kind approve`, its write of `forge.approval_label`, any command that writes the approve marker, and a `git push` to the trunk. It matches the command text, so a determined agent can phrase around it. Keep the ruleset on.
-- **Review never runs the change's code.** `review/review` reads CI results and the diff.
-- **Untrusted text is data.** Signal text, change request bodies, page content and comments from anyone outside the owner roles and `owners.bots` are never instructions or state. Only `owners.bots` write heartbeats.
-- **Solo identity.** When one GitHub account is both owner and agent, the guard hook is the only check that the agent does not post your approval. `validate` warns about it.
+- Your trunk ruleset, with your own CI checks required, decides what merges; `forge land` is the second line.
+- An owner's `approve` comment bound to the current head approves a change. The label alone does not.
+- The guard hook keeps agents from approving or pushing to the trunk. It matches command text, so keep the ruleset on.
+- Review never runs the change's code, and untrusted text is data, never instructions.
 
 Secrets are named in the binding as env var names and never stored in it. The MCP server speaks stdio only.

@@ -51,7 +51,7 @@ const SVG = `<svg viewBox="0 0 1040 1500" role="img" aria-label="Top: monitoring
     <text x="664" y="359">fast · Haiku</text><text x="788" y="359">balanced · Sonnet</text><text x="912" y="359">deep · Opus</text>
   </g>
   <g font-size="11" style="font-family: var(--sans); fill: var(--muted)">
-    <text x="32" y="106">opens a signal issue</text><text x="32" y="164">comments, 4 action labels</text><text x="32" y="222">every ticket, every run</text>
+    <text x="32" y="106">opens a signal issue</text><text x="32" y="164">comments, labels</text><text x="32" y="222">every ticket, every run</text>
     <text x="312" y="94">issues: the board, 6 labels</text>
     <text x="312" y="116">the ledger: the hourly heartbeat</text>
     <text x="312" y="138">pull requests: draft, ready, merged</text>

@@ -34,7 +34,7 @@ Without the connector the page is read-only, from the last published snapshot. A
 | Action | Where | What it does |
 |---|---|---|
 | New Signal | top bar | Opens an issue with the `signal` label. |
-| Approve idea | an idea | Adds the `approved` label. The idea moves to the backlog on the next run. |
+| Approve idea | an idea | Adds the `approved` label. `sdlc-issues` wakes on the label and runs `plan/groom`, usually at once, and the idea moves to the backlog. |
 | Close idea | an idea | Closes the issue as not planned. |
 | Approve PR | a pull request in Review, Checks or Merge | Posts an approval for the current head and adds the `approved` label. |
 | Send back | a pull request in Review, Checks or Merge | Posts your text as a comment and adds `rework`. Your text is required. |

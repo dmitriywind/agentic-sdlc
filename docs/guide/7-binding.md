@@ -67,7 +67,7 @@ A role is a name, a `{board, forge}` pair of names, or a list of them.
 | `models` | `{fast: haiku, balanced: sonnet, deep: opus}` | The model of each tier. All three are required. |
 | `executors.<skill>[/<step>]` and `executors.default` | absent | Override one step, one skill or all: `model` (`tier` or `id`, exactly one) and `max_turns`, `max_tokens`, `max_minutes`. The most specific key wins. A key that names no step or skill warns. |
 | `parallel_agents` | `3` | How many steps start at once. The rest wait for the next pass. |
-| `stall_minutes` | `60` | How long a check or a run may take before the queue escalates. Keep it above your longest step. |
+| `stall_minutes` | `60` | How long a check or a run may take before the queue escalates. An unfinished claim makes a second start skip until a done line or this limit (a cycle: `cycle.time_budget_minutes`). Keep it above your longest step. |
 
 ## Commands and paths
 
@@ -113,7 +113,7 @@ A role is a name, a `{board, forge}` pair of names, or a list of them.
 
 ## What `validate` reports
 
-`agentic-sdlc validate` prints each problem on stderr, then `validate: ok`, and exits 1 on any problem. `--json` prints `{ ok, problems, warnings, unresolved, missing }`. `doctor` runs it first.
+`agentic-sdlc validate` prints each `problem:` and `warn:` line on stderr, and `validate: ok` only when there is no problem. It exits 1 on any problem. `--json` prints `{ ok, problems, warnings, unresolved, missing }`. `doctor` runs it first.
 
 Problems:
 
@@ -136,5 +136,7 @@ Warnings:
 - A solo identity: an `owners.bots` login is also a product owner.
 - `heartbeat.ticket` is not an issue number, or `product.evidence` is set without `commands.evidence_check`.
 - A file named in `paths` is missing, or an `executors` key names no step.
+- `learning.budget_usd_per_week` is set (it is unused; `learning.enabled` turns learning on).
+- A skill warning, printed as `skill <message>`.
 
 A key from an earlier version warns `<key> was removed; delete it`. The removed keys are `board.env_labels`, `board.labels.bug`, `board.labels.feature`, `board.fields`, `board.options.field_ids`, `forge.review_check_name`, `forge.verify_check_name`, `forge.planned_checks`, `forge.provenance`, `forge.deploy_workflows`, `vcs.factory_change_pattern`, `paths.factory`, `forge.ci_workflow`, `paths.no_proof`, `commands.proofs_on_base`, `product.delivery`, `learning.judge_tier`, `learning.bench_size`, `learning.bench_min_cases`, `learning.bench_trials`, `learning.bench_budget`, `learning.auto_merge_classes`, `agent_command` and `traces`.

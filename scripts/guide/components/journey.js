@@ -34,7 +34,7 @@ const STAGES = [
     leaves: 'A merged change; the ticket is Done.', back: 'A new head voids the approval.' },
   { n: 7, name: 'Staging', status: 'Done', starts: 'The merge deploys the trunk; the hourly run reads it.', event: 'merged · Closes #n',
     steps: [S('product', 'product CD', null, 'Your deploy, end-to-end and smoke checks record a deployment.'),
-      S('agent', 'steward/staging', 'fast', 'Watches the environments before the last and marks the tickets shipped there.')],
+      S('agent', 'steward/staging', 'fast', 'Watches the first environment and marks the tickets shipped there.')],
     leaves: 'Tickets shipped on staging.', back: 'A red deployment files a Signal at stage 1.' },
   { n: 8, name: 'Release', status: 'Done', starts: 'You press the Release button on the board page.', event: 'release issue opened',
     steps: [S('owner', 'Release button', null, 'Blocked until the staging checks pass.'),
