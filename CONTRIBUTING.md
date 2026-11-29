@@ -101,8 +101,13 @@ own gates.
 
 The package ships from Git only, never npm. `dist/` is committed: run `npm run build` and commit
 `dist/` with every `src/` change. The build also regenerates `docs/guide.html` from `docs/guide/*.md` and
-`scripts/guide/`: commit both. CI fails when either is stale. A release bumps `package.json` and `.claude-plugin/plugin.json`, commits, then
-tags `v<version>` on `master`.
+`scripts/guide/`: commit both. CI fails when either is stale.
+
+A release has three steps:
+
+1. Bump `package.json` and `.claude-plugin/plugin.json` to the same version, run `npm run build`, and open a pull request from a `feature/` or `release/` branch.
+2. Merge it when the `test` check passes, and wait for CI on `master` to pass.
+3. Tag `v<version>` on `master`. A `v*` tag never moves or goes away, so a bad release is followed by a new version.
 
 ## Changes
 

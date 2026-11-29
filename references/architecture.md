@@ -3,7 +3,7 @@
 Status: normative. Every part of the package is built against this file; a change here changes the
 parts in the same change. It holds mechanism only: process rules live in `skills/` (the words, roles,
 trust and waits in `skills/sdlc/references/contract.md`), the step-by-step story in
-[`docs/ticket-flow.html`](../docs/ticket-flow.html), cloud platform facts in [`docs/platform.md`](../docs/platform.md).
+[the guide](../docs/guide.html), cloud platform facts in [`docs/platform.md`](../docs/platform.md).
 
 ## 1. What the package is
 

@@ -26,13 +26,13 @@ Nothing of agentic-sdlc is installed in the product: setup writes one file, `.ag
    each in `.agents/binding.yml` with the value the project states. A value no source states stays
    unresolved and goes on the person's list: never write a guess as a fact. Done when every remaining
    unresolved key has a reason.
-4. **Binding PR.** The binding reaches the trunk through a CR: `agentic-sdlc vcs start` a change line
-   (`feature/`), commit `.agents/binding.yml`, `agentic-sdlc vcs push`, then `agentic-sdlc forge open`
+4. **Board.** `agentic-sdlc board bootstrap` creates the six labels and, while `heartbeat.ticket` is
+   unresolved, the ledger issue; put the `heartbeat.id` it prints into `heartbeat.ticket`. A second run
+   creates nothing. Run it before the binding PR, so the merged binding carries the ticket. Done when it prints no new heartbeat.
+5. **Binding PR.** The binding reaches the trunk through a CR: `agentic-sdlc vcs start` a change line
+   (`feature/`), commit `.agents/binding.yml` (with `heartbeat.ticket`), `agentic-sdlc vcs push`, then `agentic-sdlc forge open`
    the CR ready (not a draft) with a body naming what it adds. Done when the CR is open. Tell the owner
    to merge it now.
-5. **Board.** `agentic-sdlc board bootstrap` creates the six labels and, while `heartbeat.ticket` is
-   unresolved, the ledger issue; put the `heartbeat.id` it prints into `heartbeat.ticket`. A second run
-   creates nothing. Done when it prints no new heartbeat.
 6. **Tasks.** Only once the binding is on the trunk: check with `agentic-sdlc forge view <n>` that the
    binding CR is merged. Not merged: create no task, stop here and end with the owner's to-do "merge the
    binding PR, then run setup again". Merged: four tasks, each created with `/schedule` (Claude Code 2.1.225 or later) in a cloud
@@ -58,7 +58,7 @@ Nothing of agentic-sdlc is installed in the product: setup writes one file, `.ag
    Never commit the two files. Without a publishing tool, skip the step and say so in the report.
    Done when `board.page` opens the page.
 8. **Check until clean.** Loop `agentic-sdlc validate --json`, then `agentic-sdlc doctor`: fix what a
-   binding value or a rerun of step 3 or 5 fixes; stop after three rounds without progress. Done when
+   binding value or a rerun of step 3 or 4 fixes; stop after three rounds without progress. Done when
    both exit 0, or each remaining line is on the person's list.
 9. **Report.** Call `agentic-sdlc status` and end with a short checklist of the owner's to-dos, each marked
    checked or not checked by its `verified` value (`null`: cannot be checked from here, say so):

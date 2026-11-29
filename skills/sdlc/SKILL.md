@@ -17,7 +17,7 @@ Fields, lanes, sub-issues: [board.md](references/board.md).
 | `plan` | `groom` (balanced), `shape` (deep) | a new Backlog ticket; an approved idea; hourly |
 | `build` | `feedback`, `build`, `verify` (balanced), `open-pr` (fast) | review findings, `rework`, red CI; the top Ready ticket |
 | `review` | `review` (balanced), `ready` (fast) | a draft CR; a pass verdict |
-| `steward` | `pr`, `staging`, `production` (fast) | red CI on a ready CR; hourly; a published Release |
+| `steward` | `pr`, `staging`, `production` (fast) | the hourly cycle (red CI on a ready CR; the first environment); a published Release |
 | `merge` | `land` (fast) | the fast lane after `review/ready`; the owner's `approved` |
 | `ship` | `cut` (fast) | a release issue |
 | `learn` | `propose` (deep) | `learning.due` |

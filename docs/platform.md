@@ -1,8 +1,7 @@
 # GitHub and Claude: the details
 
 What the [guide](guide/1-what-it-is.md) leaves out and the [contract](../references/architecture.md)
-does not state as a rule: one-time settings, limits, and the trade-offs behind them. The design of the
-flow is [the ticket flow](ticket-flow.html).
+does not state as a rule: one-time settings, limits, and the trade-offs behind them.
 
 The GitHub adapter is tested by executable features against a fake process runner.
 
@@ -30,13 +29,7 @@ nothing is invisible to the board and to the release rule.
 production deploy from the `release/*` branch or from the published Release; the Release event also wakes
 `sdlc-releases`.
 
-**The approval.** GitHub refuses a review of a pull request by its own author, so the owner approves on the
-board page: its Approve button adds the `approved` label and posts the owner's `approve` comment
-(`<!-- approve <headSha> -->`). Only that comment counts, and only for the current head, so a push makes it
-stale; the label alone blocks the merge. No agent can post it (the CLI refuses, and the guard hook refuses for
-Bash, `gh`, `curl` and the MCP comment tools); an agent that reached GitHub another way still could, so it is a
-deliberate act of the owner, not a second person. Solo: `owners.bots` may name the owner's own account
-(`validate` warns), and the guard hook is then the only check.
+**The approval.** The owner approves on the board page, because the forge refuses a review by the pull request's own author. The rules are in [trust and merge safety](guide/6-merge-safety.md#the-approve-comment). Solo: `owners.bots` may name the owner's own account (`validate` warns), and the guard hook is then the only check.
 
 ## Claude Code
 
