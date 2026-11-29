@@ -2,14 +2,13 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-/* Layout: one board, read left to right as the path of a ticket: New, Backlog, Ready, In progress, In review, Done,
-   then one column for each environment. Above it: the counts and the milestones, which both filter the board.
-   Only the page scrolls. A column shows its first tickets and grows on request. */
+/* Layout: one board, read left to right as the nine stages of a ticket: Intake, Plan, Build, Review, Checks, Merge, Staging, Release,
+   Production. Above it: the counts, the health of the runs and the Release button. Below it: every recent run.
+   Only the page scrolls. A column shows its first cards and grows on request. */
 :root{--bg:#fbfbfa;--lane:#f1f1ef;--card:#ffffff;--fg:#17181a;--muted:#6b6f76;--line:#e2e2df;--accent:#3d5afe;--accent-fg:#ffffff;--hold:#b25e09;--hold-bg:#fff1dc;--hot:#c62828;--ok:#1b7f5c;--ok-bg:#e3f4ec;
-  --s1:#c9ccd3;--s2:#8c9eff;--s3:#f0b35b;--s4:#69d6ae;--s5:#1b7f5c;
   --sans:Inter,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1012;--lane:#16171a;--card:#1d1e22;--fg:#e9eaec;--muted:#8d9199;--line:#2a2c31;--accent:#8c9eff;--accent-fg:#0f1012;--hold:#ffb866;--hold-bg:#3a2a12;--hot:#ff8a80;--ok:#69d6ae;--ok-bg:#14271f;--s1:#3a3d44;--s5:#2fa67c;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0f1012;--lane:#16171a;--card:#1d1e22;--fg:#e9eaec;--muted:#8d9199;--line:#2a2c31;--accent:#8c9eff;--accent-fg:#0f1012;--hold:#ffb866;--hold-bg:#3a2a12;--hot:#ff8a80;--ok:#69d6ae;--ok-bg:#14271f;--s1:#3a3d44;--s5:#2fa67c;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1012;--lane:#16171a;--card:#1d1e22;--fg:#e9eaec;--muted:#8d9199;--line:#2a2c31;--accent:#8c9eff;--accent-fg:#0f1012;--hold:#ffb866;--hold-bg:#3a2a12;--hot:#ff8a80;--ok:#69d6ae;--ok-bg:#14271f;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1012;--lane:#16171a;--card:#1d1e22;--fg:#e9eaec;--muted:#8d9199;--line:#2a2c31;--accent:#8c9eff;--accent-fg:#0f1012;--hold:#ffb866;--hold-bg:#3a2a12;--hot:#ff8a80;--ok:#69d6ae;--ok-bg:#14271f;color-scheme:dark}
 html{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 body{background:var(--bg);color:var(--fg);font:13px/1.4 var(--sans)}
 button,select,input,textarea{font:inherit;color:inherit}
@@ -33,317 +32,287 @@ main{padding-block:14px 48px;display:flex;flex-direction:column;gap:18px}
 .tile b{font:600 20px/1.15 var(--sans);font-variant-numeric:tabular-nums}
 .tile span{font-size:12px;color:var(--muted)}
 .tile.attn b{color:var(--hold)}
-.tile[aria-pressed="true"],.ms[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.tile[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .bad{color:var(--hot)}.good{color:var(--ok)}
-/* milestones */
-.mss{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}
-.ms{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;text-align:left;display:flex;flex-direction:column;gap:6px;min-width:0}
-.ms .top{display:flex;justify-content:space-between;gap:8px;align-items:center}
-.ms .top b{font-weight:600}
-.ms small{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
-.seg{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--line)}
-.seg i{display:block;height:100%}
-.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11px;color:var(--muted)}
-.legend span::before{content:"";display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:4px;background:var(--c)}
-.filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
-.fchip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--fg)}
-.fchip[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:transparent}
-.ms{cursor:pointer}
-.ms .mv{background:none;border:1px solid var(--line);border-radius:5px;padding:0 6px;color:var(--muted);line-height:18px}
-.ms .mv:disabled{opacity:.3}
-.ms .tools{display:flex;gap:4px;align-items:center}
-#msd>summary{display:none}
-.tabs{display:none}
+h2{font:600 13px/1.3 var(--sans);margin:0 0 6px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:8px}
+.small{font-size:12px;color:var(--muted);margin:0;overflow-wrap:anywhere}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:12px}
+.list li{overflow-wrap:anywhere}
 /* board */
 .board{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:start}
 .col{background:var(--lane);border-radius:8px;display:flex;flex-direction:column;min-width:0;padding-bottom:6px}
 .col.env{background:var(--ok-bg)}
-.col.you{background:var(--hold-bg)}
-.col.over{outline:2px dashed var(--accent)}
 .col header{padding:9px 10px 7px}
 .col header div{display:flex;justify-content:space-between;font-weight:600;font-size:12px}
 .col header small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
 .col ul{list-style:none;margin:0;padding:0 6px;display:flex;flex-direction:column;gap:5px}
-.card{width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:7px 9px;display:block;text-decoration:none;color:var(--fg)}
+.card{width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:7px 9px;display:block;color:var(--fg)}
 .card:hover{border-color:var(--muted)}
-.card[draggable="true"]{cursor:grab}
+.card.you{border-color:var(--hold);background:var(--hold-bg)}
 .busy{opacity:.5}
 .card .t{display:block;overflow-wrap:anywhere}
 .id{font-family:var(--mono);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .chips{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:5px;font-size:11px;color:var(--muted)}
 .chip{border:1px solid var(--line);border-radius:4px;padding:0 5px;white-space:nowrap}
-.chip.hold{background:var(--hold-bg);color:var(--hold);border-color:transparent}
+.chip.hold{background:var(--hold-bg);color:var(--hold);border-color:transparent;font-weight:600}
 .chip.hot{color:var(--hot);border-color:currentColor}
 .more{margin:6px 6px 0;background:none;border:1px dashed var(--line);border-radius:6px;padding:5px;color:var(--muted);font-size:12px}
 .empty{color:var(--muted);font-size:12px;padding:2px 10px 4px;margin:0}
+.tabs{display:none}
+/* runs */
+.runs{width:100%;border-collapse:collapse;font-size:12px}
+.runs th,.runs td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+.runs th{color:var(--muted);font-weight:500}
+.runs .tw{overflow-x:auto}
 /* sheet */
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;justify-content:flex-end;z-index:20}
-.sheet{width:min(520px,100%);height:100%;background:var(--bg);border-left:1px solid var(--line);display:flex;flex-direction:column;gap:12px;overflow-y:auto;scrollbar-width:thin;padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) 16px}
+.sheet{width:min(520px,100%);height:100%;background:var(--bg);border-left:1px solid var(--line);display:flex;flex-direction:column;gap:12px;overflow-y:auto;scrollbar-width:thin;padding:calc(14px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(14px + env(safe-area-inset-bottom,0px)) 16px}
 .sheet h2{font:600 16px/1.3 var(--sans);margin:0;overflow-wrap:anywhere}
 .line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.field{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted);flex:1 1 110px}
-.field select{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;font-size:13px;color:var(--fg)}
-.comments{display:flex;flex-direction:column;gap:8px}
-.c{background:var(--card);border:1px solid var(--line);border-radius:7px;padding:8px 10px}
-.c .who{font-size:11px;color:var(--muted);margin-bottom:3px}
-.c .body{white-space:pre-wrap;overflow-wrap:anywhere}
-textarea{width:100%;min-height:84px;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:8px 10px;resize:vertical}
+textarea,.sheet input[type=text]{width:100%;background:var(--card);border:1px solid var(--line);border-radius:7px;padding:8px 10px}
+textarea{min-height:84px;resize:vertical}
 .msg{font-size:12px;color:var(--muted);margin:0}
 .msg.err{color:var(--hot)}.msg.ok{color:var(--ok)}
-.field input{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px;font-size:13px;color:var(--fg);min-width:0}
-.msform{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
-.msform input{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 8px;color:var(--fg);min-width:0}
-.msform input[type=text]{flex:1 1 160px}
-.ms.wait{cursor:default;border-style:dashed}
-.ms .mv.ask{color:var(--hot);border-color:currentColor}
-.qlist{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12px}
-.qlist li{display:flex;gap:8px;align-items:center;justify-content:space-between;overflow-wrap:anywhere}
-.qlist .mv{background:none;border:1px solid var(--line);border-radius:5px;padding:0 6px;color:var(--muted);line-height:18px;white-space:nowrap}
 a{color:var(--accent)}
 @media (max-width:759px){
   .bar .when{display:none}
   .bar h1{flex-basis:100%}
-  .glance{grid-template-columns:repeat(3,1fr)}
-  .tile.dup{display:none}
+  .glance{grid-template-columns:repeat(2,1fr)}
   .tile{padding:7px 8px}.tile b{font-size:17px}.tile span{font-size:11px}
-  #msd>summary{display:block;cursor:pointer;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-weight:600;list-style:none}
-  #msd[open]>summary{margin-bottom:8px}
-  .mss{grid-template-columns:1fr}
   .tabs{display:flex;flex-wrap:wrap;gap:6px}
   .tabs button{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:12px}
   .tabs button[aria-selected="true"]{background:var(--fg);color:var(--bg);border-color:transparent;font-weight:600}
   .board{grid-template-columns:1fr}
   .col{display:none}.col.on{display:flex}
   .card{padding:10px 11px}.card .t{font-size:14px}
-  .btn,.fchip{padding-block:7px}
+  .btn{padding-block:8px}
 }
 </style>
 <div class="bar gut">
   <h1 id="title">Board</h1>
-  <input id="q" type="search" placeholder="Filter by text or #number" aria-label="Filter tickets">
+  <input id="q" type="search" placeholder="Filter by text or #number" aria-label="Filter cards">
   <span class="when" id="when"></span>
+  <button class="btn" id="newsig" hidden>New Signal</button>
   <button class="btn" id="theme" aria-label="Switch between light and dark"></button>
 </div>
 <div class="note gut" id="note" hidden></div>
 <main class="gut">
   <section class="glance" id="glance" aria-label="Counts"></section>
-  <section class="filters" id="filters" aria-label="Filters"></section>
-  <details id="msd"><summary id="mssum">Milestones</summary><section class="mss" id="mss" aria-label="Milestones"></section>
-    <form class="msform" id="msform" hidden><input id="msname" type="text" maxlength="200" placeholder="New milestone" aria-label="New milestone title"><input id="msdue" type="date" aria-label="Due date, optional"><button class="btn" type="submit">Add milestone</button><span class="msg err" id="mserr"></span></form>
-    <div id="msq"></div></details>
-  <nav class="tabs" id="tabs" role="tablist" aria-label="Columns"></nav>
+  <section class="two" aria-label="Health and release">
+    <div class="panel" id="health"></div>
+    <div class="panel" id="rel"></div>
+  </section>
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Stages"></nav>
   <section class="board" id="board" aria-label="Board"></section>
+  <section class="panel" aria-label="Runs"><h2>Runs</h2><div class="tw" id="runs"></div></section>
 </main>
 <div class="scrim" id="scrim" hidden><aside class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="st"></aside></div>
 <script>
 // Project values: agentic-sdlc board page writes them from .agents/binding.yml.
 const CFG=/*CFG*/{}/*END*/;
+const NAMES={intake:"Intake",plan:"Plan",build:"Build",review:"Review",checks:"Checks",merge:"Merge",staging:"Staging",release:"Release",production:"Production"};
+const SUB={intake:"Signals, ideas",plan:"Backlog",build:"Ready, in progress",review:"Draft pull request",checks:"CI on a ready PR",merge:"Waits for green and approval",staging:"Merged, on staging",release:"In a release",production:"On production"};
 const PR=Object.fromEntries(CFG.priorities.map((p,i)=>[p,i]));
-const S={items:[],done:[],live:false,filter:"",ms:"",held:false,more:{},prio:new Set(),bug:false,tab:"",order:[],db:null,open:null,mcp:null,stamp:null,msMap:{},pending:[],delAsk:"",cancelAsk:null,closedAt:{},snapDone:[],meta:{milestones:[],envs:[],at:null}};
+const FAILED=["failed","timeout","capped","escalated"];
+const S={items:[],runs:[],rel:{blockers:[],tickets:[]},filter:"",held:false,more:{},tab:"",open:null,mcp:null,live:false,at:null,relBusy:false};
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
-const issueUrl=n=>"https://github.com/"+CFG.owner+"/"+CFG.repo+"/issues/"+n;
-const day=iso=>new Date(iso.length===10?iso+"T12:00":iso).toLocaleDateString(undefined,{month:"short",day:"numeric"});
-const snapAt=()=>S.meta.at?new Date(S.meta.at).toLocaleString():"the snapshot";
-
+const url=(kind,n)=>"https://github.com/"+CFG.owner+"/"+CFG.repo+"/"+kind+"/"+n;
+const when=iso=>iso?new Date(iso).toLocaleString(undefined,{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"";
 const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches};
 function themeLabel(){$("theme").textContent=dark()?"☀ Light":"☾ Dark"}
 $("theme").onclick=()=>{document.documentElement.dataset.theme=dark()?"light":"dark";themeLabel()};
 new MutationObserver(themeLabel).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change",themeLabel);themeLabel();
-
 function note(text,warn){const n=$("note");n.hidden=!warn;n.textContent=warn?text:"";if(!warn)$("when").textContent=text}
+function explain(e){
+  const c=e&&e.code,s=CFG.server;
+  if(c==="server_not_connected"||c==="selection_required")return "No "+s+" connector. Add it in claude.ai, Settings, Connectors, then open the board again.";
+  if(c==="needs_reauth")return "The "+s+" connector must sign in again. Reconnect it in claude.ai, Settings, Connectors.";
+  if(c==="not_in_manifest"||c==="consent_required"||c==="not_granted")return "This page is not allowed to use "+s+". Allow it in the page's Permissions menu.";
+  if(c==="approval_required")return "This action needs your approval. Open the board in claude.ai and try again.";
+  if(c==="blocked_by_policy")return "Your organization blocks this "+s+" action.";
+  if(c==="tool_error")return "GitHub refused the action: "+String(e.message||"").slice(0,200);
+  if(c==="server_unavailable"||c==="upstream_error")return "GitHub did not answer. The action may or may not have happened. Refresh, then try again.";
+  return "The action failed ("+(c||"unknown")+").";
+}
 
-// Where a done ticket is. Its shipped label says it when the factory set one; else the dates say it:
-// done before the build that staging runs means on staging. ponytail: a date rule, not a commit check.
-function env(name){return S.meta.envs.find(e=>e.name===name)||{name}}
-function place(i){
-  const sh=i.sh||"";
-  if(sh in CFG.ship)return CFG.ship[sh];
-  const good=env(CFG.envs[0]).good;
-  return good&&i.at&&i.at<=good.at?0:-1;
+// Connector calls. A label change on GitHub replaces the whole label set: read it, change one, write all. A PR is an issue to GitHub,
+// so the same two calls label a pull request.
+const call=(tool,args)=>S.mcp.callTool(CFG.server,tool,{owner:CFG.owner,repo:CFG.repo,...args},{cache:false});
+async function labelsOf(n){const r=await call("issue_read",{method:"get_labels",issue_number:n});return((r.payload||{}).labels||[]).map(l=>typeof l==="string"?l:l.name).filter(Boolean)}
+async function addLabel(n,l){const cur=await labelsOf(n);if(!cur.includes(l))await call("issue_write",{method:"update",issue_number:n,labels:cur.concat(l)})}
+const comment=(n,body)=>call("add_issue_comment",{issue_number:n,body});
+const closeIdea=n=>call("issue_write",{method:"update",issue_number:n,state:"closed",state_reason:"not_planned"});
+const newIssue=(title,body,labels)=>call("issue_write",{method:"create",title,body,labels});
+
+// A card's action: run it, show the result, mark the card busy meanwhile.
+async function act(n,done,fn){
+  document.querySelectorAll('[data-n="'+n+'"]').forEach(e=>e.classList.add("busy"));
+  try{await fn();note(done)}catch(e){note("#"+n+": "+explain(e),true)}
+  document.querySelectorAll('[data-n="'+n+'"]').forEach(e=>e.classList.remove("busy"));
 }
-function match(i){const q=S.filter.trim().toLowerCase();
-  return (!q||i.t.toLowerCase().includes(q)||("#"+i.n).includes(q))&&(!S.ms||(i.m||"None")===S.ms)&&(!S.held||i.h)&&(!S.prio.size||S.prio.has(i.p))&&(!S.bug||i.k==="bug")}
+
+const match=i=>{const q=S.filter.trim().toLowerCase();return(!q||i.t.toLowerCase().includes(q)||("#"+i.n).includes(q))&&(!S.held||i.h)};
 const byPrio=(a,b)=>(PR[a.p]??9)-(PR[b.p]??9)||b.n-a.n;
-function card(i,tag){
-  const li=el("li"),b=i.done?el("a","card"):el("button","card");
-  if(i.done){b.href=issueUrl(i.n);b.target="_blank";b.rel="noopener"}
-  else{b.type="button";b.dataset.n=i.n;b.onclick=()=>openTicket(i.n);
-}
+function card(i){
+  const li=el("li"),b=el("button","card"+(i.h?" you":""));b.type="button";b.dataset.n=i.n;b.onclick=()=>openCard(i.n);
   b.append(el("span","t",i.t));
   const c=el("span","chips");c.append(el("span","id","#"+i.n));
   if(i.h)c.append(el("span","chip hold","needs you"));
-  const p=i.p;if(p&&CFG.priorities.indexOf(p)<2&&CFG.priorities.length>2)c.append(el("span","chip hot",p));
-  if(tag)c.append(el("span","chip",tag));
-  if(i.m&&!S.ms)c.append(el("span","chip",i.m));
-  if(!i.done&&waitingClear(i.n)){const w=el("span","chip hold","waiting");w.title="The milestone is removed at the next board update";c.append(w)}
+  if(i.step)c.append(el("span","chip",i.step+(i.w?" · "+i.w:"")));
+  if(i.p&&CFG.priorities.indexOf(i.p)<2&&CFG.priorities.length>2)c.append(el("span","chip hot",i.p));
   b.append(c);li.append(b);return li;
 }
-function envLine(e){
-  const s=el("small");
-  if(!e.last){s.textContent="No deploy yet";return s}
-  if(e.last.ok)s.append(el("span","good","Deployed "+day(e.last.at)));
-  else{s.append(el("span","bad","Deploy failed "+day(e.last.at)));if(e.good)s.append(document.createTextNode(", runs build of "+day(e.good.at)))}
-  return s;
-}
-function column(key,title,sub,items,status,cls,tagOf){
-  const c=el("div","col"+(cls?" "+cls:"")+(S.tab===key?" on":"")),h=el("header"),top=el("div");c.dataset.count=items.length;c.dataset.key=key;c.dataset.title=title;
-  top.append(el("span",null,title),el("span","id",String(items.length)));h.append(top);if(sub)h.append(sub);c.append(h);
-  const lim=S.more[key]||8,ul=el("ul");items.slice(0,lim).forEach(i=>ul.append(card(i,tagOf&&tagOf(i))));c.append(ul);
+function column(key,items){
+  const c=el("div","col"+(["staging","release","production"].includes(key)?" env":"")+(S.tab===key?" on":"")),h=el("header"),top=el("div");
+  c.dataset.count=items.length;c.dataset.key=key;c.dataset.title=NAMES[key];
+  top.append(el("span",null,NAMES[key]),el("span","id",String(items.length)));h.append(top,el("small",null,SUB[key]));c.append(h);
+  const lim=S.more[key]||8,ul=el("ul");items.slice(0,lim).forEach(i=>ul.append(card(i)));c.append(ul);
   if(!items.length)c.append(el("p","empty","None"));
   if(items.length>lim){const b=el("button","more","Show "+Math.min(25,items.length-lim)+" more of "+(items.length-lim));b.type="button";b.onclick=()=>{S.more[key]=lim+25;render()};c.append(b)}
   return c;
 }
-// The outbox: what the connector cannot do (clear a ticket's milestone, create or delete a milestone) waits there for the next board update.
-const waiting=(kind,f)=>S.pending.some(p=>p.kind===kind&&p.state==="waiting"&&f(p));
-const waitingClear=n=>waiting("milestone-clear",p=>p.n===n);
-const describe=p=>p.kind==="milestone-clear"?"#"+p.n+": remove from its milestone":p.kind==="milestone-create"?"Create milestone "+p.title+(p.due?" (due "+p.due+")":""):p.kind==="milestone-delete"?"Delete milestone "+p.title:"Unknown change";
-const reopen=()=>{if(typeof S.open==="number")openTicket(S.open,true)};
-async function queue(d){
-  const doc={...d,state:"waiting",at:Date.now()};
-  try{const r=await S.db.collection("outbox").add(doc),id=(r&&r.id)||"l"+doc.at;
-    if(!S.pending.some(p=>p.id===id))S.pending.push({...doc,id});note("Saved. It happens at the next board update.")}
-  catch(e){note("The change was not saved: "+String((e&&e.message)||e).slice(0,160),true)}
-  render();reopen();
+
+// Health: the last run of each task, the failed runs, every needs-you.
+function health(){
+  const box=$("health");box.replaceChildren(el("h2",null,"Health"));
+  const lastBy=new Map();for(const r of S.runs)if(!lastBy.has(r.task||r.step))lastBy.set(r.task||r.step,r);
+  if(!S.runs.length)box.append(el("p","small","No runs in the ledger yet."));
+  else{const ul=el("ul","list");for(const [k,r] of lastBy){const li=el("li");li.append(el("b",null,k+": "),el("span",FAILED.includes(r.out)?"bad":"good",r.out),document.createTextNode(" "+when(r.at)));ul.append(li)}box.append(el("p","small","Last run of each task"),ul)}
+  const bad=S.runs.filter(r=>FAILED.includes(r.out)).slice(0,5);
+  if(bad.length){const ul=el("ul","list");for(const r of bad)ul.append(el("li","bad",when(r.at)+" "+r.step+" "+r.out+(r.t?" #"+r.t:"")+(r.err?": "+r.err:"")));box.append(el("p","small","Failed runs"),ul)}
+  const mine=S.items.filter(i=>i.h);
+  box.append(el("p","small",mine.length?"Waiting for you":"Nothing waits for you."));
+  if(mine.length){const ul=el("ul","list");for(const i of mine){const li=el("li"),a=el("button","btn","#"+i.n+" "+i.t);a.type="button";a.onclick=()=>openCard(i.n);li.append(a);ul.append(li)}box.append(ul)}
 }
-async function unqueue(p){
-  try{await S.db.collection("outbox").doc(p.id).delete()}catch(e){note("The change was not removed: "+String((e&&e.message)||e).slice(0,160),true);return}
-  S.pending=S.pending.filter(x=>x.id!==p.id);
-  if(p.kind==="milestone-clear"){const it=S.items.find(i=>i.n===p.n);if(it)it.m=S.msMap[p.n]||""}
-  render();reopen();
+
+// Release: enabled when nothing blocks the newest candidate commit; with the connector the open P0 and deploy Signals are read again on the press.
+function releasePanel(){
+  const box=$("rel"),r=S.rel;box.replaceChildren(el("h2",null,"Release"));
+  const go=el("button","btn primary","Release "+(r.version||""));go.type="button";
+  const blockers=r.blockers||[];
+  go.disabled=!!blockers.length||!S.live||S.relBusy;
+  box.append(el("p","small",r.sha?"Candidate commit "+r.sha.slice(0,7)+" with "+(r.tickets||[]).length+" ticket"+((r.tickets||[]).length===1?"":"s")+(r.version?", version "+r.version:""):"No candidate commit."));
+  if(blockers.length){const ul=el("ul","list");for(const b of blockers)ul.append(el("li","bad",b));box.append(el("p","small","Blocked by"),ul)}
+  if((r.tickets||[]).length){const ul=el("ul","list");for(const t of r.tickets)ul.append(el("li",null,"#"+t.n+" "+t.t));box.append(ul)}
+  box.append(go);
+  if(!S.live)box.append(el("p","small","Pressing it needs the "+CFG.server+" connector."));
+  go.onclick=async()=>{
+    S.relBusy=true;releasePanel();
+    try{
+      const bl=(r.blockers||[]).filter(b=>!/^open /.test(b)).concat(await liveBlockers());
+      if(bl.length){S.rel={...r,blockers:bl};note("Not released: "+bl.join("; "),true);return}
+      const body="<!-- agentic-sdlc:release "+JSON.stringify({sha:r.sha,version:r.version})+" -->\n\nRelease "+r.version+" at "+r.sha+"\n\n"+r.tickets.map(t=>"- #"+t.n+" "+t.t).join("\n");
+      await newIssue("Release "+r.version,body,[CFG.labels.release]);
+      note("Release "+r.version+" requested. It is cut on the next run.");
+    }catch(e){note("Release: "+explain(e),true)}
+    finally{S.relBusy=false;render()}
+  };
 }
-function delTools(t){
-  if(!S.db)return [];
-  if(waiting("milestone-delete",p=>p.title===t))return [el("small",null,"waiting: delete")];
-  const ask=S.delAsk===t,b=el("button","mv"+(ask?" ask":""),ask?"Delete?":"✕");b.type="button";b.setAttribute("aria-label",(ask?"Really delete ":"Delete ")+t);
-  b.onclick=e=>{e.stopPropagation();if(!ask){S.delAsk=t;render();return}S.delAsk="";queue({kind:"milestone-delete",title:t})};
-  if(!ask)return [b];
-  const k=el("button","mv","Keep");k.type="button";k.onclick=e=>{e.stopPropagation();S.delAsk="";render()};return [b,k];
+// Open P0 and deploy Signals, read from GitHub now: the state line in each issue body holds priority and source.
+async function liveBlockers(){
+  const out=[];
+  const r=await S.mcp.callTool(CFG.server,"list_issues",{owner:CFG.owner,repo:CFG.repo,state:"OPEN",perPage:100,fields:["number","title","body"]},{cache:{refresh:true}});
+  for(const i of (r.payload||{}).issues||[]){
+    const m=/<!-- agentic-sdlc:state (\{.*?\}) -->/.exec(i.body||"");let s={};try{s=m?JSON.parse(m[1]):{}}catch{}
+    if(s.priority===CFG.p0)out.push("open "+CFG.p0+" #"+i.number);
+    if(s.source==="deploy")out.push("open deploy Signal #"+i.number);
+  }
+  return out;
 }
+
+function runsTable(rows){
+  if(!rows.length)return el("p","small","No runs.");
+  const t=el("table","runs"),h=el("tr");for(const c of ["Time","Task","Step","Model","Result","Subject"])h.append(el("th",null,c));t.append(h);
+  for(const r of rows){const tr=el("tr");
+    for(const v of [when(r.at),r.task,r.step,r.model])tr.append(el("td",null,v||""));
+    tr.append(el("td",FAILED.includes(r.out)?"bad":null,r.out+(r.err?": "+r.err:"")),el("td",null,r.t?"#"+r.t:r.cr?"PR #"+r.cr:""));t.append(tr)}
+  return t;
+}
+
 function render(){
-  $("msform").hidden=!S.db;
-  for(const p of S.pending)if(p.kind==="milestone-clear"&&p.state==="waiting"){const i=S.items.find(x=>x.n===p.n);if(i&&i.m)i.m=""} // shown as already cleared
-  const items=S.items.filter(match).sort(byPrio),done=S.done.filter(match);
-  const st=s=>items.filter(i=>i.s===s);
-  const fresh=st("Signals").concat(st("Ideas"));
-  const merged=done.filter(i=>place(i)<0),last=CFG.envs.length-1,low=e=>e.toLowerCase();
-
-
-  // counts: over the whole board, not the filtered one, so the numbers stay put
-  const all=S.items,cnt=s=>all.filter(i=>i.s===s).length,heldN=all.filter(i=>i.h).length;
+  const all=S.items,items=all.filter(match).sort(byPrio);
+  const cnt=k=>all.filter(i=>i.st===k).length,heldN=all.filter(i=>i.h).length;
   const g=$("glance");g.replaceChildren();
-  const tile=(num,label,extra,cls)=>{const a=el("div","tile"+(cls?" "+cls:""));a.append(el("b",null,String(num)),el("span",null,label));if(extra)a.append(extra);g.append(a);return a};
+  const tile=(num,label,cls)=>{const a=el("div","tile"+(cls?" "+cls:""));a.append(el("b",null,String(num)),el("span",null,label));g.append(a);return a};
   const hb=el("button","tile"+(heldN?" attn":""));hb.type="button";hb.setAttribute("aria-pressed",String(!!S.held));
   hb.append(el("b",null,String(heldN)),el("span",null,S.held?"wait for you · showing only these":"wait for you · show only these"));hb.onclick=()=>{S.held=!S.held;render()};g.append(hb);
-  tile(cnt("Ideas"),"ideas to shape with you",null,"dup");
-  tile(cnt("Signals"),"signals for the factory",null,"dup");
-  tile(cnt("In progress")+cnt("In review"),"in work or in review",null,"dup");
-  tile(S.done.filter(i=>place(i)<0).length,"done, not deployed",null,"dup");
-  CFG.envs.forEach((e,k)=>{const x=el("span");x.append(envLine(env(e)));tile(S.done.filter(i=>place(i)===k).length,"on "+low(e)+(k<last?", last 14 days":""),x)});
-
-  // milestones: what is planned, in work, done, and where the done work runs
-  const box=$("mss");box.replaceChildren();
-  const rank=t=>{const k=S.order.indexOf(t);return k<0?999:k};
-  const names=S.meta.milestones.slice().sort((x,y)=>rank(x.t)-rank(y.t)); // without an order from the person: the order of the data file
-  const move=(t,d)=>{const o=names.map(m=>m.t),k=o.indexOf(t),j=k+d;if(j<0||j>=o.length)return;[o[k],o[j]]=[o[j],o[k]];S.order=o;render();
-    if(S.db)S.db.doc("prefs/board").set({order:o}).catch(()=>{})};
-  $("mssum").textContent="Milestones"+(S.ms?": "+S.ms:"");
-  for(const m of names){
-    const mine=all.filter(i=>i.m===m.t),work=mine.filter(i=>["In progress","In review"].includes(i.s)).length,planned=mine.length-work;
-    // a closed ticket older than the "done lately" list counts as on the first environment
-    const mDone=S.done.filter(i=>i.m===m.t),notDep=mDone.filter(i=>place(i)<0).length;
-    const on=CFG.envs.map((e,k)=>k?mDone.filter(i=>place(i)===k).length:0);on[0]=Math.max(0,(m.closed||0)-notDep-on.reduce((a,b)=>a+b,0));
-    const total=planned+work+(m.closed||0)||1;
-    const btn=el("div","ms");btn.setAttribute("role","button");btn.tabIndex=0;btn.setAttribute("aria-pressed",String(S.ms===m.t));
-    const top=el("span","top"),tools=el("span","tools"),k=names.indexOf(m);
-    tools.append(el("small",null,(m.due?"due "+day(m.due)+" · ":"")+Math.round(100*(m.closed||0)/total)+"% done"));
-    for(const [d,label,sym] of [[-1,"Move "+m.t+" earlier","‹"],[1,"Move "+m.t+" later","›"]]){const b=el("button","mv",sym);b.type="button";b.setAttribute("aria-label",label);
-      b.disabled=k+d<0||k+d>=names.length;b.onclick=e=>{e.stopPropagation();move(m.t,d)};tools.append(b)}
-    tools.append(...delTools(m.t));top.append(el("b",null,m.t),tools);
-    const seg=el("span","seg"),leg=el("span","legend");
-    for(const [n,label,color] of [...CFG.envs.map((e,k)=>[on[k],"on "+low(e),k===last?"--s5":"--s4"]).reverse(),[notDep,"done, not deployed","--s3"],[work,"in work","--s2"],[planned,"planned","--s1"]]){
-      const part=el("i");part.style.width=(100*n/total)+"%";part.style.background="var("+color+")";seg.append(part);
-      const l=el("span",null,n+" "+label);l.style.setProperty("--c","var("+color+")");leg.append(l)}
-    const pick=()=>{S.ms=S.ms===m.t?"":m.t;render()};btn.append(top,seg,leg);btn.onclick=pick;btn.onkeydown=e=>{if(e.target===btn&&(e.key==="Enter"||e.key===" ")){e.preventDefault();pick()}};box.append(btn);
-  }
-
-  for(const p of S.pending)if(p.kind==="milestone-create"&&p.state==="waiting"&&!names.some(m=>m.t===p.title)){
-    const b=el("div","ms wait"),top=el("span","top");top.append(el("b",null,p.title),el("small",null,(p.due?"due "+day(p.due)+" · ":"")+"waiting"));b.append(top);box.append(b)}
-  const q=$("msq"),ps=S.db?S.pending.filter(p=>p.state==="waiting"||p.state==="failed"):[];q.replaceChildren();
-  if(ps.length){
-    const w=ps.filter(p=>p.state==="waiting").length;
-    if(w)q.append(el("p","msg",(w===1?"1 change waits":w+" changes wait")+" for the next board update."));
-    const ul=el("ul","qlist");
-    for(const p of ps){const li=el("li"),b=el("button",null,"Remove");b.className="mv";b.type="button";b.onclick=()=>unqueue(p);
-      li.append(el("span",p.state==="failed"?"bad":null,describe(p)+(p.state==="failed"?": failed. "+String(p.note||"").slice(0,200):"")),b);ul.append(li)}
-    q.append(ul);
-  }
-
-  const fl=$("filters");fl.replaceChildren(el("span",null,"Priority"));
-  const chip=(label,on,toggle)=>{const b=el("button","fchip",label);b.type="button";b.setAttribute("aria-pressed",String(on));b.onclick=()=>{toggle();render()};fl.append(b)};
-  for(const p of CFG.priorities)chip(p,S.prio.has(p),()=>S.prio.has(p)?S.prio.delete(p):S.prio.add(p));
-  chip("Bugs only",S.bug,()=>{S.bug=!S.bug});
-  if(S.prio.size||S.bug||S.ms||S.held||S.filter){const c=el("button","fchip","Clear filters");c.type="button";c.onclick=()=>{S.prio.clear();S.bug=false;S.ms="";S.held=false;S.filter="";$("q").value="";render()};fl.append(c)}
-
-  // the board
+  tile(cnt("intake"),"in intake");tile(cnt("build")+cnt("review"),"in build or review");tile(cnt("checks")+cnt("merge"),"in checks or merge");tile(cnt("staging"),"on staging");
+  health();releasePanel();
   const board=$("board");board.replaceChildren();
-  const has=x=>CFG.statuses.includes(x);
-  const specs=[["ideas","Ideas","You and Claude shape these","you"],["signals","Signals","The factory picks these up"],["backlog","Backlog","Accepted, not specified"],
-    ["ready","Ready","Specified, not started"],["progress","In progress","The factory builds it"],["review","In review","A pull request is open"]];
-  for(const [key,name,sub,cls] of specs)if(has(name))board.append(column(key,name,el("small",null,sub),st(name),name,cls));
-  board.append(column("done","Done",el("small",null,"Merged, not deployed"),merged));
-  CFG.envs.forEach((e,k)=>board.append(column("env"+k,"On "+low(e),envLine(env(e)),done.filter(i=>place(i)===k),null,"env")));
-  // the phone shows one column; the switcher is the row of columns with their counts
+  for(const k of CFG.stages)board.append(column(k,items.filter(i=>i.st===k)));
   const cols=[...board.children];
-  if(!S.tab){S.tab=(cols.find(c=>["review","progress","ready"].includes(c.dataset.key)&&c.dataset.count!=="0")||cols[Math.min(2,cols.length-1)]).dataset.key;cols.forEach(c=>c.classList.toggle("on",c.dataset.key===S.tab))}
+  if(!S.tab){S.tab=(cols.find(c=>c.dataset.count!=="0"&&["merge","review","build"].includes(c.dataset.key))||cols[0]).dataset.key;cols.forEach(c=>c.classList.toggle("on",c.dataset.key===S.tab))}
   const tabs=$("tabs");tabs.replaceChildren();
-  for(const c of cols){const b=el("button",null,c.dataset.title+" "+c.dataset.count);b.type="button";b.setAttribute("role","tab");b.setAttribute("aria-selected",String(c.dataset.key===S.tab));
-    b.onclick=()=>{S.tab=c.dataset.key;render()};tabs.append(b)}
+  for(const c of cols){const b=el("button",null,c.dataset.title+" "+c.dataset.count);b.type="button";b.setAttribute("role","tab");b.setAttribute("aria-selected",String(c.dataset.key===S.tab));b.onclick=()=>{S.tab=c.dataset.key;render()};tabs.append(b)}
+  $("runs").replaceChildren(runsTable(S.runs.slice(0,30)));
+  $("newsig").hidden=!S.live;
 }
 
-// Reads. The board is the snapshot file: status and fields come from the issues' state lines, read when the page was built.
+// The snapshot: board.json, written by `agentic-sdlc board page --out`.
 async function loadSnapshot(){
   try{
     const b=await (await fetch("board.json")).json();
-    const tk=i=>({n:i.n,t:i.t,m:i.m,s:i.s||"",p:i.p||"",z:i.z||"",l:i.l||"",sh:i.sh||"",h:!!i.h,k:i.k||""});
-    S.meta={milestones:b.milestones||[],envs:b.envs||[],at:b.at};
-    for(const i of b.items.concat(b.done||[]))S.msMap[i.n]=i.m||"";
-    S.items=b.items.map(tk);
-    S.done=(b.done||[]).map(i=>({...tk(i),at:i.c,done:true}));
-    S.snapDone=S.done;for(const i of b.done||[])S.closedAt[i.n]=i.c;for(const n of b.old||[])S.closedAt[n]="";
+    S.items=b.items.concat(b.done||[]).map(i=>({...i,h:!!i.h}));S.runs=b.runs||[];S.rel=b.release||S.rel;S.at=b.at;
   }catch{note("The board data did not load. Ask Claude to publish the board again.",true)}
 }
-// The ticket sheet: read-only.
-function openTicket(n,keep){
+
+// A card's sheet: its facts, its runs, and the actions its stage allows (only with the connector).
+function field(label,ph){const ta=el("textarea");ta.placeholder=ph;ta.setAttribute("aria-label",label);return ta}
+function openCard(n,keep){
   const it=S.items.find(i=>i.n===n);if(!it)return;S.open=n;
   const sheet=$("sheet");sheet.replaceChildren();
-  const top=el("div","line");const gh=el("a",null,"Open on GitHub");gh.href=issueUrl(n);gh.target="_blank";gh.rel="noopener";
-  const x=el("button","btn","Close");x.onclick=closeTicket;x.style.marginLeft="auto";top.append(el("span","id","#"+n),gh,x);
+  const top=el("div","line"),gh=el("a",null,"Open on GitHub");gh.href=url(it.isPr?"pull":"issues",n);gh.target="_blank";gh.rel="noopener";
+  const x=el("button","btn","Close");x.onclick=closeSheet;x.style.marginLeft="auto";top.append(el("span","id","#"+n),gh,x);
   const h=el("h2",null,it.t);h.id="st";
-  const f=el("p","msg",[["Status",it.s],["Priority",it.p],["Size",it.z],["Lane",it.l],["Milestone",it.m]].map(([k,v])=>k+": "+(v||"none")).join(" · "));
+  const f=el("p","msg",[["Stage",NAMES[it.st]],["Step",it.step],["Waits for",it.w],["Priority",it.p],["Size",it.z],["Lane",it.l]].filter(([,v])=>v).map(([k,v])=>k+": "+v).join(" · "));
   sheet.append(top,h,f);
-  if(waitingClear(n)){const w=el("p","msg");w.append(el("span","chip hold","waiting"),document.createTextNode(" The milestone is removed at the next board update."));sheet.append(w)}
-  if(it.h)sheet.append(el("p","msg","The factory waits for you on this ticket. Answer it on GitHub."));
+  if(it.h)sheet.append(el("p","msg","The factory waits for you here. Answer below; the next hourly run reads it.")); 
+  const msg=el("p","msg");
+  const run=(label,done,fn,cls)=>{const b=el("button","btn"+(cls?" "+cls:""),label);b.type="button";b.onclick=async()=>{b.disabled=true;msg.className="msg";msg.textContent="Working...";
+    try{await fn();msg.className="msg ok";msg.textContent=done}catch(e){msg.className="msg err";msg.textContent=explain(e)}b.disabled=false};return b};
+  if(S.live){
+    const ta=field("Comment","Write a comment. The factory reads it on its next run."),row=el("div","line");
+    const pr=it.pr||n;
+    if(it.s==="Ideas"&&!it.isPr){
+      row.append(run("Approve idea","Labeled "+CFG.labels.approved+". The factory builds it.",()=>addLabel(n,CFG.labels.approved),"primary"),
+        run("Close idea","Closed as not planned.",async()=>{await closeIdea(n)}));
+    }
+    if(it.pr&&["review","checks","merge"].includes(it.st)){
+      row.append(run("Approve PR","Labeled "+CFG.labels.approved+" on #"+pr+". It merges when CI is green.",()=>addLabel(pr,CFG.labels.approved),"primary"),
+        run("Send back","Sent back with your comment.",async()=>{const t=ta.value.trim();if(!t)throw{code:"tool_error",message:"Write the comment first."};await comment(pr,t);await addLabel(pr,CFG.labels.rework);ta.value=""}));
+    }
+    row.append(run("Comment","Comment posted.",async()=>{const t=ta.value.trim();if(!t)throw{code:"tool_error",message:"Write the comment first."};await comment(n,t);ta.value=""}));
+    sheet.append(ta,row,msg);
+  }else sheet.append(el("p","msg","Actions need the "+CFG.server+" connector."));
+  const mine=S.runs.filter(r=>r.t===String(n)||(it.pr&&r.cr===String(it.pr)));
+  sheet.append(el("h2",null,"Runs"),el("div","tw"));sheet.lastChild.append(runsTable(mine));
   $("scrim").hidden=false;if(!keep)x.focus();
 }
-function closeTicket(){S.open=null;$("scrim").hidden=true}
-$("scrim").addEventListener("click",e=>{if(e.target===$("scrim"))closeTicket()});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.open)closeTicket()});
+function closeSheet(){S.open=null;$("scrim").hidden=true}
+$("scrim").addEventListener("click",e=>{if(e.target===$("scrim"))closeSheet()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.open!==null)closeSheet()});
 $("q").oninput=e=>{S.filter=e.target.value;render()};
-$("msform").onsubmit=e=>{
-  e.preventDefault();const t=$("msname").value.trim(),d=$("msdue").value,er=$("mserr");er.textContent="";
-  if(!t||t.length>200){er.textContent="Write a title of up to 200 characters.";return}
-  queue({kind:"milestone-create",title:t,...(d?{due:d}:{})});$("msname").value="";$("msdue").value="";
+$("newsig").onclick=()=>{
+  S.open=-1;const sheet=$("sheet");sheet.replaceChildren();
+  const x=el("button","btn","Close");x.onclick=closeSheet;const top=el("div","line");top.append(x);x.style.marginLeft="auto";
+  const ti=el("input");ti.type="text";ti.maxLength=200;ti.placeholder="What is wrong?";ti.setAttribute("aria-label","Signal title");
+  const ta=field("Signal details","Details, if any"),msg=el("p","msg"),go=el("button","btn primary","Create Signal");go.type="button";
+  go.onclick=async()=>{const t=ti.value.trim();if(!t){msg.className="msg err";msg.textContent="Write a title first.";return}
+    go.disabled=true;msg.className="msg";msg.textContent="Creating...";
+    try{await newIssue(t,ta.value.trim(),[CFG.labels.signal]);msg.className="msg ok";msg.textContent="Signal created. The factory triages it on its next run."}
+    catch(e){msg.className="msg err";msg.textContent=explain(e);go.disabled=false}};
+  const h=el("h2",null,"New Signal");h.id="st";sheet.append(top,h,ti,ta,go,msg);$("scrim").hidden=false;ti.focus();
 };
 $("title").textContent=CFG.repo+" board";
 
 (async()=>{
-  const wide=matchMedia("(min-width:760px)"),fit=()=>{$("msd").open=wide.matches};fit();wide.addEventListener("change",fit);
   await loadSnapshot();render();
-  try{S.db=window.claude&&window.claude.use?await window.claude.use("db"):null;
-    if(S.db){const d=await S.db.doc("prefs/board").get();const o=d.exists&&d.data().order;if(Array.isArray(o)){S.order=o.filter(x=>typeof x==="string");render()}
-      S.db.collection("outbox").onSnapshot(q=>{S.pending=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.at||0)-(b.at||0));render();reopen()},()=>{})}}catch{}
-  note("Board as of "+snapAt()+", read-only.");
+  try{S.mcp=window.claude&&window.claude.use?await window.claude.use("mcp"):null}catch{S.mcp=null}
+  S.live=!!S.mcp;render();
+  note(S.live?"Board as of "+(S.at?new Date(S.at).toLocaleString():"the snapshot")+".":"Board as of "+(S.at?new Date(S.at).toLocaleString():"the snapshot")+", read-only. Actions need the "+CFG.server+" connector on claude.ai.",!S.live);
 })();
 </script>

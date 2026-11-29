@@ -1,10 +1,12 @@
 # Source: src/board/page.ts "boardPage"; templates/board/index.html
 @board:page
-Feature: The board page shows the owner the whole board
-  `agentic-sdlc board page --out <dir>` writes one read-only web page and its data file. The columns are the binding's
-  statuses, each ticket's status and fields come from its issue's state line, and the page takes every project value
-  from the binding. The data file holds the open tickets, the tickets done in the last 14 days and the open milestones
-  with their number, due date and totals.
+Feature: The board page shows the owner the whole board and lets the owner act
+  `agentic-sdlc board page --out <dir>` writes one web page and its data file. The page has one column for each of the nine
+  stages of the flow (Intake, Plan, Build, Review, Checks, Merge, Staging, Release, Production), found from the board status,
+  the pull request's state and the shipped field; each card names its current step and who it waits for. The data file also
+  holds the latest runs of the heartbeat ticket's ledger and the release candidate with what blocks it. The page shows the
+  file read-only; with the claude.ai GitHub connector it acts (label changes, comments, a new Signal, the Release issue) and
+  checks the open P0 and deploy Signals again before it opens the Release issue. Every project value comes from the binding.
 
   Background:
     Given the github-issues board adapter
@@ -47,10 +49,109 @@ Feature: The board page shows the owner the whole board
     Then the board data lists the milestones "M1, M2, Z, Later"
     And the board data has the milestone "M2" as number 2, due "2026-12-31", with 1 open and 4 closed
 
-  Scenario: The columns are the statuses that are not done, and the page needs no connector
+  Scenario: The page has the nine stages and asks for the GitHub connector
     When the factory builds the board page on "2026-11-28T12:00:00Z"
-    Then the page lists the columns "Ideas, Signals, Backlog, Ready, In progress, In review"
-    And the page reads the issues through no connector
+    Then the page lists the stages "intake, plan, build, review, checks, merge, staging, release, production"
+    And the page asks for the connector "GitHub" with the tools "list_issues, issue_read, issue_write, add_issue_comment"
+
+  Scenario: Each card sits in the stage its GitHub state says and names who it waits for
+    Given the repo has these issues:
+      | number | labels | state  | closed at            | state reason | state line                          |
+      | 1      | signal |        |                      |              |                                     |
+      | 2      | idea   |        |                      |              |                                     |
+      | 3      |        |        |                      |              | status=Backlog                      |
+      | 4      |        |        |                      |              | status=Ready, priority=High         |
+      | 5      |        |        |                      |              | status=In progress                  |
+      | 6      |        |        |                      |              | status=In review                    |
+      | 7      |        |        |                      |              | status=In review                    |
+      | 8      |        |        |                      |              | status=In review, lane=Full         |
+      | 9      |        | closed | 2026-11-27T10:00:00Z | completed    | status=Done, shipped=On staging     |
+      | 10     |        | closed | 2026-11-27T10:00:00Z | completed    | status=Done, shipped=In release     |
+      | 11     |        | closed | 2026-11-27T10:00:00Z | completed    | status=Done, shipped=On production  |
+    And these pull requests are open:
+      | number | draft | closes | checks  |
+      | 20     | yes   | 5      | none    |
+      | 21     |       | 6      | pending |
+      | 22     |       | 7      | failure |
+      | 23     |       | 8      | success |
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data places the cards "1=intake:intake/triage:agent, 2=intake:approve idea:you, 3=plan:plan/groom:agent, 4=build:build/build:agent, 5=review:review/review:agent, 6=checks:product CI:product, 7=checks:steward/pr:agent, 8=merge:approve PR:you, 9=staging:product CD:product, 10=release:product CD:product, 11=production:-:-"
+
+  Scenario: An approved pull request goes to the agent to land, and a hold waits for the owner
+    Given the repo has these issues:
+      | number | state line                  |
+      | 1      | status=In review, lane=Full |
+      | 2      | status=In review, lane=Full |
+    And these pull requests are open:
+      | number | draft | closes | checks  | labels    |
+      | 20     |       | 1      | success | approved  |
+      | 21     |       | 2      | success | needs-you |
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data places the cards "1=merge:merge/land:agent, 2=merge:approve PR:you"
+
+  Scenario: The Release button offers the newest commit whose tickets are all on staging
+    Given the repo has these issues:
+      | number | state  | closed at            | state reason | state line                      |
+      | 1      | closed | 2026-11-20T10:00:00Z | completed    | status=Done, shipped=On staging |
+      | 2      | closed | 2026-11-21T10:00:00Z | completed    | status=Done, shipped=On staging |
+      | 3      | closed | 2026-11-22T10:00:00Z | completed    | status=Done                     |
+    And these pull requests are merged, newest first:
+      | number | closes | merge sha |
+      | 32     | 3      | ccc       |
+      | 31     | 2      | bbb       |
+      | 30     | 1      | aaa       |
+    And the newest staging deployment is "success"
+    And the repo has the tags "v2026.11.1, v2026.11.2, v2026.10.7"
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data says the release candidate is "bbb" as version "2026.11.3" with the tickets "1, 2"
+    And the board data says the release is not blocked
+
+  Scenario: The release is blocked by a red staging, an open P0 and an open deploy Signal, each named
+    Given the repo has these issues:
+      | number | labels | state  | closed at            | state reason | state line                                 |
+      | 1      |        | closed | 2026-11-20T10:00:00Z | completed    | status=Done, shipped=On staging            |
+      | 4      |        |        |                      |              | status=Ready, priority=P0                  |
+      | 5      | signal |        |                      |              | status=Signals, source=deploy              |
+    And these pull requests are merged, newest first:
+      | number | closes | merge sha |
+      | 30     | 1      | aaa       |
+    And the newest staging deployment is "failure"
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data says the release is blocked by "the newest staging deployment is failure; open P0 #4; open deploy Signal #5"
+
+  Scenario: A merged ticket that is not on staging blocks every commit from it up
+    Given the repo has these issues:
+      | number | state  | closed at            | state reason | state line  |
+      | 3      | closed | 2026-11-22T10:00:00Z | completed    | status=Done |
+    And these pull requests are merged, newest first:
+      | number | closes | merge sha |
+      | 32     | 3      | ccc       |
+    And the newest staging deployment is "success"
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data says the release is blocked by "every merged commit has a ticket not yet on staging: #3"
+
+  Scenario: Semver bumps the patch of the newest tag
+    Given the binding sets "vcs.version_scheme" to "semver"
+    And the repo has these issues:
+      | number | state  | closed at            | state reason | state line                      |
+      | 1      | closed | 2026-11-20T10:00:00Z | completed    | status=Done, shipped=On staging |
+    And these pull requests are merged, newest first:
+      | number | closes | merge sha |
+      | 30     | 1      | aaa       |
+    And the newest staging deployment is "success"
+    And the repo has the tags "v1.2.3, v1.10.0"
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data says the release candidate is "aaa" as version "1.10.1" with the tickets "1"
+
+  Scenario: The data file lists the latest runs of the heartbeat ticket, newest first
+    Given the binding sets "heartbeat.ticket" to "9"
+    And the binding sets "owners.bots" to the list "bot"
+    And the heartbeat ticket 9 holds these runs:
+      | at                   | step         | model  | result | ticket |
+      | 2026-11-28T09:00:00Z | build/build  | sonnet | done   | 4      |
+      | 2026-11-28T10:00:00Z | review/review | sonnet | failed | 4      |
+    When the factory builds the board page on "2026-11-28T12:00:00Z"
+    Then the board data lists the runs "review/review=failed#4, build/build=done#4"
 
   Scenario: The page takes its values from the binding, and ticket text cannot open a script
     Given the binding sets "priorities" to the list "P0, </script><b>"

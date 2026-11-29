@@ -7,7 +7,8 @@ import type { World } from '../support/world.ts';
 import { bootstrap, createBoard } from '../../src/board/index.ts';
 import { boardPage, type BoardPage } from '../../src/board/page.ts';
 import { applyOutbox } from '../../src/board/outbox.ts';
-import type { AdapterContext, Board, Item, LogicalField } from '../../src/ports.ts';
+import { HEARTBEAT_MARKER } from '../../src/ledger.ts';
+import type { AdapterContext, Board, Forge, Item, LogicalField, Vcs } from '../../src/ports.ts';
 
 const run = (w: World, line: string) => {
   const o = w.cliLine(line);
@@ -271,6 +272,23 @@ Then('the bootstrap created a heartbeat ticket', (w) => {
 Then('the bootstrap found the same heartbeat ticket', (w) => assert.deepEqual(w.state.result.heartbeat, { id: w.state.prevHeartbeat.id, created: false }));
 
 // ---- board page ----
+// The forge the page reads: open and merged pull requests, their label history and the deployments; the vcs gives the tags.
+const crOf = (r: Record<string, string>, state: 'open' | 'merged') => ({
+  n: r.number, url: '', title: r.title || `pr${r.number}`, source: `feature/${r.number}`, target: 'main', headSha: `h${r.number}`, baseSha: '', ...(r['merge sha'] ? { mergeSha: r['merge sha'] } : {}),
+  draft: r.draft === 'yes', state, behind: false, closes: csv(r.closes ?? ''), body: '', author: 'bot',
+  checks: r.checks && r.checks !== 'none' ? [{ name: 'ci', state: r.checks }] : [],
+});
+Given('these pull requests are open:', (w, t: DataTable) => {
+  w.state.openPrs = t.hashes().map((r) => crOf(r, 'open'));
+  w.state.prEvents = Object.fromEntries(t.hashes().map((r) => [r.number, csv(r.labels ?? '').map((label) => ({ label, action: 'labeled' }))]));
+});
+Given('these pull requests are merged, newest first:', (w, t: DataTable) => { w.state.mergedPrs = t.hashes().map((r) => crOf(r, 'merged')); });
+Given('the newest {word} deployment is {string}', (w, env: string, state: string) => { (w.state.deploys ??= {})[env] = [{ id: '1', sha: 'x', ref: 'main', state, createdAt: '', url: '' }]; });
+Given('the repo has the tags {string}', (w, tags: string) => { w.state.tags = csv(tags); });
+Given('the heartbeat ticket {int} holds these runs:', (w, n: number, t: DataTable) => {
+  const runs = t.hashes().map((r, k) => ({ id: `r${k}`, at: r.at, skill: r.step, skillHash: '', tier: 'fast', model: r.model, outcome: r.result, ...(r.ticket ? { ticket: r.ticket } : {}), ...(r.error ? { error: r.error } : {}) }));
+  (w.state.issues ??= []).push(iss(n, [], { title: 'agentic-sdlc heartbeat', comments: [{ id: 1, user: { login: 'bot' }, created_at: '2026-11-28T10:00:00Z', body: `${HEARTBEAT_MARKER}\n${JSON.stringify({ at: '2026-11-28T10:00:00Z', runs })}`, html_url: '' }] }));
+});
 When('the factory builds the board page on {string}', async (w, now: string) => {
   const asked = w.bindingPatch.board?.adapter; // the adapter the scenario set, before the fake board sets its own
   const board = boardOf(w);
@@ -278,8 +296,11 @@ When('the factory builds the board page on {string}', async (w, now: string) => 
   if (asked) b.board.adapter = asked;
   b.board.options = w.state.options; // the options the fake adapter got
   const template = readFileSync(new URL('../../templates/board/index.html', import.meta.url), 'utf8');
-  w.state.result = undefined; w.state.error = undefined;
-  try { w.state.result = await boardPage({ board, binding: b, template, now: new Date(now) }); } catch (e) { w.state.error = e; }
+  const s = w.state;
+  const forge = { list: async (q: Any) => (q.state === 'merged' ? s.mergedPrs ?? [] : s.openPrs ?? []), labelEvents: async (n: string) => s.prEvents?.[n] ?? [], deployments: async (env: string) => s.deploys?.[env] ?? [] } as unknown as Forge;
+  const vcs = { tags: async () => (s.tags ?? []).map((name: string) => ({ name, sha: '' })) } as unknown as Vcs;
+  s.result = undefined; s.error = undefined;
+  try { s.result = await boardPage({ board, forge, vcs, binding: b, template, now: new Date(now) }); } catch (e) { s.error = e; }
 });
 const pageOf = (w: World) => { assert.ok(!w.state.error, String(w.state.error)); return w.state.result as BoardPage & { data: Any }; };
 const cfgOf = (w: World) => JSON.parse(/const CFG=(\{.*\});/.exec(pageOf(w).html)![1]);
@@ -295,7 +316,22 @@ Then('the board data lists the open tickets with the statuses {string}', (w, lis
 Then('the board data marks the ticket {string} as held, kind {string}, priority {string}', (w, n: string, kind: string, p: string) => {
   const i = pageOf(w).data.items.find((x: Any) => String(x.n) === n); assert.equal(i.h, true); assert.equal(i.k, kind); assert.equal(i.p, p);
 });
-Then('the page reads the issues through no connector', (w) => { const c = cfgOf(w); assert.equal(c.server, undefined); assert.deepEqual(pageOf(w).capabilities, { db: {} }); });
+Then('the page lists the stages {string}', (w, stages: string) => assert.equal(cfgOf(w).stages.join(', '), stages));
+Then('the page asks for the connector {string} with the tools {string}', (w, server: string, tools: string) => {
+  assert.equal(cfgOf(w).server, server);
+  assert.deepEqual(pageOf(w).capabilities, { mcp: { servers: [{ server, tools: tools.split(', ') }] } });
+});
+Then('the board data places the cards {string}', (w, list: string) => {
+  const d = pageOf(w).data;
+  assert.equal(d.items.concat(d.done).map((i: Any) => `${i.n}=${i.st}:${i.step || "-"}:${i.w || "-"}`).sort().join(', '), list.split(', ').sort().join(', '));
+});
+Then('the board data says the release candidate is {string} as version {string} with the tickets {string}', (w, sha: string, v: string, tickets: string) => {
+  const r = pageOf(w).data.release;
+  assert.deepEqual([r.sha, r.version, r.tickets.map((t: Any) => t.n).join(', ')], [sha, v, tickets]);
+});
+Then('the board data says the release is blocked by {string}', (w, list: string) => assert.equal(pageOf(w).data.release.blockers.join('; '), list));
+Then('the board data says the release is not blocked', (w) => assert.deepEqual(pageOf(w).data.release.blockers, []));
+Then('the board data lists the runs {string}', (w, list: string) => assert.equal(pageOf(w).data.runs.map((r: Any) => `${r.step}=${r.out}${r.t ? '#' + r.t : ''}`).join(', '), list));
 
 // ---- board page --apply: the outbox documents the page stored, one file each ----
 Given('the outbox holds the document {string}:', (w, id: string, doc: string) => w.write(`outbox/${id}.json`, doc));
