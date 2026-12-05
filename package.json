@@ -48,7 +48,7 @@
     "node": ">=22.18"
   },
   "devDependencies": {
-    "@types/node": "^26.6.10",
+    "@types/node": "^26.6.11",
     "tsup": "^9.0.0",
     "typescript": "^7.0.2",
     "yaml": "^2.0.0"
